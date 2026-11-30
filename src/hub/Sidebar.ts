@@ -6,8 +6,9 @@
 // at the root directory of this project.
 
 import { IS_LITE } from "../shared/buildConstants";
+import { connectionState, ConnectionState, formatDuration } from "../shared/ConnectionStatus";
 import { formatChannelValue, rawChannelValue } from "../shared/display/ChannelProfile";
-import { setInnerText } from "../shared/domWrite";
+import { setHidden, setInnerText, setText } from "../shared/domWrite";
 import { SidebarState } from "../shared/HubState";
 import { FieldFilter, FieldFilterResult, filterFieldTree, isFilterActive, LiveFilter } from "../shared/log/FieldFilter";
 import LogFieldTree from "../shared/log/LogFieldTree";
@@ -16,6 +17,7 @@ import { getOrDefault, TYPE_KEY } from "../shared/log/LogUtil";
 import { RenderGuard } from "../shared/RenderGuard";
 import { SelectionMode } from "../shared/Selection";
 import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
+import { Freshness } from "./dataSources/LiveStatus";
 import CustomSchemas from "./dataSources/schema/CustomSchemas";
 import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
 import { attachResizeHandle } from "./ResizeHandle";
@@ -27,7 +29,8 @@ export default class Sidebar {
   private SIDEBAR_HANDLE = document.getElementsByClassName("side-bar-handle")[0] as HTMLElement;
   private SHOW_SIDEBAR = document.querySelector<HTMLButtonElement>(".show-sidebar")!;
   private SIDEBAR_SHADOW = document.getElementsByClassName("side-bar-shadow")[0] as HTMLElement;
-  private SIDEBAR_TITLE = document.getElementsByClassName("side-bar-title")[0] as HTMLElement;
+  private STATUS_PILL = document.getElementsByClassName("side-bar-status")[0] as HTMLElement;
+  private FIELD_COUNT = document.getElementsByClassName("side-bar-count")[0] as HTMLElement;
   private SEARCH_INPUT = document.getElementsByClassName("side-bar-search")[0] as HTMLInputElement;
   private LIVE_FILTER = document.getElementsByClassName("side-bar-live-filter")[0] as HTMLSelectElement;
   private TUNING_BUTTON = document.getElementsByClassName("side-bar-tuning-button")[0] as HTMLButtonElement;
@@ -58,7 +61,13 @@ export default class Sidebar {
     "DSEvents"
   ];
   private HIDDEN_KEYS = [".schema", "Metadata", "RealMetadata", "ReplayMetadata"];
-  private INDENT_SIZE_PX = 20;
+  private INDENT_SIZE_PX = 12;
+  private STATUS_LABELS: { [state in ConnectionState]: string } = {
+    live: "\u25cf LIVE",
+    stale: "\u25cb STALE",
+    replay: "\u25cc REPLAY",
+    offline: "\u2715 OFFLINE"
+  };
   private FIELD_DRAG_THRESHOLD_PX = 3;
   private VALUE_WIDTH_MARGIN_PX = 12;
   private LIVE_FILTER_PERIOD_MS = 1000;
@@ -66,6 +75,7 @@ export default class Sidebar {
   private getFilenames: () => string[];
   private sidebarWidth = this.DEFAULT_SIDEBAR_WIDTH;
   private fieldCount = 0;
+  private lostSourceTimer: ReturnType<typeof setTimeout> | null = null;
   private isTuningMode = false;
   private fieldKeysLog: unknown;
   private fieldKeysVersion = -1;
@@ -219,7 +229,6 @@ export default class Sidebar {
       requestFrame(periodic);
       guard.run(() => {
         this.updateLiveFilterControl();
-        this.updateTitle();
         if (isTextFrame()) this.updateValues();
         this.updateTuningButton();
       });
@@ -379,38 +388,64 @@ export default class Sidebar {
     if (IS_LITE) this.SHOW_SIDEBAR.hidden = appliedWidth > 0;
   }
 
-  /** Updates the title with the duration and field count. */
-  private updateTitle() {
-    let range = window.log.getTimestampRange();
-    let liveTime = window.selection.getCurrentLiveTime();
-    if (liveTime !== null) {
-      range[1] = liveTime;
+  /** Updates the connection pill, field count and runtime. The hub calls this a few times a second. */
+  updateHeader() {
+    const liveStatus = window.liveStatus;
+    const state = connectionState(
+      window.getLiveLink(),
+      this.fieldCount > 0,
+      window.selection.getMode() === SelectionMode.Locked,
+      // Sources without freshness reporting are live while connected
+      liveStatus?.getLiveStatus().hasFreshData ?? true
+    );
+    setHidden(this.STATUS_PILL, state === null);
+    if (state !== null) {
+      let text = this.STATUS_LABELS[state];
+      if (state === "stale") {
+        const age = this.getNewestAge();
+        if (age !== null) text += " " + formatDuration(age);
+      }
+      setText(this.STATUS_PILL, text);
+      if (this.STATUS_PILL.dataset.state !== state) this.STATUS_PILL.dataset.state = state;
     }
-    let title: string;
-    if (this.fieldCount === 0) {
-      title = "Open a log or connect to view data";
-    } else {
-      let runtime = range[1] - range[0];
-      let runtimeUnit = "s";
-      if (runtime > 120) {
-        runtime /= 60;
-        runtimeUnit = "m";
-      }
-      if (runtime > 120) {
-        runtime /= 60;
-        runtimeUnit = "h";
-      }
-      title =
+
+    // A lost source asks for no frames of its own, so ask each second to keep its rows' ages counting
+    if (state === "offline" && liveStatus !== null && this.lostSourceTimer === null) {
+      this.lostSourceTimer = setTimeout(() => {
+        this.lostSourceTimer = null;
+        invalidateFrames();
+      }, 1000);
+    }
+
+    let count = "";
+    if (this.fieldCount > 0) {
+      const range = window.log.getTimestampRange();
+      const end = window.selection.getCurrentLiveTime() ?? range[1];
+      count =
         (this.filterResult === null ? "" : this.filterResult.matchCount.toString() + " of ") +
         this.fieldCount.toString() +
-        " field" +
-        (this.fieldCount === 1 ? "" : "s") +
-        ", " +
-        Math.floor(runtime).toString() +
-        runtimeUnit +
-        " runtime";
+        " \u00b7 " +
+        formatDuration(end - range[0]);
+    } else if (state === null) {
+      count = "Open a log or connect to view data";
     }
-    setInnerText(this.SIDEBAR_TITLE, title);
+    setInnerText(this.FIELD_COUNT, count);
+  }
+
+  /** Age of the newest sample of any field, or null before the first one. */
+  private getNewestAge(): number | null {
+    let newest: number | null = null;
+    for (const key of this.lastFieldKeys) {
+      const age = window.liveStatus?.getFieldAge(key) ?? null;
+      if (age !== null && (newest === null || age < newest)) newest = age;
+    }
+    return newest;
+  }
+
+  /** Sizes the room a row's value takes from its label. Reads layout, so call it only after a change. */
+  private updateValueWidth(container: HTMLElement, value: HTMLElement) {
+    const width = value.clientWidth === 0 ? 0 : value.clientWidth + this.VALUE_WIDTH_MARGIN_PX;
+    container.style.setProperty("--value-width", width.toString() + "px");
   }
 
   /** Watches a field row so value updates know whether it is on screen. */
@@ -692,6 +727,7 @@ export default class Sidebar {
     if (field.fullKey !== null) {
       label.classList.add("full-key");
     }
+    let ageElement: HTMLElement | null = null;
     if (field.fullKey) {
       {
         let typeWarningSpan = document.createElement("span");
@@ -719,11 +755,15 @@ export default class Sidebar {
         updateTypeWarning();
       }
       {
-        // Live freshness dot (online/stale/offline) and unsynchronised clock flag (mur-voir)
-        let freshnessDot = document.createElement("div");
-        fieldElement.appendChild(freshnessDot);
-        freshnessDot.classList.add("field-item-freshness");
-        freshnessDot.hidden = true;
+        // Marks for a value that is not fresh, and the unsynchronised clock flag (mur-voir). Fresh rows
+        // carry no mark, so the ones that do stand out.
+        let freshnessMark = document.createElement("span");
+        valueElement.appendChild(freshnessMark);
+        freshnessMark.classList.add("field-item-freshness");
+        freshnessMark.hidden = true;
+        ageElement = document.createElement("span");
+        ageElement.classList.add("field-item-age");
+        ageElement.hidden = true;
         let unsyncSpan = document.createElement("span");
         label.appendChild(unsyncSpan);
         unsyncSpan.classList.add("field-item-unsync");
@@ -731,25 +771,42 @@ export default class Sidebar {
         unsyncSpan.title =
           "Unsynchronised clock: this source's timestamps are not synchronised, so receive time is shown instead (approximate alignment only).";
         unsyncSpan.hidden = true;
-        let lastFreshness: string | null = null;
+        let lastFreshness: Freshness | null = null;
+        let lastAge = "";
         let lastUnsync = false;
         // Built on hover: the sample age changes every frame, and nobody reads it until then
-        freshnessDot.addEventListener("pointerenter", () => {
-          const age = window.liveStatus?.getFieldAge(field.fullKey!);
-          freshnessDot.title = `${lastFreshness ?? "unknown"} · ${
-            age === null || age === undefined ? "No sample received" : `sample age ${age.toFixed(1)} s`
-          }`;
+        [freshnessMark, ageElement].forEach((element) => {
+          element.addEventListener("pointerenter", () => {
+            const age = window.liveStatus?.getFieldAge(field.fullKey!);
+            element.title = `${lastFreshness ?? "unknown"} · ${
+              age === null || age === undefined ? "No sample received" : `sample age ${age.toFixed(1)} s`
+            }`;
+          });
         });
         this.updateValueCallbacks.push(() => {
           if (!this.isRowOnScreen(fieldElement)) return;
           let freshness = window.liveStatus?.getFieldFreshness(field.fullKey!) ?? null;
+          let age: number | null = null;
+          if (freshness === "stale" || freshness === "offline") {
+            age = window.liveStatus!.getFieldAge(field.fullKey!);
+          }
+          let ageText = age === null ? "" : formatDuration(age);
+          let resized = false;
           if (freshness !== lastFreshness) {
             lastFreshness = freshness;
-            freshnessDot.hidden = freshness === null;
-            freshnessDot.className = "field-item-freshness" + (freshness === null ? "" : " " + freshness);
-            freshnessDot.innerText =
-              freshness === "online" ? "●" : freshness === "stale" ? "◇" : freshness === "offline" ? "⊘" : "?";
+            freshnessMark.hidden = freshness === null || freshness === "online";
+            freshnessMark.innerText = freshness === "unknown" ? "?" : "○"; // The tooltip says stale or offline
+            valueElement.classList.toggle("stale", freshness === "stale" || freshness === "offline");
+            resized = true;
           }
+          if (ageText !== lastAge) {
+            // Digits are all one width, so only a change in length moves the label
+            resized ||= ageText.length !== lastAge.length;
+            lastAge = ageText;
+            ageElement!.hidden = ageText === "";
+            ageElement!.textContent = ageText;
+          }
+          if (resized) this.updateValueWidth(fieldElementContainer, valueElement);
           let unsync = window.liveStatus?.isFieldUnsynchronised(field.fullKey!) ?? false;
           if (unsync !== lastUnsync) {
             lastUnsync = unsync;
@@ -933,8 +990,7 @@ export default class Sidebar {
           valueElement.hidden = hidden;
           if (hidden !== lastHidden) {
             lastHidden = hidden;
-            let valueWidth = valueElement.clientWidth === 0 ? 0 : valueElement.clientWidth + this.VALUE_WIDTH_MARGIN_PX;
-            fieldElementContainer.style.setProperty("--value-width", valueWidth.toString() + "px");
+            this.updateValueWidth(fieldElementContainer, valueElement);
           }
         });
 
@@ -992,11 +1048,12 @@ export default class Sidebar {
           let charCount = valueStr.length;
           if (charCount !== lastCharCount) {
             lastCharCount = charCount;
-            let valueWidth = valueElement.clientWidth === 0 ? 0 : valueElement.clientWidth + this.VALUE_WIDTH_MARGIN_PX;
-            fieldElementContainer.style.setProperty("--value-width", valueWidth.toString() + "px");
+            this.updateValueWidth(fieldElementContainer, valueElement);
           }
         });
       } else if (type === LoggableType.String) {
+        const textSpan = document.createElement("span");
+        valueElement.appendChild(textSpan);
         let firstUpdate = true;
         let lastValue: string | null = null;
         let lastCharCount: number | null = null;
@@ -1023,15 +1080,17 @@ export default class Sidebar {
             valueStr = "—";
           }
           valueElement.title = rawChannelValue(value, window.log.getChannelProfile(field.fullKey!));
-          valueElement.innerText = valueStr;
+          textSpan.innerText = valueStr;
           let charCount = valueStr.length;
           if (charCount !== lastCharCount) {
             lastCharCount = charCount;
-            let valueWidth = valueElement.clientWidth === 0 ? 0 : valueElement.clientWidth + this.VALUE_WIDTH_MARGIN_PX;
-            fieldElementContainer.style.setProperty("--value-width", valueWidth.toString() + "px");
+            this.updateValueWidth(fieldElementContainer, valueElement);
           }
         });
       }
+
+      // After the value, which each type adds above
+      if (ageElement !== null) valueElement.appendChild(ageElement);
 
       // Tuning mode callbacks for number
       if (type === LoggableType.Number) {
@@ -1043,8 +1102,7 @@ export default class Sidebar {
           if (!active) {
             delete this.tuningValueCache[field.fullKey!];
           }
-          let valueWidth = valueElement.clientWidth === 0 ? 0 : valueElement.clientWidth + this.VALUE_WIDTH_MARGIN_PX;
-          fieldElementContainer.style.setProperty("--value-width", valueWidth.toString() + "px");
+          this.updateValueWidth(fieldElementContainer, valueElement);
         };
         this.setTuningModeActiveCallbacks.push(setTuningModeActive);
         setTuningModeActive(this.isTuningMode);

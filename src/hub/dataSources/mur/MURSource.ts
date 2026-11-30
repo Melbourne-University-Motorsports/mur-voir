@@ -332,7 +332,15 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
       return;
     }
 
-    this.receiptTimes.set(sample.path, now);
+    // A new subscription replays a quiet signal's last sample. That is not a new receipt, and counting it
+    // as one would show the stale value as seconds old.
+    const known = this.availability.get(sample.path);
+    const replayed =
+      known !== undefined &&
+      known.state !== "online" &&
+      known.lastSeenNs !== null &&
+      BigInt(sample.t_ns) <= BigInt(known.lastSeenNs);
+    if (!replayed) this.receiptTimes.set(sample.path, now);
     const lastNs = this.lastSampleNs.get(sample.path);
     if (lastNs === undefined || time.timestampNs > lastNs) this.lastSampleNs.set(sample.path, time.timestampNs);
     const becameAvailable = !this.availability.has(sample.path);

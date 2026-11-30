@@ -350,15 +350,81 @@ div.side-bar-title {
   margin-right: 18px;
   height: 20px;
 
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
   line-height: 20px;
-  text-align: center;
   font-weight: bold;
   color: #888;
 
   white-space: nowrap;
+}
+
+/* Connection pill: each state has its own shape and word, so colour is not the only cue (mur-voir) */
+span.side-bar-status {
+  flex: none;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  background-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+span.side-bar-status[hidden] {
+  display: none;
+}
+
+/* The state's shape, which is small at text size */
+span.side-bar-status::first-letter {
+  font-size: 14px;
+}
+
+span.side-bar-status[data-state="replay"]::first-letter {
+  font-size: 20px;
+}
+
+span.side-bar-status[data-state="live"] {
+  color: #1d7a2c;
+}
+
+span.side-bar-status[data-state="stale"] {
+  color: #835600;
+}
+
+span.side-bar-status[data-state="replay"] {
+  color: #5f5f5f;
+}
+
+span.side-bar-status[data-state="offline"] {
+  color: #c4161c;
+}
+
+span.side-bar-count {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  text-align: right;
   text-overflow: ellipsis;
+}
+
+span.side-bar-status[hidden] + span.side-bar-count {
+  text-align: center;
+}
+
+@media (prefers-color-scheme: dark) {
+  span.side-bar-status[data-state="live"] {
+    color: lightgreen;
+  }
+  span.side-bar-status[data-state="stale"] {
+    color: #f5c242;
+  }
+  span.side-bar-status[data-state="replay"] {
+    color: #bbb;
+  }
+  span.side-bar-status[data-state="offline"] {
+    color: #ff7b72;
+  }
 }
 
 div.side-bar-search-container {
@@ -479,12 +545,6 @@ div.field-item {
   right: calc(var(--value-width));
   top: 0px;
   height: 100%;
-  mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) calc(100% - 10px - 20px), rgba(0, 0, 0, 0) calc(100% - 10px));
-  -webkit-mask-image: linear-gradient(
-    to right,
-    rgba(0, 0, 0, 1) calc(100% - 10px - 20px),
-    rgba(0, 0, 0, 0) calc(100% - 10px)
-  );
 }
 
 div.field-value {
@@ -573,14 +633,14 @@ svg.field-item-icon {
 div.field-item-label {
   position: absolute;
   left: calc(35px + var(--indent, 0px));
-  max-width: calc(100% - 35px - var(--indent, 0px) - 10px);
+  max-width: calc(100% - 35px - var(--indent, 0px) - 4px);
   top: 5px;
   height: 20px;
 
   font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: clip;
+  text-overflow: ellipsis;
 }
 
 div.field-item-label.full-key {
@@ -609,36 +669,53 @@ div.field-item.generated span.field-item-type-label {
   opacity: calc(0.3 / 0.6);
 }
 
-/* Live freshness dot and clock flag (mur-voir) */
+/* Stale value marks and clock flag (mur-voir) */
 
-div.field-item-freshness {
+span.field-item-freshness,
+span.field-item-age {
   display: inline-block;
-  position: absolute;
-  left: calc(5px + var(--indent, 0px));
-  top: 7px;
-  width: 12px;
-  height: 16px;
-  font: 12px/16px sans-serif;
-  text-align: center;
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    sans-serif;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #777;
   cursor: help;
-  color: #888;
 }
-div.field-item-freshness.online {
-  color: #2a9d3a;
+span.field-item-freshness[hidden],
+span.field-item-age[hidden] {
+  display: none;
 }
-div.field-item-freshness.stale {
+span.field-item-freshness {
+  margin-right: 5px;
+  font-size: 12px;
+}
+span.field-item-age {
+  margin-left: 5px;
+}
+div.field-value.stale {
+  color: #777;
+}
+div.field-value.stale svg {
+  opacity: 0.4;
+}
+div.field-value.stale span.field-item-freshness,
+span.field-item-unsync {
   color: #835600;
 }
 span.field-item-unsync {
   cursor: help;
   font-style: normal;
-  color: #835600;
 }
 @media (prefers-color-scheme: dark) {
-  div.field-item-freshness.online {
-    color: lightgreen;
+  span.field-item-freshness,
+  span.field-item-age,
+  div.field-value.stale {
+    color: #999;
   }
-  div.field-item-freshness.stale,
+  div.field-value.stale span.field-item-freshness,
   span.field-item-unsync {
     color: #f5c242;
   }

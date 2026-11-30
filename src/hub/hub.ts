@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import { AdvantageScopeAssets } from "../shared/AdvantageScopeAssets";
+import { LiveLink } from "../shared/ConnectionStatus";
 import { getDefaultLayout, isLayoutOpen } from "../shared/DefaultLayouts";
 import { HubState } from "../shared/HubState";
 import NamedMessage from "../shared/NamedMessage";
@@ -70,6 +71,7 @@ declare global {
     tabs: Tabs;
     tuner: LiveDataTuner | null;
     liveStatus: LiveStatusProvider | null;
+    getLiveLink(): LiveLink;
     getLoadingFields(): Set<string>;
     requestStateSave(): void;
 
@@ -119,6 +121,8 @@ let isExporting = false;
 let logFriendlyName: string | null = null;
 let liveActive = false;
 let liveConnected = false;
+/** Set from connecting until a log replaces the session, so a lost or ended connection still shows. */
+let liveSession = false;
 let liveAutoStartComplete = false;
 /** Lite holds the live auto-start while a ?run= link opens, so live data can't replace the run. */
 let liveAutoStartHeld = false;
@@ -185,6 +189,14 @@ afterFrames(() => {
   const status = window.liveStatus?.getLiveStatus();
   setWindowTitle(liveAddress, status?.backend === "connected" && !status.hasFreshData ? "No car data" : undefined);
 }, 500);
+
+window.getLiveLink = () => {
+  if (!liveSession) return null;
+  if (liveConnection === null || liveStatus !== LiveDataSourceStatus.Active) return "disconnected";
+  const backend = window.liveStatus?.getLiveStatus().backend;
+  return backend === undefined || backend === "connected" ? "connected" : "disconnected";
+};
+afterFrames(() => window.sidebar.updateHeader(), 250);
 
 window.addEventListener("cancel-live-connect", () => stopLive());
 
@@ -440,6 +452,7 @@ function startHistorical(path: string, clear = true, merge = false) {
   liveConnection?.stop();
   liveConnection = null;
   liveSource = null;
+  liveSession = false;
   window.tuner = null;
   window.liveStatus = null;
   liveActive = false;
@@ -599,6 +612,7 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
   const source = sourceDefinition.create();
   const connection = new LiveConnection(source);
   liveConnection = connection;
+  liveSession = true;
 
   let address = "";
   if (target !== undefined) {
