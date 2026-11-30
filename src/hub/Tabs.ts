@@ -53,6 +53,8 @@ import LapController from "./controllers/LapController";
 
 export default class Tabs {
   private TAB_DRAG_THRESHOLD_PX = 5;
+  /** The width of the fades at the ends of a scrolled tab bar, which the selected tab stays clear of. */
+  private TAB_FADE_PX = 44;
   private DEFAULT_CONTROLS_HEIGHT = 200;
 
   private TIMELINE_CONTAINER = document.getElementsByClassName("timeline")[0] as HTMLElement;
@@ -60,6 +62,8 @@ export default class Tabs {
   private SHADOW_LEFT = document.getElementsByClassName("tab-bar-shadow-left")[0] as HTMLElement;
   private SHADOW_RIGHT = document.getElementsByClassName("tab-bar-shadow-right")[0] as HTMLElement;
   private SCROLL_OVERLAY = document.getElementsByClassName("tab-bar-scroll")[0] as HTMLElement;
+  private TAB_STRIP = document.getElementsByClassName("tab-strip")[0] as HTMLElement;
+  private OVERFLOW_BUTTON = document.getElementsByClassName("tab-overflow")[0] as HTMLElement;
   private DRAG_ITEM = document.getElementById("dragItem") as HTMLElement;
   private DRAG_HIGHLIGHT = document.getElementsByClassName("tab-bar-drag-highlight")[0] as HTMLElement;
 
@@ -267,9 +271,14 @@ export default class Tabs {
       if ("fields" in dragData.data) {
         // A field dragged over a tab header switches to that tab, so Raw Messages can drop onto a Line Graph
         if (!dragData.end) {
+          // Tabs scrolled out of the bar lie behind other controls, which do not count as them
+          const bar = this.SCROLL_OVERLAY.getBoundingClientRect();
+          const inBar = dragData.x >= bar.left && dragData.x <= bar.right;
           const over = this.tabList.findIndex((tab) => {
             const r = tab.titleElement.getBoundingClientRect();
-            return dragData.x >= r.left && dragData.x <= r.right && dragData.y >= r.top && dragData.y <= r.bottom;
+            return (
+              inBar && dragData.x >= r.left && dragData.x <= r.right && dragData.y >= r.top && dragData.y <= r.bottom
+            );
           });
           if (over !== this.fieldDragHover?.index) {
             if (this.fieldDragHover) clearTimeout(this.fieldDragHover.timer);
@@ -315,11 +324,12 @@ export default class Tabs {
         }
       } else {
         this.DRAG_HIGHLIGHT.hidden = false;
-        let highlightX = 0;
-        highlightX =
-          this.tabList[closestIndex].titleElement.getBoundingClientRect().right -
-          this.SCROLL_OVERLAY.getBoundingClientRect().left +
-          10;
+        const container = this.DRAG_HIGHLIGHT.parentElement!.getBoundingClientRect();
+        const highlightX = clampValue(
+          this.tabList[closestIndex].titleElement.getBoundingClientRect().right - container.left,
+          0,
+          container.width
+        );
         this.DRAG_HIGHLIGHT.style.left = highlightX.toString() + "px";
       }
     });
@@ -339,9 +349,23 @@ export default class Tabs {
       ScrollSensorMouseControl.None
     );
 
-    const updateShadows = () => this.updateTabBarShadows();
-    this.TAB_BAR.addEventListener("scroll", updateShadows, { passive: true });
-    new ResizeObserver(updateShadows).observe(this.TAB_BAR);
+    this.TAB_BAR.addEventListener("scroll", () => this.updateTabBarShadows(), { passive: true });
+    const resized = new ResizeObserver(() => this.layoutTabBar());
+    resized.observe(this.TAB_BAR);
+    resized.observe(this.TAB_STRIP);
+    this.OVERFLOW_BUTTON.addEventListener("click", () => {
+      const rect = this.OVERFLOW_BUTTON.getBoundingClientRect();
+      window.sendMainMessage("ask-tab-list", {
+        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        // The docs tab is only an icon in the bar, which would be a blank menu row
+        tabs: this.tabList.map((tab) =>
+          tab.type === TabType.Documentation
+            ? getTabIcon(tab.type) + " Documentation"
+            : tab.titleElement.innerText.trim()
+        ),
+        selected: this.selectedTab
+      });
+    });
 
     // Add timeline
     this.timeline = new Timeline(this.TIMELINE_CONTAINER);
@@ -420,6 +444,24 @@ export default class Tabs {
       });
     };
     requestFrame(periodic);
+  }
+
+  /** Shows the overflow button when the tabs do not fit, and keeps the selected tab in view. */
+  private layoutTabBar() {
+    const bar = this.TAB_BAR as HTMLElement;
+    // Measured against the whole strip, so showing the button cannot change the answer
+    const padding = bar.parentElement!.offsetWidth - bar.clientWidth;
+    setHidden(this.OVERFLOW_BUTTON, bar.scrollWidth + padding <= this.TAB_STRIP.clientWidth);
+    const selected = this.tabList[this.selectedTab]?.titleElement.getBoundingClientRect();
+    if (selected) {
+      const visible = bar.getBoundingClientRect();
+      if (selected.left < visible.left + this.TAB_FADE_PX) {
+        bar.scrollLeft -= visible.left + this.TAB_FADE_PX - selected.left;
+      } else if (selected.right > visible.right - this.TAB_FADE_PX) {
+        bar.scrollLeft += selected.right - (visible.right - this.TAB_FADE_PX);
+      }
+    }
+    this.updateTabBarShadows();
   }
 
   private updateTabBarShadows() {
@@ -962,7 +1004,7 @@ export default class Tabs {
     }
     tab.title = name;
     tab.titleElement.innerText = getTabIcon(tab.type) + " " + (name === "" ? getDefaultTabTitle(tab.type) : name);
-    this.updateTabBarShadows();
+    this.layoutTabBar();
   }
 
   /** Adjusts the locked range and unit conversion for an axis on the selected line graph. */
@@ -1053,7 +1095,7 @@ export default class Tabs {
       }
     });
 
-    this.updateTabBarShadows();
+    this.layoutTabBar();
     // Selection and topology can change the controls height and timeline.
     this.updateTimelineVisibility();
     this.updateControlsHeight();

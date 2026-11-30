@@ -194,6 +194,26 @@ try {
   await frame.waitForFunction((count) => window.tabs.saveState().tabs.length === count + 10, beforeDefault);
   assert.equal((await tabTitles())[beforeDefault], "Track day");
 
+  // Tabs that do not fit the title bar scroll, with a menu of them all, and the selected one stays in view.
+  const selectedInView = () => {
+    const bar = document.querySelector(".tab-bar").getBoundingClientRect();
+    const tab = document.querySelector(".tab-selected").getBoundingClientRect();
+    return tab.left >= bar.left - 1 && tab.right <= bar.right + 1;
+  };
+  await frame.evaluate(() => window.tabs.setSelected(window.tabs.saveState().tabs.length - 3));
+  await frame.waitForFunction(selectedInView);
+  await shot("lite_title_bar");
+  await hub.getByRole("button", { name: "All tabs", exact: true }).click();
+  const menuItem = page.getByText(/Track day$/).first();
+  await menuItem.waitFor();
+  await shot("lite_tab_menu");
+  await menuItem.click();
+  await frame.waitForFunction(() => {
+    const { selected, tabs } = window.tabs.saveState();
+    return tabs[selected].title === "Track day";
+  });
+  await frame.waitForFunction(selectedInView);
+
   // ?layout=default in a fresh browser loads the layout once and leaves the URL.
   const linkContext = await browser.newContext();
   const linkPage = await linkContext.newPage();

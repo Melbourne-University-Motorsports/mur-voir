@@ -15,7 +15,7 @@ import { RenderGuard } from "../shared/RenderGuard";
 import Selection, { SelectionMode } from "../shared/Selection";
 import { SourceListItemState, SourceListTypeMemory } from "../shared/SourceListConfig";
 import { IS_LITE } from "../shared/buildConstants";
-import { setHidden, setRootProperty } from "../shared/domWrite";
+import { setHidden } from "../shared/domWrite";
 import Log from "../shared/log/Log";
 import { MERGE_PREFIX } from "../shared/log/LogKeyUtils";
 import { AKIT_TIMESTAMP_KEYS, getEnabledData } from "../shared/log/RobotState";
@@ -198,14 +198,18 @@ window.getLiveLink = () => {
   return backend === undefined || backend === "connected" ? "connected" : "disconnected";
 };
 const liveControl = new LiveControl(() => liveAddress);
-// The title text and an inline tab bar stop short of the control row, whose width follows its contents
-const titleControls = document.getElementsByClassName("title-controls")[0] as HTMLElement;
-new ResizeObserver(() => setRootProperty("--title-controls-width", titleControls.offsetWidth + 12 + "px")).observe(
-  titleControls
+const playbackButtons = ["Play", "Pause"].map(
+  (label) => [document.querySelector<HTMLElement>("button." + label.toLowerCase())!, label] as const
 );
 afterFrames(() => {
   window.sidebar.updateHeader();
   liveControl.update();
+  // The title bar has no room for a log's name, so the playback button carries it
+  const file = liveSession ? null : logFriendlyName;
+  playbackButtons.forEach(([button, label]) => {
+    const title = file === null ? label : label + "\n" + file;
+    if (button.title !== title) button.title = title;
+  });
 }, 250);
 
 window.addEventListener("cancel-live-connect", () => stopLive());
@@ -226,7 +230,6 @@ function setWindowTitle(name: string, status?: string) {
   if (title === lastWindowTitle) return; // Called twice a second while live
   lastWindowTitle = title;
   document.getElementsByTagName("title")[0].innerHTML = title;
-  document.getElementsByClassName("title-bar-text")[0].innerHTML = title;
 }
 
 /** Shows or hides the loading indicator and updates progress. Pass "null" to disable loading indicator. */
@@ -761,7 +764,6 @@ function reportViewSource() {
   reportedViewSource = key;
   window.sendMainMessage("set-view-source", viewSource);
   COPY_RUN_LINK.hidden = openRun === null;
-  document.body.classList.toggle("has-run-link", openRun !== null);
 }
 // Most changes report straight away; the interval catches the rest (e.g. a live connection dropping).
 afterFrames(reportViewSource, 250, 1000);
@@ -1076,6 +1078,10 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "close-tab":
       window.tabs.close(window.tabs.getSelectedTab());
+      break;
+
+    case "select-tab":
+      window.tabs.setSelected(message.data);
       break;
 
     case "rename-tab":

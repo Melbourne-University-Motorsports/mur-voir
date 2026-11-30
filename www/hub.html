@@ -39,7 +39,6 @@
       >
         <img src="symbols/sidebar.svg" alt="" />
       </button>
-      <div class="title-bar-text">mur-voir</div>
     </div>
     <div class="title-bar-menu">
       <table>
@@ -52,33 +51,50 @@
       </table>
     </div>
 
-    <div class="title-controls">
-      <button class="tab-control copy-run-link" title="Copy a link to this run" hidden>
-        <img src="symbols/link.svg" />
-      </button>
-      <button class="tab-control play" title="Play">
-        <img src="symbols/play.svg" />
-      </button>
-      <button class="tab-control pause" title="Pause" hidden>
-        <img src="symbols/pause.svg" />
-      </button>
-      <div class="live-control" hidden>
-        <button class="live-button" type="button">
-          <span class="live-dot"></span>
-          <span class="live-label">LIVE</span>
+    <div class="title-row">
+      <div class="tab-strip">
+        <div class="tab-segments">
+          <div class="tab-bar"></div>
+          <div class="tab-bar-shadow-left"></div>
+          <div class="tab-bar-shadow-right"></div>
+          <div class="tab-bar-scroll" tabindex="-1">
+            <div class="tab-bar-scroll-content"></div>
+          </div>
+          <div class="tab-bar-drag-highlight" hidden></div>
+        </div>
+        <button class="tab-overflow" type="button" title="All tabs" aria-label="All tabs" hidden>
+          <img src="symbols/chevronsright.svg" alt="" />
         </button>
-        <span class="live-offline" hidden>&#x2715; OFFLINE</span>
-        <span class="live-cursor" hidden></span>
       </div>
-      <button class="tab-control close" title="Close tab">
-        <img src="symbols/dangerous.svg" />
-      </button>
-      <button class="tab-control popup" title="Pop out tab">
-        <img src="symbols/shadowadd.svg" />
-      </button>
-      <button class="tab-control add-tab" title="Add tab">
-        <img src="symbols/add.svg" />
-      </button>
+
+      <div class="title-controls">
+        <button class="tab-control copy-run-link" title="Copy a link to this run" hidden>
+          <img src="symbols/link.svg" />
+        </button>
+        <button class="tab-control play" title="Play">
+          <img src="symbols/play.svg" />
+        </button>
+        <button class="tab-control pause" title="Pause" hidden>
+          <img src="symbols/pause.svg" />
+        </button>
+        <div class="live-control" hidden>
+          <button class="live-button" type="button">
+            <span class="live-dot"></span>
+            <span class="live-label">LIVE</span>
+          </button>
+          <span class="live-offline" hidden>&#x2715; OFFLINE</span>
+          <span class="live-cursor" hidden></span>
+        </div>
+        <button class="tab-control close" title="Close tab">
+          <img src="symbols/dangerous.svg" />
+        </button>
+        <button class="tab-control popup" title="Pop out tab">
+          <img src="symbols/shadowadd.svg" />
+        </button>
+        <button class="tab-control add-tab" title="Add tab">
+          <img src="symbols/add.svg" />
+        </button>
+      </div>
     </div>
 
     <div class="side-bar-background"></div>
@@ -129,14 +145,6 @@
     </div>
 
     <div class="viewer">
-      <div class="tab-bar"></div>
-      <div class="tab-bar-shadow-left"></div>
-      <div class="tab-bar-shadow-right"></div>
-      <div class="tab-bar-drag-highlight" hidden></div>
-      <div class="tab-bar-scroll" tabindex="-1">
-        <div class="tab-bar-scroll-content"></div>
-      </div>
-
       <div class="renderer-content"></div>
       <div class="controls-content"></div>
       <div class="controls-handle"></div>
