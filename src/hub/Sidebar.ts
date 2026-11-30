@@ -62,7 +62,7 @@ export default class Sidebar {
   private HIDDEN_KEYS = [".schema", "Metadata", "RealMetadata", "ReplayMetadata"];
   private INDENT_SIZE_PX = 12;
   private FIELD_DRAG_THRESHOLD_PX = 3;
-  private VALUE_WIDTH_MARGIN_PX = 12;
+  private VALUE_WIDTH_MARGIN_PX = 8; // The value's distance from the sidebar's edge
   private LIVE_FILTER_PERIOD_MS = 1000;
 
   private getFilenames: () => string[];

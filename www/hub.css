@@ -448,7 +448,7 @@ div.field-item {
 
 div.field-value {
   position: absolute;
-  right: 12px;
+  right: 8px;
   top: 0px;
   height: 100%;
   line-height: 30px;
@@ -532,7 +532,7 @@ svg.field-item-icon {
 div.field-item-label {
   position: absolute;
   left: calc(35px + var(--indent, 0px));
-  max-width: calc(100% - 35px - var(--indent, 0px));
+  max-width: calc(100% - 35px - var(--indent, 0px) - 6px); /* Clear of the value and its mark */
   top: 5px;
   height: 20px;
 
