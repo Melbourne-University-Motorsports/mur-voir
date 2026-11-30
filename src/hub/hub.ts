@@ -15,7 +15,7 @@ import { RenderGuard } from "../shared/RenderGuard";
 import Selection, { SelectionMode } from "../shared/Selection";
 import { SourceListItemState, SourceListTypeMemory } from "../shared/SourceListConfig";
 import { IS_LITE } from "../shared/buildConstants";
-import { setHidden } from "../shared/domWrite";
+import { setHidden, setRootProperty } from "../shared/domWrite";
 import Log from "../shared/log/Log";
 import { MERGE_PREFIX } from "../shared/log/LogKeyUtils";
 import { AKIT_TIMESTAMP_KEYS, getEnabledData } from "../shared/log/RobotState";
@@ -30,6 +30,7 @@ import {
   wakeFrames
 } from "./FrameScheduler";
 import { ConnectDialog } from "./LiveConnectionUI";
+import LiveControl from "./LiveControl";
 import SelectionImpl from "./SelectionImpl";
 import Sidebar from "./Sidebar";
 import SourceList from "./SourceList";
@@ -196,7 +197,16 @@ window.getLiveLink = () => {
   const backend = window.liveStatus?.getLiveStatus().backend;
   return backend === undefined || backend === "connected" ? "connected" : "disconnected";
 };
-afterFrames(() => window.sidebar.updateHeader(), 250);
+const liveControl = new LiveControl(() => liveAddress);
+// The title text and an inline tab bar stop short of the control row, whose width follows its contents
+const titleControls = document.getElementsByClassName("title-controls")[0] as HTMLElement;
+new ResizeObserver(() => setRootProperty("--title-controls-width", titleControls.offsetWidth + 12 + "px")).observe(
+  titleControls
+);
+afterFrames(() => {
+  window.sidebar.updateHeader();
+  liveControl.update();
+}, 250);
 
 window.addEventListener("cancel-live-connect", () => stopLive());
 

@@ -52,30 +52,34 @@
       </table>
     </div>
 
-    <button class="tab-control copy-run-link" title="Copy a link to this run" hidden>
-      <img src="symbols/link.svg" />
-    </button>
-    <button class="tab-control play" title="Play">
-      <img src="symbols/play.svg" />
-    </button>
-    <button class="tab-control pause" title="Pause" hidden>
-      <img src="symbols/pause.svg" />
-    </button>
-    <button class="tab-control lock" title="Lock playback to real-time" hidden>
-      <img src="symbols/fastforwardcircle.svg" />
-    </button>
-    <button class="tab-control unlock" title="Unlock playback" hidden>
-      <img src="symbols/fastforwardcircle.svg" />
-    </button>
-    <button class="tab-control close" title="Close tab">
-      <img src="symbols/dangerous.svg" />
-    </button>
-    <button class="tab-control popup" title="Pop out tab">
-      <img src="symbols/shadowadd.svg" />
-    </button>
-    <button class="tab-control add-tab" title="Add tab">
-      <img src="symbols/add.svg" />
-    </button>
+    <div class="title-controls">
+      <button class="tab-control copy-run-link" title="Copy a link to this run" hidden>
+        <img src="symbols/link.svg" />
+      </button>
+      <button class="tab-control play" title="Play">
+        <img src="symbols/play.svg" />
+      </button>
+      <button class="tab-control pause" title="Pause" hidden>
+        <img src="symbols/pause.svg" />
+      </button>
+      <div class="live-control" hidden>
+        <button class="live-button" type="button">
+          <span class="live-dot"></span>
+          <span class="live-label">LIVE</span>
+        </button>
+        <span class="live-offline" hidden>&#x2715; OFFLINE</span>
+        <span class="live-cursor" hidden></span>
+      </div>
+      <button class="tab-control close" title="Close tab">
+        <img src="symbols/dangerous.svg" />
+      </button>
+      <button class="tab-control popup" title="Pop out tab">
+        <img src="symbols/shadowadd.svg" />
+      </button>
+      <button class="tab-control add-tab" title="Add tab">
+        <img src="symbols/add.svg" />
+      </button>
+    </div>
 
     <div class="side-bar-background"></div>
     <div class="side-bar-shadow"></div>
@@ -87,10 +91,7 @@
     <div class="loading-glow"></div>
 
     <div class="side-bar" id="field-sidebar">
-      <div class="side-bar-title">
-        <span class="side-bar-status" hidden></span>
-        <span class="side-bar-count">Open a log or connect to view data</span>
-      </div>
+      <div class="side-bar-title">Open a log or connect to view data</div>
 
       <div class="side-bar-search-container">
         <input class="side-bar-search" type="search" placeholder="Search" title="Search fields" />

@@ -6,9 +6,9 @@
 // at the root directory of this project.
 
 import { IS_LITE } from "../shared/buildConstants";
-import { connectionState, ConnectionState, formatDuration } from "../shared/ConnectionStatus";
+import { formatDuration } from "../shared/ConnectionStatus";
 import { formatChannelValue, rawChannelValue } from "../shared/display/ChannelProfile";
-import { setHidden, setInnerText, setText } from "../shared/domWrite";
+import { setInnerText } from "../shared/domWrite";
 import { SidebarState } from "../shared/HubState";
 import { FieldFilter, FieldFilterResult, filterFieldTree, isFilterActive, LiveFilter } from "../shared/log/FieldFilter";
 import LogFieldTree from "../shared/log/LogFieldTree";
@@ -29,8 +29,7 @@ export default class Sidebar {
   private SIDEBAR_HANDLE = document.getElementsByClassName("side-bar-handle")[0] as HTMLElement;
   private SHOW_SIDEBAR = document.querySelector<HTMLButtonElement>(".show-sidebar")!;
   private SIDEBAR_SHADOW = document.getElementsByClassName("side-bar-shadow")[0] as HTMLElement;
-  private STATUS_PILL = document.getElementsByClassName("side-bar-status")[0] as HTMLElement;
-  private FIELD_COUNT = document.getElementsByClassName("side-bar-count")[0] as HTMLElement;
+  private SIDEBAR_TITLE = document.getElementsByClassName("side-bar-title")[0] as HTMLElement;
   private SEARCH_INPUT = document.getElementsByClassName("side-bar-search")[0] as HTMLInputElement;
   private LIVE_FILTER = document.getElementsByClassName("side-bar-live-filter")[0] as HTMLSelectElement;
   private TUNING_BUTTON = document.getElementsByClassName("side-bar-tuning-button")[0] as HTMLButtonElement;
@@ -62,12 +61,6 @@ export default class Sidebar {
   ];
   private HIDDEN_KEYS = [".schema", "Metadata", "RealMetadata", "ReplayMetadata"];
   private INDENT_SIZE_PX = 12;
-  private STATUS_LABELS: { [state in ConnectionState]: string } = {
-    live: "\u25cf LIVE",
-    stale: "\u25cb STALE",
-    replay: "\u25cc REPLAY",
-    offline: "\u2715 OFFLINE"
-  };
   private FIELD_DRAG_THRESHOLD_PX = 3;
   private VALUE_WIDTH_MARGIN_PX = 12;
   private LIVE_FILTER_PERIOD_MS = 1000;
@@ -75,7 +68,8 @@ export default class Sidebar {
   private getFilenames: () => string[];
   private sidebarWidth = this.DEFAULT_SIDEBAR_WIDTH;
   private fieldCount = 0;
-  private lostSourceTimer: ReturnType<typeof setTimeout> | null = null;
+  /** No field of the live source is fresh, so rows leave their ages to the title bar. */
+  private sourceStale = false;
   private isTuningMode = false;
   private fieldKeysLog: unknown;
   private fieldKeysVersion = -1;
@@ -388,58 +382,19 @@ export default class Sidebar {
     if (IS_LITE) this.SHOW_SIDEBAR.hidden = appliedWidth > 0;
   }
 
-  /** Updates the connection pill, field count and runtime. The hub calls this a few times a second. */
+  /** Updates the field count and runtime. The hub calls this a few times a second. */
   updateHeader() {
-    const liveStatus = window.liveStatus;
-    const state = connectionState(
-      window.getLiveLink(),
-      this.fieldCount > 0,
-      window.selection.getMode() === SelectionMode.Locked,
-      // Sources without freshness reporting are live while connected
-      liveStatus?.getLiveStatus().hasFreshData ?? true
-    );
-    setHidden(this.STATUS_PILL, state === null);
-    if (state !== null) {
-      let text = this.STATUS_LABELS[state];
-      if (state === "stale") {
-        const age = this.getNewestAge();
-        if (age !== null) text += " " + formatDuration(age);
-      }
-      setText(this.STATUS_PILL, text);
-      if (this.STATUS_PILL.dataset.state !== state) this.STATUS_PILL.dataset.state = state;
-    }
-
-    // A lost source asks for no frames of its own, so ask each second to keep its rows' ages counting
-    if (state === "offline" && liveStatus !== null && this.lostSourceTimer === null) {
-      this.lostSourceTimer = setTimeout(() => {
-        this.lostSourceTimer = null;
-        invalidateFrames();
-      }, 1000);
-    }
-
-    let count = "";
+    let title = "Open a log or connect to view data";
     if (this.fieldCount > 0) {
       const range = window.log.getTimestampRange();
       const end = window.selection.getCurrentLiveTime() ?? range[1];
-      count =
+      title =
         (this.filterResult === null ? "" : this.filterResult.matchCount.toString() + " of ") +
         this.fieldCount.toString() +
         " \u00b7 " +
         formatDuration(end - range[0]);
-    } else if (state === null) {
-      count = "Open a log or connect to view data";
     }
-    setInnerText(this.FIELD_COUNT, count);
-  }
-
-  /** Age of the newest sample of any field, or null before the first one. */
-  private getNewestAge(): number | null {
-    let newest: number | null = null;
-    for (const key of this.lastFieldKeys) {
-      const age = window.liveStatus?.getFieldAge(key) ?? null;
-      if (age !== null && (newest === null || age < newest)) newest = age;
-    }
-    return newest;
+    setInnerText(this.SIDEBAR_TITLE, title);
   }
 
   /** Sizes the room a row's value takes from its label. Reads layout, so call it only after a change. */
@@ -502,6 +457,7 @@ export default class Sidebar {
     } else if (selectedTime !== null) {
       time = selectedTime;
     }
+    this.sourceStale = window.liveStatus?.getLiveStatus().hasFreshData === false;
     this.updateValueCallbacks.forEach((callback) => callback(time));
   }
 
@@ -787,7 +743,7 @@ export default class Sidebar {
           if (!this.isRowOnScreen(fieldElement)) return;
           let freshness = window.liveStatus?.getFieldFreshness(field.fullKey!) ?? null;
           let age: number | null = null;
-          if (freshness === "stale" || freshness === "offline") {
+          if (!this.sourceStale && (freshness === "stale" || freshness === "offline")) {
             age = window.liveStatus!.getFieldAge(field.fullKey!);
           }
           let ageText = age === null ? "" : formatDuration(age);

@@ -14,7 +14,7 @@
   --tab-controls-height: 200px;
   --show-tab-controls: 1;
   --show-tuning-button: 0;
-  --show-lock-buttons: 0;
+  --title-controls-width: 154px;
   --show-loading-glow: 0;
   --loading-glow-progress: 1;
 }
@@ -59,12 +59,12 @@ div.title-bar-text {
 
 body.fancy-title-bar-mac div.title-bar-text {
   left: calc(var(--side-bar-width) + 20px + ((1 - var(--show-side-bar)) * 60px));
-  right: calc(154px + var(--show-lock-buttons) * 28px);
+  right: calc(var(--title-controls-width) + 10px);
 }
 
 body.fancy-title-bar-lite div.title-bar-text {
   left: calc(var(--side-bar-width) + 20px + (1 - var(--show-side-bar)) * 40px);
-  right: calc(154px - 33px + var(--show-lock-buttons) * 28px);
+  right: calc(var(--title-controls-width) + 10px);
 }
 
 button.show-sidebar {
@@ -350,81 +350,15 @@ div.side-bar-title {
   margin-right: 18px;
   height: 20px;
 
-  display: flex;
-  align-items: center;
-  gap: 8px;
   font-size: 12px;
   line-height: 20px;
+  text-align: center;
   font-weight: bold;
   color: #888;
 
   white-space: nowrap;
-}
-
-/* Connection pill: each state has its own shape and word, so colour is not the only cue (mur-voir) */
-span.side-bar-status {
-  flex: none;
-  padding: 0 8px;
-  border-radius: 10px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  background-color: color-mix(in srgb, currentColor 14%, transparent);
-}
-
-span.side-bar-status[hidden] {
-  display: none;
-}
-
-/* The state's shape, which is small at text size */
-span.side-bar-status::first-letter {
-  font-size: 14px;
-}
-
-span.side-bar-status[data-state="replay"]::first-letter {
-  font-size: 20px;
-}
-
-span.side-bar-status[data-state="live"] {
-  color: #1d7a2c;
-}
-
-span.side-bar-status[data-state="stale"] {
-  color: #835600;
-}
-
-span.side-bar-status[data-state="replay"] {
-  color: #5f5f5f;
-}
-
-span.side-bar-status[data-state="offline"] {
-  color: #c4161c;
-}
-
-span.side-bar-count {
-  flex: 1;
-  min-width: 0;
   overflow: hidden;
-  text-align: right;
   text-overflow: ellipsis;
-}
-
-span.side-bar-status[hidden] + span.side-bar-count {
-  text-align: center;
-}
-
-@media (prefers-color-scheme: dark) {
-  span.side-bar-status[data-state="live"] {
-    color: lightgreen;
-  }
-  span.side-bar-status[data-state="stale"] {
-    color: #f5c242;
-  }
-  span.side-bar-status[data-state="replay"] {
-    color: #bbb;
-  }
-  span.side-bar-status[data-state="offline"] {
-    color: #ff7b72;
-  }
 }
 
 div.side-bar-search-container {
@@ -633,7 +567,7 @@ svg.field-item-icon {
 div.field-item-label {
   position: absolute;
   left: calc(35px + var(--indent, 0px));
-  max-width: calc(100% - 35px - var(--indent, 0px) - 4px);
+  max-width: calc(100% - 35px - var(--indent, 0px));
   top: 5px;
   height: 20px;
 
@@ -688,9 +622,10 @@ span.field-item-freshness[hidden],
 span.field-item-age[hidden] {
   display: none;
 }
+/* Narrow, so a row without an age still has room for its name */
 span.field-item-freshness {
-  margin-right: 5px;
-  font-size: 12px;
+  margin-right: 3px;
+  font-size: 11px;
 }
 span.field-item-age {
   margin-left: 5px;
@@ -745,7 +680,7 @@ span.field-item-unsync {
 div.tab-bar {
   position: absolute;
   left: 10px;
-  right: calc(154px + var(--show-lock-buttons) * 28px);
+  right: calc(var(--title-controls-width) + 10px);
   top: 0px;
   height: 50px;
 
@@ -779,7 +714,7 @@ div.tab-bar-shadow-left {
 }
 
 div.tab-bar-shadow-right {
-  right: calc(154px + var(--show-lock-buttons) * 28px);
+  right: calc(var(--title-controls-width) + 10px);
   background-image: linear-gradient(to left, white, rgba(255, 255, 255, 0.75), transparent);
 }
 
@@ -814,7 +749,7 @@ div.tab-bar-drag-highlight {
 div.tab-bar-scroll {
   position: absolute;
   left: 10px;
-  right: calc(154px + var(--show-lock-buttons) * 28px);
+  right: calc(var(--title-controls-width) + 10px);
   top: 0px;
   height: 50px;
   overflow: scroll;
@@ -899,56 +834,34 @@ div.tab.tab-selected {
 
 /* Tab control buttons */
 
-button.tab-control {
+div.title-controls {
   position: absolute;
   z-index: 6;
   top: 11px; /* Center vertically in tab bar when inline */
+  right: 12px;
   height: 28px;
-  width: 28px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
   -webkit-app-region: no-drag;
 }
 
-body.fancy-title-bar-mac button.tab-control,
-body.fancy-title-bar-lite button.tab-control {
+body.fancy-title-bar-mac div.title-controls,
+body.fancy-title-bar-lite div.title-controls {
   top: 8px;
 }
 
-body.fancy-title-bar-win button.tab-control {
+body.fancy-title-bar-win div.title-controls {
   top: 49px;
 }
 
-button.play,
-button.pause {
-  right: calc(116px + var(--show-lock-buttons) * 28px);
+button.tab-control {
+  flex: none;
+  height: 28px;
+  width: 28px;
 }
 
-body.fancy-title-bar-lite button.play,
-body.fancy-title-bar-lite button.pause {
-  right: calc(116px + var(--show-lock-buttons) * 28px - 33px);
-}
-
-button.lock,
-button.unlock {
-  right: 116px;
-}
-
-body.fancy-title-bar-lite button.lock,
-body.fancy-title-bar-lite button.unlock {
-  right: calc(116px - 33px);
-}
-
-button.close {
-  right: 78px;
-}
-
-body.fancy-title-bar-lite button.close {
-  right: calc(78px - 33px);
-}
-
-button.popup {
-  right: 45px;
-}
-
+button.tab-control[hidden],
 body.fancy-title-bar-lite button.popup {
   display: none;
 }
@@ -957,36 +870,133 @@ button.close img {
   transform: translate(-50%, -50%);
 }
 
-button.add-tab {
-  right: 12px;
+/* Live status control: each state has its own shape and word, so colour is not the only cue (mur-voir) */
+
+div.live-control {
+  --live-colour: #1d7a2c;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Copy link for an open archive run, left of the tab controls */
-
-button.copy-run-link {
-  right: calc(154px + var(--show-lock-buttons) * 28px);
-}
-
-body.fancy-title-bar-lite button.copy-run-link {
-  right: calc(154px - 33px + var(--show-lock-buttons) * 28px);
-}
-
-button.copy-run-link[hidden] {
+div.live-control[hidden],
+div.live-control [hidden] {
   display: none;
 }
 
-body.has-run-link.fancy-title-bar-mac div.title-bar-text {
-  right: calc(154px + 38px + var(--show-lock-buttons) * 28px);
+div.live-control[data-state="stale"] {
+  --live-colour: #835600;
 }
 
+div.live-control[data-state="replay"] {
+  --live-colour: #555;
+}
+
+div.live-control[data-state="offline"] {
+  --live-colour: #c4161c;
+}
+
+button.live-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--live-colour);
+  border-radius: 5px;
+  font: inherit;
+  color: var(--live-colour);
+  background-color: color-mix(in srgb, var(--live-colour) 10%, transparent);
+  cursor: pointer;
+}
+
+button.live-button:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--live-colour) 18%, transparent);
+}
+
+button.live-button:not(:disabled):active {
+  background-color: color-mix(in srgb, var(--live-colour) 28%, transparent);
+}
+
+/* Following the live edge reads as pressed in */
+div.live-control[data-state="live"] button.live-button {
+  background-color: color-mix(in srgb, var(--live-colour) 20%, transparent);
+  box-shadow: inset 0 1px 2px #0003;
+}
+
+div.live-control[data-state="replay"] button.live-button {
+  border-color: #9a9a9a;
+  background-color: #fff;
+}
+
+div.live-control[data-state="replay"] button.live-button:hover {
+  background-color: #eee;
+}
+
+span.live-dot {
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+div.live-control[data-state="stale"] span.live-dot {
+  border: 1.5px solid currentColor;
+  background-color: transparent;
+}
+
+div.live-control[data-state="replay"] span.live-dot {
+  width: 10px;
+  height: 10px;
+  border: 1.5px dotted currentColor;
+  background-color: transparent;
+}
+
+span.live-offline {
+  color: var(--live-colour);
+  letter-spacing: 0.03em;
+}
+
+span.live-cursor {
+  min-width: 5ch;
+  font-weight: normal;
+  color: #777;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.live-control {
+    --live-colour: lightgreen;
+  }
+  div.live-control[data-state="stale"] {
+    --live-colour: #f5c242;
+  }
+  div.live-control[data-state="replay"] {
+    --live-colour: #ddd;
+  }
+  div.live-control[data-state="offline"] {
+    --live-colour: #ff7b72;
+  }
+  div.live-control[data-state="replay"] button.live-button {
+    border-color: #777;
+    background-color: #333;
+  }
+  div.live-control[data-state="replay"] button.live-button:hover {
+    background-color: #444;
+  }
+  span.live-cursor {
+    color: #999;
+  }
+}
+
+body.has-run-link.fancy-title-bar-mac div.title-bar-text,
 body.has-run-link.fancy-title-bar-lite div.title-bar-text {
-  right: calc(154px - 33px + 38px + var(--show-lock-buttons) * 28px);
-}
-
-body.has-run-link:not(.fancy-title-bar-mac):not(.fancy-title-bar-lite) div.tab-bar,
-body.has-run-link:not(.fancy-title-bar-mac):not(.fancy-title-bar-lite) div.tab-bar-scroll,
-body.has-run-link:not(.fancy-title-bar-mac):not(.fancy-title-bar-lite) div.tab-bar-shadow-right {
-  right: calc(154px + 38px + var(--show-lock-buttons) * 28px);
+  right: calc(var(--title-controls-width) + 10px);
 }
 
 /* Timeline */
@@ -2043,10 +2053,10 @@ body.has-trackside-alerts:is(.fancy-title-bar-mac, .fancy-title-bar-win, .fancy-
   z-index: 6;
 }
 body.has-trackside-alerts:not(.fancy-title-bar-mac):not(.fancy-title-bar-lite):not(.fancy-title-bar-win)
-  button.tab-control {
+  div.title-controls {
   top: 39px;
 }
-body.has-trackside-alerts.fancy-title-bar-win button.tab-control {
+body.has-trackside-alerts.fancy-title-bar-win div.title-controls {
   top: 77px;
 }
 

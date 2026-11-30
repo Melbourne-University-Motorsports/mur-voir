@@ -120,7 +120,7 @@ try {
   // The sidebar filters fields by text and live state, and a cleared filter shows them all again.
   // Every path starts with "vehicles", so this finds each speed field, including vehicle_speed.
   await hub.locator(".side-bar-search").fill("vehicle_speed");
-  const filterTitle = hub.locator(".side-bar-count", { hasText: /^\d+ of \d+ · / });
+  const filterTitle = hub.locator(".side-bar-title", { hasText: /^\d+ of \d+ · / });
   await filterTitle.waitFor();
   const [shown, total] = (await filterTitle.innerText())
     .match(/^(\d+) of (\d+)/)
@@ -132,7 +132,7 @@ try {
   await hub.locator(".side-bar-empty").waitFor();
   await hub.locator(".side-bar-live-filter").selectOption("all");
   await hub.locator(".side-bar-search").fill("");
-  await hub.locator(".side-bar-count", { hasText: /^\d+ · / }).waitFor();
+  await hub.locator(".side-bar-title", { hasText: /^\d+ · / }).waitFor();
   const sidebarWidth = await frame.evaluate(() => window.sidebar.saveState().width);
   await hub.getByText("View", { exact: true }).click();
   await page.getByText(/^Toggle Sidebar/).click();

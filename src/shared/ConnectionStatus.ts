@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-// The sidebar's connection pill: which state the window is in, and how a data age reads.
+// Which state a live session is in, and how a data age reads.
 
 export type ConnectionState = "live" | "stale" | "replay" | "offline";
 
@@ -14,7 +14,7 @@ export type LiveLink = "connected" | "disconnected" | null;
 
 /**
  * `hasFreshData` is the live source's own verdict, from the same thresholds as each field's freshness.
- * Returns null when nothing is open.
+ * Returns null without a live session, when there is no live edge to report or go to.
  */
 export function connectionState(
   link: LiveLink,
@@ -22,8 +22,8 @@ export function connectionState(
   atLiveEdge: boolean,
   hasFreshData: boolean
 ): ConnectionState | null {
+  if (link === null) return null;
   if (link === "disconnected") return "offline";
-  if (link === null) return hasFields ? "replay" : null;
   // Before the first data there is no live edge to leave
   if (hasFields && !atLiveEdge) return "replay";
   return hasFreshData ? "live" : "stale";
