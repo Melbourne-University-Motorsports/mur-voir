@@ -63,8 +63,18 @@ body.fancy-title-bar-mac div.title-bar-text {
 }
 
 body.fancy-title-bar-lite div.title-bar-text {
-  left: calc(var(--side-bar-width) + 20px);
+  left: calc(var(--side-bar-width) + 20px + (1 - var(--show-side-bar)) * 40px);
   right: calc(154px - 33px + var(--show-lock-buttons) * 28px);
+}
+
+button.show-sidebar {
+  position: absolute;
+  top: 5px;
+  left: 20px;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
 }
 
 body.fancy-title-bar-win div.title-bar-text {

@@ -29,6 +29,16 @@
 
   <body>
     <div class="title-bar" hidden>
+      <button
+        class="show-sidebar"
+        type="button"
+        aria-controls="field-sidebar"
+        aria-label="Show sidebar"
+        title="Show sidebar"
+        hidden
+      >
+        <img src="symbols/sidebar.svg" alt="" />
+      </button>
       <div class="title-bar-text">mur-voir</div>
     </div>
     <div class="title-bar-menu">
@@ -76,7 +86,7 @@
 
     <div class="loading-glow"></div>
 
-    <div class="side-bar">
+    <div class="side-bar" id="field-sidebar">
       <div class="side-bar-title">Open a log or connect to view data</div>
 
       <div class="side-bar-search-container">
