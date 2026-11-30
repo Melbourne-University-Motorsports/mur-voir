@@ -25,6 +25,7 @@ export default class Sidebar {
 
   private SIDEBAR = document.getElementsByClassName("side-bar")[0] as HTMLElement;
   private SIDEBAR_HANDLE = document.getElementsByClassName("side-bar-handle")[0] as HTMLElement;
+  private SHOW_SIDEBAR = document.querySelector<HTMLButtonElement>(".show-sidebar")!;
   private SIDEBAR_SHADOW = document.getElementsByClassName("side-bar-shadow")[0] as HTMLElement;
   private SIDEBAR_TITLE = document.getElementsByClassName("side-bar-title")[0] as HTMLElement;
   private SEARCH_INPUT = document.getElementsByClassName("side-bar-search")[0] as HTMLInputElement;
@@ -128,6 +129,7 @@ export default class Sidebar {
       () => this.toggleVisible(),
       (active) => enableIframes(!active)
     );
+    if (IS_LITE) this.SHOW_SIDEBAR.addEventListener("click", () => this.toggleVisible());
     this.updateWidth();
 
     // Set up shadow when scrolling
@@ -374,6 +376,7 @@ export default class Sidebar {
     let appliedWidth = Math.max(this.sidebarWidth, 0);
     document.documentElement.style.setProperty("--side-bar-width", appliedWidth.toString() + "px");
     document.documentElement.style.setProperty("--show-side-bar", appliedWidth === 0 ? "0" : "1");
+    if (IS_LITE) this.SHOW_SIDEBAR.hidden = appliedWidth > 0;
   }
 
   /** Updates the title with the duration and field count. */

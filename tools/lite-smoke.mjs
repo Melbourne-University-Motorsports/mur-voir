@@ -133,6 +133,15 @@ try {
   await hub.locator(".side-bar-live-filter").selectOption("all");
   await hub.locator(".side-bar-search").fill("");
   await hub.locator(".side-bar-title", { hasText: /^\d+ fields/ }).waitFor();
+  const sidebarWidth = await frame.evaluate(() => window.sidebar.saveState().width);
+  await hub.getByText("View", { exact: true }).click();
+  await page.getByText(/^Toggle Sidebar/).click();
+  await frame.waitForFunction(() => window.sidebar.saveState().width < 0);
+  await shot("lite_sidebar_collapsed");
+  const reopenSidebar = hub.getByRole("button", { name: "Show sidebar", exact: true });
+  await reopenSidebar.click({ timeout: 3000 });
+  await frame.waitForFunction((width) => window.sidebar.saveState().width === width, sidebarWidth);
+  await reopenSidebar.waitFor({ state: "hidden" });
   // A browser with no saved layout opens with the bundled default layout.
   // The Cells tab keeps its default title, which saves as "".
   const defaultTitles = ["", "Track day", "", "Faults", "States", "HV voltage", "Accu temp and current"];
