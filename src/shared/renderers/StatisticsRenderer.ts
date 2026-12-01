@@ -6,11 +6,12 @@
 // at the root directory of this project.
 
 import { Chart, ChartDataset, LegendOptions, LinearScaleOptions, TooltipCallbacks, registerables } from "chart.js";
-import { colorSchemeKey, themeColor } from "../ColorScheme";
+import { themeColor } from "../ColorScheme";
 import { ensureThemeContrast } from "../Colors";
 import { isDarkMode } from "../ThemeMode";
 import { ChannelProfile, formatChannelValue, rawChannelValue } from "../display/ChannelProfile";
 import { cleanFloat } from "../util";
+import { DESKTOP_RENDER_CONTEXT, RenderContext } from "./RenderContext";
 import TabRenderer from "./TabRenderer";
 
 export default class StatisticsRenderer implements TabRenderer {
@@ -88,13 +89,13 @@ export default class StatisticsRenderer implements TabRenderer {
     return null;
   }
 
-  render(command: StatisticsRendererCommand): void {
+  render(command: StatisticsRendererCommand, renderContext: RenderContext = DESKTOP_RENDER_CONTEXT): void {
     // Update histogram layout
     this.HISTOGRAM_CONTAINER.style.left = (this.VALUES_TABLE_CONTAINER.offsetWidth + 10).toString() + "px";
 
     // Update histogram colors
     const isLight = !isDarkMode();
-    const themeKey = `${isLight} ${colorSchemeKey()}`;
+    const themeKey = `${isLight} ${renderContext.colorScheme}`;
     if (themeKey !== this.lastThemeKey) {
       this.lastThemeKey = themeKey;
       this.firstRender = true; // The table's trace colors follow the scheme too

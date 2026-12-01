@@ -6,10 +6,9 @@
 // at the root directory of this project.
 
 import { wakeFrames } from "../../hub/FrameScheduler";
-import { isMobileLayout } from "../../hub/MobileLayout";
 import ScrollSensor from "../../hub/ScrollSensor";
 import TouchMomentum from "../../hub/TouchMomentum";
-import { colorSchemeKey, isOutdoorScheme, themeColor } from "../ColorScheme";
+import { themeColor } from "../ColorScheme";
 import { ensureThemeContrast } from "../Colors";
 import LineGraphFilter from "../LineGraphFilter";
 import { inlineStatus } from "../RenderGuard";
@@ -17,6 +16,7 @@ import { SelectionMode } from "../Selection";
 import { isDarkMode } from "../ThemeMode";
 import { Units } from "../units";
 import { calcAxisStepSize, clampValue, cleanFloat, scaleValue, shiftColor, ValueScaler } from "../util";
+import { DESKTOP_RENDER_CONTEXT, RenderContext } from "./RenderContext";
 import TabRenderer from "./TabRenderer";
 
 import { prepareTrace, TraceGap } from "../TraceGaps";
@@ -128,6 +128,8 @@ export default class LineGraphRenderer implements TabRenderer {
   private lastCursorInRect = false;
   private didClearHoveredTime = false;
   private lastCommandTimeRange: [number, number] | null = null;
+  /** The context of the last frame, for input handlers between frames. */
+  private renderContext: RenderContext = DESKTOP_RENDER_CONTEXT;
   private mobileMeasurement: {
     button: HTMLButtonElement;
     readout: HTMLOutputElement;
@@ -315,7 +317,7 @@ export default class LineGraphRenderer implements TabRenderer {
         this.touchMomentum.release((dx, dy) => {
           if (
             this.ROOT.hidden ||
-            !isMobileLayout() ||
+            !this.renderContext.touchGestures ||
             window.log !== log ||
             window.selection.getMode() !== mode ||
             this.lapViewport.active !== lapAxis
@@ -339,7 +341,7 @@ export default class LineGraphRenderer implements TabRenderer {
 
     this.SCROLL_OVERLAY.addEventListener("pointerdown", (event) => {
       if (
-        !isMobileLayout() ||
+        !this.renderContext.touchGestures ||
         !this.lastCommandTimeRange ||
         event.button !== 0 ||
         (event.pointerType !== "touch" && !measurement.points)
@@ -592,14 +594,15 @@ export default class LineGraphRenderer implements TabRenderer {
     return y;
   }
 
-  render(command: LineGraphRendererCommand): void {
+  render(command: LineGraphRendererCommand, renderContext: RenderContext = DESKTOP_RENDER_CONTEXT): void {
+    this.renderContext = renderContext;
     inlineStatus(this.ROOT, command.message ?? "");
     // Commands carry the full lap extent; navigation belongs to this graph, including satellites.
     command = { ...command, timeRange: this.lapViewport.update(command.lapMode ?? "time", command.timeRange) };
     this.scrollSensor.periodic();
 
     // Update help overlay
-    const isMobile = typeof document !== "undefined" && document.body?.classList?.contains?.("mobile-layout");
+    const isMobile = renderContext.layout === "phone";
     if (this.HELP_OVERLAY) {
       const hasScrolled =
         isMobile ||
@@ -638,7 +641,7 @@ export default class LineGraphRenderer implements TabRenderer {
     const devicePixelRatio = window.devicePixelRatio;
     let [width, height] = clientSize(this.CANVAS);
     const light = !isDarkMode();
-    const outdoor = isOutdoorScheme();
+    const outdoor = renderContext.colorScheme === "outdoor";
     const axisInk = themeColor("--canvas-ink", light ? "#222" : "#eee");
     const axisEdge = themeColor("--canvas-edge", axisInk);
     const cursorInk = themeColor("--canvas-cursor", axisInk);
@@ -648,7 +651,7 @@ export default class LineGraphRenderer implements TabRenderer {
       width,
       height,
       light,
-      colorSchemeKey(),
+      renderContext.colorScheme,
       isMobile,
       devicePixelRatio,
       command.timeRange,
@@ -695,8 +698,7 @@ export default class LineGraphRenderer implements TabRenderer {
     // Apply setup and scaling
     let context = this.CANVAS.getContext("2d") as CanvasRenderingContext2D;
     prepareCanvas(this.CANVAS, context, width, height, devicePixelRatio);
-    const trackside = document.body.classList.contains("trackside-layout");
-    const size = trackside ? 14 : outdoor ? 13 : 12;
+    const size = outdoor ? 13 : 12;
     context.font = `${outdoor ? "500 " : ""}${size}px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont`;
 
     // Calculate vertical layout (based on discrete fields)

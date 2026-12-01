@@ -5,6 +5,8 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { RenderContext } from "./RenderContext";
+
 export default interface TabRenderer {
   dispose?(): void;
 
@@ -17,8 +19,11 @@ export default interface TabRenderer {
   /** Get the desired window aspect ratio for satellites. */
   getAspectRatio(): number | null;
 
-  /** Called once per frame. A satellite passes the patch it applied when the tab has a satellite encoding. */
-  render(command: unknown, patch?: unknown): void;
+  /**
+   * Called once per frame, with where the renderer draws. A satellite also passes the patch it applied when the tab has
+   * a satellite encoding.
+   */
+  render(command: unknown, context: RenderContext, patch?: unknown): void;
 
   // Optional capabilities. The hub and satellites use these instead of checking the tab type.
 

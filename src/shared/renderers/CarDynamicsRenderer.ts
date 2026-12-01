@@ -9,11 +9,12 @@
 // unchanged; the g circle and damper readouts are added at the end.
 
 import { NeonColors_RedStart } from "../Colors";
-import { colorSchemeKey, themeColor } from "../ColorScheme";
+import { themeColor } from "../ColorScheme";
 import { clientSize, prepareCanvas, setStyle } from "../domWrite";
 import { RobotVelocities, Rotation2d } from "../geometry";
 import { isDarkMode } from "../ThemeMode";
 import { transformPx, wrapRadians } from "../util";
+import { DESKTOP_RENDER_CONTEXT, RenderContext } from "./RenderContext";
 import TabRenderer from "./TabRenderer";
 
 export default class CarDynamicsRenderer implements TabRenderer {
@@ -40,11 +41,11 @@ export default class CarDynamicsRenderer implements TabRenderer {
     return 1;
   }
 
-  render(command: CarDynamicsRendererCommand): void {
+  render(command: CarDynamicsRendererCommand, renderContext: RenderContext = DESKTOP_RENDER_CONTEXT): void {
     // Exit if render state unchanged
     const dimensions = clientSize(this.CONTAINER);
     const isLight = !isDarkMode();
-    let renderState: any[] = [...dimensions, isLight, colorSchemeKey(), window.devicePixelRatio, command];
+    let renderState: any[] = [...dimensions, isLight, renderContext.colorScheme, window.devicePixelRatio, command];
     let renderStateString = JSON.stringify(renderState);
     if (renderStateString === this.lastRenderState) {
       return;
