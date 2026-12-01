@@ -13,9 +13,7 @@ import ButtonRect from "../../shared/ButtonRect";
 import { ensureThemeContrast } from "../../shared/Colors";
 import { applyColorScheme } from "../../shared/ColorScheme";
 import { DEFAULT_LAYOUTS, getDefaultLayout } from "../../shared/DefaultLayouts";
-import { Field2dCameraMode } from "../../shared/Field2dCameraMode";
 import { HubState } from "../../shared/HubState";
-import LineGraphFilter from "../../shared/LineGraphFilter";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
 import { DownloadToMain, HubToMain, MainToDownload, MainToHub, MainToSourceListHelp } from "../../shared/MainMessages";
 import {
@@ -30,8 +28,7 @@ import {
 } from "../../shared/mur/archive";
 import { ArchiveJob, JobKind, JobSink } from "../../shared/mur/archiveJob";
 import { MessageData, NamedMessage } from "../../shared/NamedMessage";
-import { DEFAULT_PREFS, mergePreferences } from "../../shared/Preferences";
-import { SourceListConfig, SourceListItemState, SourceListTypeMemory } from "../../shared/SourceListConfig";
+import { SourceListConfig } from "../../shared/SourceListConfig";
 import {
   getDefaultTabTitle,
   getTabAccelerator,
@@ -40,8 +37,26 @@ import {
   NEW_TAB_TYPES
 } from "../../shared/TabType";
 import { applyThemeMode, isDarkMode } from "../../shared/ThemeMode";
-import { Units } from "../../shared/units";
-import { htmlEncode } from "../../shared/util";
+import { formatDate, htmlEncode } from "../../shared/util";
+import { EditRangeRequest, MainHost } from "../common/MainHost";
+import {
+  cameraMenu,
+  MenuEntry,
+  pointRect,
+  showAxisMenu,
+  showPlaybackOptions,
+  showRenameTabMenu,
+  showSourceListClearMenu,
+  showSourceListTypeMenu
+} from "../common/menus";
+import {
+  MainStore,
+  readPreferences,
+  readTypeMemory,
+  saveTypeMemory,
+  StoreKey,
+  updatePreferences
+} from "../common/store";
 import { GITHUB_REPOSITORY } from "../github";
 import { loadAssets } from "./assetLoader";
 import { LocalStorageKeys } from "./localStorageKeys";
@@ -77,9 +92,7 @@ let pendingLinkRun: RunRef | null = null;
  * follow, so a change applies without a reload.
  */
 function applyLiteLook() {
-  const prefs = { ...DEFAULT_PREFS };
-  const raw = localStorage.getItem(LocalStorageKeys.PREFS);
-  if (raw !== null) mergePreferences(prefs, JSON.parse(raw));
+  const prefs = readPreferences(liteStore);
   applyThemeMode(prefs.theme); // Includes the frames
   for (const doc of [document, HUB_FRAME?.contentDocument, POPUP_FRAME?.contentDocument]) {
     if (doc?.documentElement) applyColorScheme(prefs.colorScheme, doc);
@@ -296,6 +309,88 @@ function sendToHelp<K extends keyof MainToSourceListHelp & string>(
   postToPort(port, name, data[0]);
 }
 
+/** Lite keeps preferences, field type memory and recent unit conversions in local storage. */
+const STORE_KEYS: Record<StoreKey, string> = {
+  prefs: LocalStorageKeys.PREFS,
+  "type-memory": LocalStorageKeys.TYPE_MEMORY,
+  "recent-units": LocalStorageKeys.RECENT_UNITS
+};
+const liteStore: MainStore = {
+  read(key) {
+    try {
+      const raw = localStorage.getItem(STORE_KEYS[key]);
+      return raw === null ? null : JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  },
+  write(key, value) {
+    localStorage.setItem(STORE_KEYS[key], JSON.stringify(value));
+  }
+};
+
+/** Popup menu items for a shared menu. The popup menu sets its text as HTML. */
+function liteMenuItems(items: MenuEntry[]): (MenuItem | Submenu | "-")[] {
+  return items.map((item) => {
+    if (item === "separator") return "-";
+    const content = (item.checked ? "\u2714 " : "") + htmlEncode(item.label);
+    if (item.submenu) {
+      return {
+        content,
+        // Submenus hold items only
+        items: liteMenuItems(item.submenu).filter((entry): entry is MenuItem => entry !== "-" && !("items" in entry))
+      };
+    }
+    return {
+      content,
+      className: item.enabled === false ? "disabled" : undefined,
+      style: item.color ? `color: ${ensureThemeContrast(item.color, isDarkMode())};` : undefined,
+      callback: item.enabled === false || !item.click ? undefined : () => item.click!()
+    };
+  });
+}
+
+/** Opens the edit range popup: an axis range, or one Trackside critical limit. */
+async function openEditRange(request: EditRangeRequest, done: (range: [number | null, number | null]) => void) {
+  const size: [number, number] = request.kind === "limit" ? [360, 160] : [300, 108];
+  const port = await openPopupWindow("www/editRange.html", size, "pixels", (range) => {
+    closePopupWindow();
+    done(range);
+  });
+  const { kind, ...limit } = request;
+  port.postMessage(request.kind === "limit" ? { limits: true, ...limit } : request.range);
+}
+
+/** The shared main-process code's view of the hub frame. */
+const liteHost: MainHost = {
+  send: (name, ...data) => sendMessage(hubPort, name, ...data),
+  showMenu: (items, anchor) => openMenu(anchor.rect, liteMenuItems(items)),
+  showMessage: (_kind, text) => window.alert(text.content),
+  copyText,
+  openLink: (url) => void window.open(url, "_blank"),
+  editRange: (request, done) => void openEditRange(request, done),
+  editUnitConversion: async (preset, done) => {
+    const port = await openPopupWindow("www/unitConversion.html", [300, 162], "pixels", (result) => {
+      closePopupWindow();
+      done(result);
+    });
+    port.postMessage(preset);
+  },
+  renameTab: async (name, done) => {
+    const port = await openPopupWindow("www/renameTab.html", [300, 81], "pixels", (newName: string) => {
+      closePopupWindow();
+      done(newName);
+    });
+    port.postMessage(name);
+  },
+  showSourceListHelp: (config) => openSourceListHelp(config),
+  store: liteStore,
+  preferencesChanged: (prefs) => {
+    applyLiteLook();
+    sendMessage(hubPort, "set-preferences", prefs);
+  }
+};
+
 /** Opens a popup window for source list help. */
 function openSourceListHelp(config: SourceListConfig) {
   openPopupWindow("www/sourceListHelp.html", [30, 65], "percent").then((port) => {
@@ -315,9 +410,7 @@ function openPreferences() {
     localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(message));
     applyLiteLook();
   }).then((port) => {
-    let prefs = DEFAULT_PREFS;
-    let prefsRaw = localStorage.getItem(LocalStorageKeys.PREFS);
-    if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
+    const prefs = readPreferences(liteStore);
     port.postMessage({ platform: "lite", prefs: prefs });
   });
 }
@@ -616,13 +709,11 @@ async function initHub() {
   // set-preferences triggers, until it has opened, so live data can never replace it.
   pendingLinkRun = readRunParam(window.location.href);
   if (pendingLinkRun !== null) sendMessage(hubPort, "hold-live-auto-start", true);
-  let prefs = DEFAULT_PREFS;
-  let prefsRaw = localStorage.getItem(LocalStorageKeys.PREFS);
-  if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
+  const prefs = readPreferences(liteStore);
   sendMessage(hubPort, "set-preferences", prefs);
   sendMessage(hubPort, "set-assets", await assetsPromise);
-  let typeMemory = localStorage.getItem(LocalStorageKeys.TYPE_MEMORY);
-  if (typeMemory !== null) sendMessage(hubPort, "restore-type-memory", JSON.parse(typeMemory));
+  const typeMemory = readTypeMemory(liteStore);
+  if (typeMemory !== null) sendMessage(hubPort, "restore-type-memory", typeMemory);
   let state: HubState | null = null;
   let stateStr = localStorage.getItem(LocalStorageKeys.STATE);
   if (stateStr !== null) {
@@ -719,8 +810,11 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
       break;
 
     case "alert":
+      liteHost.showMessage("info", message.data);
+      break;
+
     case "error":
-      window.alert(message.data.content);
+      liteHost.showMessage("error", message.data);
       break;
 
     case "export-layout":
@@ -736,32 +830,11 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
       break;
 
     case "save-type-memory":
-      let typeMemoryRaw = localStorage.getItem(LocalStorageKeys.TYPE_MEMORY);
-      let typeMemory: SourceListTypeMemory = typeMemoryRaw === null ? {} : JSON.parse(typeMemoryRaw);
-      let originalTypeMemoryStr = JSON.stringify(typeMemory);
-      Object.entries(message.data as SourceListTypeMemory).forEach(([memoryId, fields]) => {
-        if (memoryId in typeMemory) {
-          typeMemory[memoryId] = { ...typeMemory[memoryId], ...fields };
-        } else {
-          typeMemory[memoryId] = fields;
-        }
-      });
-      let newTypeMemoryStr = JSON.stringify(typeMemory);
-      if ((typeMemoryRaw === null || originalTypeMemoryStr) !== newTypeMemoryStr) {
-        localStorage.setItem(LocalStorageKeys.TYPE_MEMORY, JSON.stringify(typeMemory));
-      }
+      saveTypeMemory(liteStore, message.data);
       break;
 
     case "update-preferences":
-      {
-        let prefs = DEFAULT_PREFS;
-        let prefsRaw = localStorage.getItem(LocalStorageKeys.PREFS);
-        if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
-        mergePreferences(prefs, message.data);
-        localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(prefs));
-        applyLiteLook();
-        sendMessage(hubPort, "set-preferences", prefs);
-      }
+      liteHost.preferencesChanged(updatePreferences(liteStore, message.data));
       break;
 
     case "historical-start":
@@ -882,9 +955,7 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
 
           case 1:
             // File menu
-            let prefs = DEFAULT_PREFS;
-            let prefsRaw = localStorage.getItem(LocalStorageKeys.PREFS);
-            if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
+            const prefs = readPreferences(liteStore);
             menuItems = [
               {
                 content: menuLabel("Open Log", `\u21e7 ${modifier} O`),
@@ -1034,23 +1105,7 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
       break;
 
     case "ask-playback-options":
-      let menuItems: (MenuItem | Submenu | "-")[] = [];
-      Array(0.25, 0.5, 1, 1.5, 2, 4, 8).forEach((value) => {
-        menuItems.push({
-          content: (value === message.data.speed ? "\u2714 " : "") + (value * 100).toString() + "%",
-          callback() {
-            sendMessage(hubPort, "set-playback-options", { speed: value, looping: message.data.looping });
-          }
-        });
-      });
-      menuItems.push("-");
-      menuItems.push({
-        content: (message.data.looping ? "\u2714 " : "") + "Loop Visible Range",
-        callback() {
-          sendMessage(hubPort, "set-playback-options", { speed: message.data.speed, looping: !message.data.looping });
-        }
-      });
-      openMenu(message.data.rect, menuItems);
+      showPlaybackOptions(liteHost, message.data);
       break;
 
     case "ask-tab-list":
@@ -1080,461 +1135,40 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
       break;
 
     case "source-list-type-prompt":
-      {
-        let uuid: string = message.data.uuid;
-        let config: SourceListConfig = message.data.config;
-        let state: SourceListItemState = message.data.state;
-        let rect: ButtonRect = message.data.rect;
-        let menuItems: (MenuItem | Submenu | "-")[] = [];
-
-        let respond = () => {
-          sendMessage(hubPort, "source-list-type-response", {
-            uuid: uuid,
-            state: state
-          });
-        };
-
-        // Make colorred text
-        let getStyle = (value: string): string => {
-          if (value.startsWith("#")) {
-            return `color: ${ensureThemeContrast(value, isDarkMode())};`;
-          } else {
-            return "";
-          }
-        };
-
-        // Add options
-        let currentTypeConfig = config.types.find((typeConfig) => typeConfig.key === state.type)!;
-        if (currentTypeConfig.options.length === 1) {
-          let optionConfig = currentTypeConfig.options[0];
-          optionConfig.values.forEach((optionValue) => {
-            menuItems.push({
-              content: (optionValue.key === state.options[optionConfig.key] ? "\u2714 " : "") + optionValue.display,
-              style: getStyle(optionValue.key),
-              callback() {
-                state.options[optionConfig.key] = optionValue.key;
-                respond();
-              }
-            });
-          });
-        } else {
-          currentTypeConfig.options.forEach((optionConfig) => {
-            menuItems.push({
-              content: optionConfig.display,
-              items: optionConfig.values.map((optionValue) => {
-                return {
-                  content: (optionValue.key === state.options[optionConfig.key] ? "\u2714 " : "") + optionValue.display,
-                  style: getStyle(optionValue.key),
-                  callback() {
-                    state.options[optionConfig.key] = optionValue.key;
-                    respond();
-                  }
-                };
-              })
-            });
-          });
-        }
-
-        // Add type options
-        let validTypes = config.types.filter(
-          (typeConfig) =>
-            typeConfig.sourceTypes.includes(state.logType) && typeConfig.childOf === currentTypeConfig.childOf
-        );
-        if (validTypes.length > 1) {
-          if (menuItems.length > 0) {
-            menuItems.push("-");
-          }
-          validTypes.forEach((typeConfig) => {
-            let current = state.type === typeConfig.key;
-            let optionConfig = current
-              ? undefined
-              : typeConfig.options.find((optionConfig) => optionConfig.key === typeConfig.initialSelectionOption);
-            if (optionConfig === undefined) {
-              menuItems.push({
-                content: (current ? "\u2714 " : "") + typeConfig.display,
-                callback() {
-                  state.type = typeConfig.key;
-                  let newOptions: { [key: string]: string } = {};
-                  typeConfig.options.forEach((optionConfig) => {
-                    if (
-                      optionConfig.key in state.options &&
-                      optionConfig.values
-                        .map((valueConfig) => valueConfig.key)
-                        .includes(state.options[optionConfig.key])
-                    ) {
-                      newOptions[optionConfig.key] = state.options[optionConfig.key];
-                    } else {
-                      newOptions[optionConfig.key] = optionConfig.values[0].key;
-                    }
-                  });
-                  state.options = newOptions;
-                  respond();
-                }
-              });
-            } else {
-              menuItems.push({
-                content: (current ? "\u2714 " : "") + typeConfig.display,
-                items: optionConfig.values.map((optionValue) => {
-                  return {
-                    content: optionValue.display,
-                    style: getStyle(optionValue.key),
-                    callback() {
-                      state.type = typeConfig.key;
-                      let newOptions: { [key: string]: string } = {};
-                      typeConfig.options.forEach((optionConfig) => {
-                        if (
-                          optionConfig.key in state.options &&
-                          optionConfig.values
-                            .map((valueConfig) => valueConfig.key)
-                            .includes(state.options[optionConfig.key])
-                        ) {
-                          newOptions[optionConfig.key] = state.options[optionConfig.key];
-                        } else {
-                          newOptions[optionConfig.key] = optionConfig.values[0].key;
-                        }
-                      });
-                      state.options = newOptions;
-                      state.options[typeConfig.initialSelectionOption!] = optionValue.key;
-                      respond();
-                    }
-                  };
-                })
-              });
-            }
-          });
-        }
-
-        if (menuItems.length === 0) {
-          menuItems.push({
-            content: "No Options",
-            className: "disabled"
-          });
-        }
-
-        menuItems.push("-");
-        menuItems.push({
-          content: "Help",
-          callback() {
-            openSourceListHelp(config);
-          }
-        });
-        openMenu(rect, menuItems);
-      }
+      showSourceListTypeMenu(liteHost, message.data);
       break;
 
     case "source-list-clear-prompt":
-      openMenu(message.data.rect, [
-        {
-          content: "Clear All",
-          callback() {
-            sendMessage(hubPort, "source-list-clear-response", {
-              uuid: message.data.uuid
-            });
-          }
-        }
-      ]);
+      showSourceListClearMenu(liteHost, message.data);
       break;
 
     case "source-list-help":
-      openSourceListHelp(message.data);
+      liteHost.showSourceListHelp(message.data);
       break;
 
     case "ask-edit-axis":
-      {
-        const prompt = message.data;
-        const legend = prompt.legend;
-        const menuItems: (MenuItem | Submenu | "-")[] = [];
-
-        if (prompt.legend === "discrete") {
-          let showRobotMode: boolean = prompt.showRobotMode;
-          // Discrete controls
-          menuItems.push({
-            content: (showRobotMode ? "\u2714 " : "") + "Show Robot Mode",
-            callback() {
-              sendMessage(hubPort, "set-robot-mode-visible", { showRobotMode: !showRobotMode });
-            }
-          });
-        } else {
-          // Left and right controls
-          let lockedRange: [number, number] | null = prompt.lockedRange;
-          let autoUnitGroup: string | "none" | "inconsistent" = prompt.autoUnitGroup;
-          let autoUnitSelected: string | null = prompt.autoUnitSelected;
-          let autoUnitDefault: string | null = prompt.autoUnitDefault;
-          let unitConversion: Units.UIUnitOptions = prompt.unitConversion;
-          let filter: LineGraphFilter = prompt.filter;
-
-          menuItems.push({
-            content: (lockedRange !== null ? "\u2714 " : "") + "Lock Axis",
-            callback() {
-              sendMessage(hubPort, "edit-axis", {
-                legend: legend,
-                lockedRange: lockedRange === null ? [null, null] : null,
-                unitConversion: unitConversion,
-                filter: filter
-              });
-            }
-          });
-          menuItems.push({
-            content: "Edit Range",
-            className: lockedRange !== null ? "" : "disabled",
-            async callback() {
-              let port = await openPopupWindow("www/editRange.html", [300, 108], "pixels", (message) => {
-                closePopupWindow();
-                sendMessage(hubPort, "edit-axis", {
-                  legend: legend,
-                  lockedRange: message,
-                  unitConversion: unitConversion,
-                  filter: filter
-                });
-              });
-              port.postMessage(lockedRange);
-            }
-          });
-          menuItems.push("-");
-          let updateRecents = (newUnitConversion: Units.UnitConversionPreset) => {
-            let newUnitConversionStr = JSON.stringify(newUnitConversion);
-            if (newUnitConversionStr !== JSON.stringify(Units.NoopUnitConversion)) {
-              let recentUnitsRaw = localStorage.getItem(LocalStorageKeys.RECENT_UNITS);
-              let recentUnits: Units.UnitConversionPreset[] = recentUnitsRaw === null ? [] : JSON.parse(recentUnitsRaw);
-              recentUnits = recentUnits.filter((x) => JSON.stringify(x) !== newUnitConversionStr);
-              recentUnits.splice(0, 0, newUnitConversion);
-              while (recentUnits.length > Units.MAX_RECENT_UNITS) {
-                recentUnits.pop();
-              }
-              localStorage.setItem(LocalStorageKeys.RECENT_UNITS, JSON.stringify(recentUnits));
-            }
-          };
-          switch (autoUnitGroup) {
-            case "none":
-              menuItems.push({
-                content: "(No Unit Metadata)",
-                className: "disabled"
-              });
-              break;
-
-            case "inconsistent":
-              menuItems.push({
-                content: "(Inconsistent Units)",
-                className: "disabled"
-              });
-              break;
-
-            default:
-              Object.keys(Units.UNIT_GROUPS[autoUnitGroup]).forEach((unit) => {
-                menuItems.push({
-                  content:
-                    (autoUnitSelected === unit ? "\u2714 " : "") +
-                    unit.charAt(0).toUpperCase() +
-                    unit.slice(1) +
-                    (unit === autoUnitDefault ? " [Default]" : ""),
-                  callback() {
-                    unitConversion.autoTarget = unit;
-                    unitConversion.preset = null;
-                    sendMessage(hubPort, "edit-axis", {
-                      legend: legend,
-                      lockedRange: lockedRange,
-                      unitConversion: unitConversion,
-                      filter: filter
-                    });
-                  }
-                });
-              });
-              break;
-          }
-          let recentUnitsRaw = localStorage.getItem(LocalStorageKeys.RECENT_UNITS);
-          let recentUnits: Units.UnitConversionPreset[] = recentUnitsRaw === null ? [] : JSON.parse(recentUnitsRaw);
-          menuItems.push({
-            content: "Manual Units",
-            items: [
-              {
-                content: "Edit Conversion",
-                async callback() {
-                  let port = await openPopupWindow("www/unitConversion.html", [300, 162], "pixels", (message) => {
-                    closePopupWindow();
-                    if (message === null) return;
-                    unitConversion.autoTarget = null;
-                    unitConversion.preset = message;
-                    sendMessage(hubPort, "edit-axis", {
-                      legend: legend,
-                      lockedRange: lockedRange,
-                      unitConversion: unitConversion,
-                      filter: filter
-                    });
-                    updateRecents(unitConversion.preset!);
-                  });
-                  port.postMessage(unitConversion.preset ?? Units.NoopUnitConversion);
-                }
-              },
-              {
-                content: (unitConversion.preset !== null ? "\u2714 " : "") + "Disable Automatic Units",
-                callback() {
-                  unitConversion.autoTarget = null;
-                  if (unitConversion.preset === null) {
-                    unitConversion.preset = Units.NoopUnitConversion;
-                  } else {
-                    unitConversion.preset = null;
-                  }
-                  sendMessage(hubPort, "edit-axis", {
-                    legend: legend,
-                    lockedRange: lockedRange,
-                    unitConversion: unitConversion,
-                    filter: filter
-                  });
-                }
-              },
-              {
-                content: "Reset Units",
-                className:
-                  unitConversion.preset !== null &&
-                  JSON.stringify(unitConversion.preset) !== JSON.stringify(Units.NoopUnitConversion)
-                    ? ""
-                    : "disabled",
-                callback() {
-                  unitConversion.autoTarget = null;
-                  unitConversion.preset = Units.NoopUnitConversion;
-                  sendMessage(hubPort, "edit-axis", {
-                    legend: legend,
-                    lockedRange: lockedRange,
-                    unitConversion: unitConversion,
-                    filter: filter
-                  });
-                }
-              },
-              ...(recentUnits.length > 0
-                ? [
-                    {
-                      content: "\u2014 Recent Presets \u2014",
-                      className: "disabled"
-                    }
-                  ]
-                : []),
-              ...recentUnits.map((preset) => {
-                let fromToText =
-                  preset.from === undefined || preset.to === undefined
-                    ? ""
-                    : preset.from?.replace(/(^\w|\s\w|\/\w)/g, (m) => m.toUpperCase()) +
-                      " \u2192 " +
-                      preset.to?.replace(/(^\w|\s\w|\/\w)/g, (m) => m.toUpperCase());
-                let factorText = preset.factor === 1 ? "" : "x" + preset.factor.toString();
-                let bothPresent = fromToText.length > 0 && factorText.length > 0;
-                return {
-                  content: fromToText + (bothPresent ? ", " : "") + factorText,
-                  callback() {
-                    unitConversion.autoTarget = null;
-                    unitConversion.preset = preset;
-                    sendMessage(hubPort, "edit-axis", {
-                      legend: legend,
-                      lockedRange: lockedRange,
-                      unitConversion: unitConversion,
-                      filter: filter
-                    });
-                    updateRecents(preset);
-                  }
-                };
-              })
-            ]
-          });
-          menuItems.push("-");
-          menuItems.push({
-            content: (filter === LineGraphFilter.Differentiate ? "\u2714 " : "") + "Differentiate",
-            callback() {
-              sendMessage(hubPort, "edit-axis", {
-                legend: legend,
-                lockedRange: lockedRange,
-                unitConversion: unitConversion,
-                filter: filter === LineGraphFilter.Differentiate ? LineGraphFilter.None : LineGraphFilter.Differentiate
-              });
-            }
-          });
-          menuItems.push({
-            content: (filter === LineGraphFilter.Integrate ? "\u2714 " : "") + "Integrate",
-            callback() {
-              sendMessage(hubPort, "edit-axis", {
-                legend: legend,
-                lockedRange: lockedRange,
-                unitConversion: unitConversion,
-                filter: filter === LineGraphFilter.Integrate ? LineGraphFilter.None : LineGraphFilter.Integrate
-              });
-            }
-          });
-          menuItems.push("-");
-        }
-
-        // Always include help and clear buttons
-        menuItems.push({
-          content: "Help",
-          callback() {
-            openSourceListHelp(message.data.config);
-          }
-        });
-        menuItems.push({
-          content: "Clear All",
-          callback() {
-            sendMessage(hubPort, "clear-axis", legend);
-          }
-        });
-        const rect: ButtonRect = message.data.rect;
-        openMenu(rect, menuItems);
-      }
+      showAxisMenu(liteHost, message.data);
       break;
 
     case "ask-rename-tab":
-      {
-        const rect = message.data.rect;
-        openMenu(rect, [
-          {
-            content: "Rename Tab",
-            async callback() {
-              let port = await openPopupWindow("www/renameTab.html", [300, 81], "pixels", (renameMessage) => {
-                closePopupWindow();
-                const newName: string = renameMessage;
-                sendMessage(hubPort, "rename-tab", {
-                  index: message.data.index,
-                  name: newName
-                });
-              });
-              port.postMessage(message.data.name);
-            }
-          }
-        ]);
-      }
+      showRenameTabMenu(liteHost, message.data);
       break;
 
-    case "ask-2d-camera":
-      {
-        let position: [number, number] = message.data.position;
-        let selectedIndex: Field2dCameraMode = message.data.selectedIndex;
-        let menuItems: (MenuItem | Submenu | "-")[] = [
-          {
-            content: (selectedIndex === Field2dCameraMode.Unlocked ? "\u2714 " : "") + "Unlocked",
-            callback() {
-              sendMessage(hubPort, "set-2d-camera", Field2dCameraMode.Unlocked);
-            }
-          },
-          {
-            content: (selectedIndex === Field2dCameraMode.Robot ? "\u2714 " : "") + "Locked to Robot",
-            callback() {
-              sendMessage(hubPort, "set-2d-camera", Field2dCameraMode.Robot);
-            }
-          },
-          {
-            content:
-              (selectedIndex === Field2dCameraMode.RobotAndRotation ? "\u2714 " : "") + "Locked to Robot & Rotation",
-            callback() {
-              sendMessage(hubPort, "set-2d-camera", Field2dCameraMode.RobotAndRotation);
-            }
-          }
-        ];
-        openMenu({ x: position[0], y: position[1], width: 0, height: 0 }, menuItems);
-      }
+    case "ask-2d-camera": {
+      const { position, selectedIndex } = message.data;
+      const menu = cameraMenu(selectedIndex, (mode) => sendMessage(hubPort, "set-2d-camera", mode));
+      liteHost.showMenu(menu, { rect: pointRect(position), place: "right" });
+      break;
+    }
+
+    case "export-console":
+      saveBlob(new Blob([message.data], { type: "text/plain" }), "Console " + formatDate() + ".txt");
       break;
 
-    // Desktop only: pop-out windows, exports, video, the touch bar and CSV range reads (Lite reads whole files)
     case "historical-csv-read":
     case "historical-csv-close":
     case "create-satellite":
     case "update-satellite":
-    case "export-console":
     case "prompt-export":
     case "write-export":
     case "set-exporting":
