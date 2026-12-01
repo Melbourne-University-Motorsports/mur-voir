@@ -1,0 +1,432 @@
+/*
+  Copyright (c) 2021-2026 Littleton Robotics
+  http://github.com/Mechanical-Advantage
+
+  Use of this source code is governed by a BSD
+  license that can be found in the LICENSE file
+  at the root directory of this project.
+*/
+
+/* Title bar: the menu, the title row of tabs, the tab buttons and the live status. */
+
+/* Title bar layout */
+
+div.title-bar {
+  position: absolute;
+  left: 0px;
+  right: 0px;
+  top: 0px;
+  height: 38px;
+
+  display: none;
+  z-index: 5;
+  user-select: none;
+  -webkit-app-region: drag; /* Window dragging support for Electron */
+}
+
+body {
+  overflow: hidden;
+}
+
+body.fancy-title-bar-mac div.title-bar,
+body.fancy-title-bar-win div.title-bar,
+body.fancy-title-bar-lite div.title-bar {
+  display: initial;
+}
+
+button.show-sidebar {
+  position: absolute;
+  top: 5px;
+  left: 20px;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+div.title-bar-menu {
+  position: absolute;
+  left: calc(var(--side-bar-width) * 0.5);
+  width: calc(var(--side-bar-width) - 20px);
+  max-width: 250px;
+  top: 19px;
+  height: 36px;
+  padding: 4px;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+
+  z-index: 6;
+  display: none;
+  -webkit-app-region: no-drag;
+  overflow-x: auto;
+  scrollbar-width: none; /* Required for Firefox */
+}
+
+div.title-bar-menu::-webkit-scrollbar {
+  display: none;
+}
+
+body.fancy-title-bar-win div.title-bar-menu,
+body.fancy-title-bar-linux div.title-bar-menu,
+body.fancy-title-bar-lite div.title-bar-menu {
+  display: initial;
+}
+
+body.fancy-title-bar-lite div.title-bar-menu {
+  max-width: 180px;
+}
+
+body.fancy-title-bar-lite div.title-bar-menu .hide-lite {
+  display: none;
+}
+
+div.title-bar-menu table {
+  height: 100%;
+  width: 100%;
+  border-collapse: collapse;
+}
+
+div.title-bar-menu td {
+  padding: 0;
+  margin: 0;
+}
+
+div.title-bar-menu button {
+  width: 100%;
+  height: 28px; /* Firefox doesn't support using "100%" here */
+  font-size: 12px;
+  padding-left: 3px;
+  padding-right: 3px;
+}
+
+div.title-bar-menu button:focus-visible,
+div.title-bar-menu button:focus {
+  position: relative;
+  z-index: 10;
+}
+
+div.title-bar-menu button:hover {
+  background-color: #cccccc88;
+}
+
+div.title-bar-menu button:active {
+  background-color: #cccccc;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.title-bar-menu button {
+    color: #eee;
+  }
+
+  div.title-bar-menu button:hover {
+    background-color: #44444488;
+  }
+
+  div.title-bar-menu button:active {
+    background-color: #444444;
+  }
+}
+
+/* Title row: the tabs as a segmented control, then the playback and tab buttons (mur-voir). The row
+   itself leaves the title bar draggable; only its controls opt out. */
+
+div.title-row {
+  position: absolute;
+  z-index: 6;
+  top: 0px;
+  left: calc(var(--side-bar-width) + 10px);
+  right: 12px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  user-select: none;
+}
+
+/* Room for the macOS traffic lights when the sidebar is narrow or collapsed */
+body.fancy-title-bar-mac div.title-row {
+  left: max(calc(var(--side-bar-width) + 10px), 80px);
+}
+
+/* Room for the button that reopens a collapsed sidebar */
+body.fancy-title-bar-lite div.title-row {
+  left: max(calc(var(--side-bar-width) + 10px), 56px);
+}
+
+/* Room for the Windows caption buttons */
+body.fancy-title-bar-win div.title-row {
+  right: 140px;
+}
+
+div.tab-strip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Gap before the playback buttons. With the sidebar open its top drags the window, so the tabs run almost to
+   the buttons; closed, this stays 48px of title bar to drag by, however many tabs there are */
+div.title-drag-gutter {
+  flex: 0 0 calc(48px - var(--show-side-bar) * 38px);
+  align-self: stretch;
+  -webkit-app-region: drag;
+}
+
+div.tab-segments {
+  position: relative;
+  min-width: 0;
+  padding: 2px;
+  border-radius: 7px;
+  background-color: var(--tab-track);
+}
+
+div.tab-bar {
+  height: 26px;
+  /* Room for the selected segment's shadow inside the scrolled area */
+  margin: -1px;
+  padding: 1px;
+  overflow: auto;
+  white-space: nowrap;
+  scrollbar-width: none; /* Required for Firefox */
+}
+
+div.tab-bar::-webkit-scrollbar {
+  display: none;
+}
+
+div.tab-bar-shadow-left,
+div.tab-bar-shadow-right {
+  position: absolute;
+  width: 44px;
+  top: 0px;
+  bottom: 0px;
+  opacity: 0;
+  transition: opacity 0.2s ease-in-out;
+  pointer-events: none;
+}
+
+div.tab-bar-shadow-left {
+  left: 0px;
+  border-radius: 7px 0 0 7px;
+  background-image: linear-gradient(to right, var(--tab-track) 15%, transparent);
+}
+
+div.tab-bar-shadow-right {
+  right: 0px;
+  border-radius: 0 7px 7px 0;
+  background-image: linear-gradient(to left, var(--tab-track) 15%, transparent);
+}
+
+div.tab-bar-drag-highlight {
+  position: absolute;
+  top: 0px;
+  bottom: 0px;
+  width: 8px;
+  transform: translateX(-50%);
+
+  background-color: lightgreen;
+  opacity: 75%;
+  pointer-events: none;
+}
+
+div.tab-bar-drag-highlight[hidden] {
+  display: none;
+}
+
+/* Lies over the tabs and takes their clicks, so it is what opts out of window dragging */
+div.tab-bar-scroll {
+  -webkit-app-region: no-drag;
+  position: absolute;
+  inset: 2px;
+  overflow: scroll;
+  scrollbar-width: none; /* Required for Firefox */
+}
+
+div.tab-bar-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+div.tab-bar-scroll-content {
+  width: 1000000px;
+  height: 1000000px;
+}
+
+div.tab {
+  display: inline-block;
+  height: 26px;
+  padding: 0 14px;
+  border-radius: 5px;
+  vertical-align: top;
+
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 26px;
+  text-align: center;
+  white-space: nowrap;
+
+  transition: background-color 0.2s ease-in-out;
+}
+
+div.tab:focus-visible,
+div.tab:focus,
+div.setting-blocks div.split div:focus-visible,
+div.setting-blocks div.split div:focus {
+  position: relative;
+  z-index: 10;
+}
+
+div.tab.tab-hovered {
+  background-color: var(--tab-hover);
+}
+
+div.tab.tab-selected {
+  background-color: var(--tab-selected);
+  box-shadow:
+    0 1px 2px #0003,
+    0 0 0 0.5px #00000014;
+}
+
+button.tab-overflow {
+  flex: none;
+  width: 24px;
+  height: 26px;
+  -webkit-app-region: no-drag;
+}
+
+button.tab-overflow[hidden] {
+  display: none;
+}
+
+button.tab-overflow > img {
+  width: 20px;
+}
+
+/* Tab control buttons */
+
+div.title-controls {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  -webkit-app-region: no-drag;
+}
+
+button.tab-control {
+  flex: none;
+  height: 26px;
+  width: 26px;
+}
+
+button.tab-control[hidden],
+body.fancy-title-bar-lite button.popup {
+  display: none;
+}
+
+button.close img {
+  transform: translate(-50%, -50%);
+}
+
+/* Live status control: each state has its own shape and word, so colour is not the only cue (mur-voir) */
+
+div.live-control {
+  --live-colour: var(--live-live);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+div.live-control[hidden],
+div.live-control [hidden] {
+  display: none;
+}
+
+div.live-control[data-state="stale"] {
+  --live-colour: var(--live-stale);
+}
+
+div.live-control[data-state="replay"] {
+  --live-colour: var(--live-replay);
+}
+
+div.live-control[data-state="connecting"] {
+  --live-colour: var(--live-connecting);
+}
+
+div.live-control[data-state="offline"] {
+  --live-colour: var(--live-offline);
+}
+
+button.live-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--live-colour);
+  border-radius: 5px;
+  font: inherit;
+  color: var(--live-colour);
+  background-color: color-mix(in srgb, var(--live-colour) 10%, transparent);
+  cursor: pointer;
+}
+
+button.live-button:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--live-colour) 18%, transparent);
+}
+
+button.live-button:not(:disabled):active {
+  background-color: color-mix(in srgb, var(--live-colour) 28%, transparent);
+}
+
+/* Following the live edge reads as pressed in */
+div.live-control[data-state="live"] button.live-button {
+  background-color: color-mix(in srgb, var(--live-colour) 20%, transparent);
+  box-shadow: inset 0 1px 2px #0003;
+}
+
+div.live-control[data-state="replay"] button.live-button {
+  border-color: var(--live-replay-border);
+  background-color: var(--live-replay-fill);
+}
+
+div.live-control[data-state="replay"] button.live-button:hover {
+  background-color: var(--live-replay-hover);
+}
+
+span.live-dot {
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+div.live-control[data-state="stale"] span.live-dot {
+  border: 1.5px solid currentColor;
+  background-color: transparent;
+}
+
+div.live-control[data-state="replay"] span.live-dot {
+  width: 10px;
+  height: 10px;
+  border: 1.5px dotted currentColor;
+  background-color: transparent;
+}
+
+span.live-note {
+  color: var(--live-colour);
+  letter-spacing: 0.03em;
+}
+
+span.live-cursor {
+  min-width: 5ch;
+  font-weight: normal;
+  color: var(--live-cursor);
+}
