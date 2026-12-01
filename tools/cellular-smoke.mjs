@@ -7,11 +7,10 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { _electron } from "playwright";
+import { launchApp, waitForHub, waitForWindows } from "./lib/app.mjs";
 import { startServer } from "./mock-backend/src/server.ts";
 
 const { values: opts } = parseArgs({
@@ -29,10 +28,8 @@ assert.ok(Number.isFinite(retentionSeconds) && retentionSeconds >= 30);
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
 const out = path.resolve(opts.out);
 fs.mkdirSync(out, { recursive: true });
-const userData = fs.mkdtempSync(path.join(os.tmpdir(), "mur-cellular-"));
-fs.writeFileSync(path.join(userData, "prefs.json"), JSON.stringify({ theme: "dark", liveDiscard: retentionSeconds }));
 let backend;
-let app;
+let launched;
 const errors = [];
 const sent = [];
 const history = [];
@@ -48,30 +45,27 @@ try {
   backend.backend.advance(31000);
   const port = backend.port;
   const address = `http://127.0.0.1:${port}`;
-  const env = { ...process.env, MURVOIR_HEADLESS: "1", MURVOIR_USER_DATA: userData };
-  delete env.ELECTRON_RUN_AS_NODE;
-  app = await _electron.launch({
-    ...(opts.executable ? { executablePath: path.resolve(opts.executable) } : {}),
-    args: [...(process.platform === "linux" ? ["--no-sandbox"] : []), ...(opts.executable ? [] : ["bundles/main.js"])],
-    env
+  launched = await launchApp({
+    prefix: "mur-cellular-",
+    setup: (userData) =>
+      fs.writeFileSync(
+        path.join(userData, "prefs.json"),
+        JSON.stringify({ theme: "dark", liveDiscard: retentionSeconds })
+      ),
+    ...(opts.executable ? { executablePath: path.resolve(opts.executable), args: [] } : {})
   });
+  const { app } = launched;
   app.process().stdout.on("data", (data) => {
     for (const line of String(data).split("\n")) if (line.startsWith("[headless]")) errors.push(line);
   });
   app.process().stderr.on("data", (data) => fs.appendFileSync(path.join(out, "electron.log"), data));
   app.process().on("exit", (code, signal) => console.log(JSON.stringify({ appExit: { code, signal } })));
   app.on("window", (page) => page.on("pageerror", (error) => errors.push(error.message)));
-  let hub;
-  for (let attempt = 0; attempt < 200; attempt++) {
-    hub = app.windows().find((page) => page.url().endsWith("/hub.html"));
-    if (hub) break;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  assert.ok(hub, "The hub opens");
+  const [hub] = await waitForWindows(app, "hub");
   hub.on("pageerror", (error) => errors.push(error.message));
   hub.setDefaultTimeout(20000);
   await hub.emulateMedia({ colorScheme: "dark" });
-  await hub.waitForFunction(() => window.messagePort && window.preferences);
+  await waitForHub(hub);
   await app.evaluate(({ BrowserWindow }) => {
     for (const window of BrowserWindow.getAllWindows())
       if (window.webContents.getURL().endsWith("/hub.html")) window.setContentSize(1400, 900);
@@ -81,7 +75,9 @@ try {
   cdp.on("Network.webSocketFrameSent", ({ response }) => {
     try {
       sent.push(JSON.parse(response.payloadData));
-    } catch {}
+    } catch {
+      // Not every frame is a JSON op.
+    }
   });
   hub.on("request", (request) => {
     if (request.url().includes("/api/v1/history?")) history.push(request.url());
@@ -307,7 +303,7 @@ try {
     "Cellular smoke passed: history, subscriptions, outage, restart, dedup, saved tabs and live-to-MF4 layout."
   );
 } finally {
-  await app?.close().catch(() => {});
+  // A failed close must not leave the backend running.
+  await launched?.close().catch((error) => console.error("close failed: " + error.message));
   await backend?.close();
-  fs.rmSync(userData, { recursive: true, force: true });
 }
