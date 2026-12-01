@@ -21,6 +21,7 @@ The `postinstall` script runs `installElectron.mjs` and `getLicenses.mjs`. These
 
 ```sh
 npm run typecheck
+npm run knip
 npm test
 node --test tools/mock-backend/test/*.test.ts
 npm run cellular-smoke
@@ -28,6 +29,8 @@ npx prettier --check README.md DEVELOPING.md CONTRIBUTING.md
 ```
 
 The test runner bundles `test/**/*.test.ts` and runs Node's test runner. Pass a path filter to select tests, for example `npm test -- laps`.
+
+`npm run knip` fails on unused files, dependencies and exports, and CI runs it. `knip.json` lists the entry points, which must change when a bundle or worker is added in `rolldown.config.mjs`. Its `ignoreIssues`, `ignoreDependencies` and `ignoreBinaries` entries are the allowlist.
 
 Files inherited from upstream keep their original Littleton Robotics header. New mur-voir files carry the MUR header: see `file-header-config.json` and `file-header.txt`.
 
@@ -81,7 +84,7 @@ The Build workflow runs the checks on Node 22 and packages macOS, Windows, Linux
 
 All jobs run on [Blacksmith runners](https://docs.blacksmith.sh/blacksmith-runners/overview). Enable the Blacksmith GitHub App for this repository before merging changes to the runner labels. Linux and Windows use the smallest 2 vCPU runners; macOS uses the smallest 6 vCPU runner, pinned to macOS 15. Each host builds both target architectures, matching the existing cross-compilation setup.
 
-Pull requests, pushes to `mur-voir/main` and version tags run CI. Feature-branch pushes wait for a PR, avoiding duplicate push and PR builds. The checks include dashboard and mock-backend unit tests, formatting, type checking, desktop/WASM compilation, Lite browser checks and a two-minute cellular soak. CI also verifies macOS disk images, runs the packaged arm64 macOS app headlessly and tests the extracted standalone Lite ZIP. After publishing a tagged release, it downloads every asset and verifies the checksums. Build artifacts expire after one day; smoke-test screenshots and logs are retained for seven days. Published release downloads do not expire with CI artifacts.
+Pull requests, pushes to `mur-voir/main` and version tags run CI. Feature-branch pushes wait for a PR, avoiding duplicate push and PR builds. The checks include dashboard and mock-backend unit tests, formatting, type checking, a dead-code check, desktop/WASM compilation, Lite browser checks and a two-minute cellular soak. CI also verifies macOS disk images, runs the packaged arm64 macOS app headlessly and tests the extracted standalone Lite ZIP. After publishing a tagged release, it downloads every asset and verifies the checksums. Build artifacts expire after one day; smoke-test screenshots and logs are retained for seven days. Published release downloads do not expire with CI artifacts.
 
 To run the longer retention check, select **Actions > Build > Run workflow** and set `soak_seconds` to `960`. It uses the same 330-second retention window to exercise trimming and lap-cache checkpoints. Normal PR runs use `120` seconds.
 

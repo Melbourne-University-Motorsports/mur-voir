@@ -205,7 +205,7 @@ function generateWPILOG(
     if (wpilibType !== null) {
       typeStr = wpilibType;
 
-      // NT4 uses "int" but wpilog uses "int64"
+      // "int" fields are written as wpilog "int64"
       if (typeStr === "int") {
         typeStr = "int64";
       }

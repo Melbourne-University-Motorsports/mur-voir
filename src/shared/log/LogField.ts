@@ -31,7 +31,7 @@ export default class LogField {
   private retainSamples = false;
   private numberArrivals?: { field: LogField; historyVersion: number };
   public structuredType: string | null = null;
-  public wpilibType: string | null = null; // Original type from WPILOG & NT4
+  public wpilibType: string | null = null; // Original type from WPILOG
   public metadataString = "";
   public typeWarning = false; // Flag that there was an attempt to write a conflicting type
 

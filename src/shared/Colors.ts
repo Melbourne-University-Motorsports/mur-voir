@@ -24,16 +24,6 @@ export const GraphColors: SourceListOptionValueConfig[] = [
   { key: "#5f4528", display: "Brown" }
 ];
 
-export const NeonColors: SourceListOptionValueConfig[] = [
-  { key: "#00ff00", display: "Green" },
-  { key: "#ff0000", display: "Red" },
-  { key: "#0000ff", display: "Blue" },
-  { key: "#ff8c00", display: "Orange" },
-  { key: "#00ffff", display: "Cyan" },
-  { key: "#ffff00", display: "Yellow" },
-  { key: "#ff00ff", display: "Magenta" }
-];
-
 export const NeonColors_RedStart: SourceListOptionValueConfig[] = [
   { key: "#ff0000", display: "Red" },
   { key: "#0000ff", display: "Blue" },

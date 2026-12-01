@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "entry": [
+    "src/main/electron/main.ts",
+    "src/main/lite/main.ts",
+    "src/preload.ts",
+    "src/hub/hub.ts",
+    "src/{satellite,editRange,unitConversion,renameTab,sourceListHelp,licenses,export,preferences,download}.ts",
+    "src/hub/exportWorker.ts",
+    "src/hub/dataSources/**/*Worker.ts",
+    "src/main/lite/xzWorker.ts",
+    "test/**/*.test.ts",
+    "tools/*.mjs",
+    "tools/{lite-serve,mqtt-mock,radio-bridge}/*.{mjs,ts}",
+    "tools/mock-backend/scripts/*.ts",
+    "tools/mock-backend/test/*.test.ts",
+    "tools/perf/*.{mjs,ts}",
+    "icons/*.{js,mjs}",
+    "{installElectron,getLicenses,wasmCompile}.mjs"
+  ],
+  "project": ["src/**/*.ts", "test/**/*.ts", "tools/**/*.{ts,mjs}", "icons/**/*.{js,mjs}", "*.mjs"],
+  "ignoreBinaries": ["emcc", "ffmpeg", "openssl"],
+  "ignoreDependencies": ["@babel/preset-env", "@electron/get"],
+  "ignoreIssues": {
+    "src/hub/dataSources/ImporterUtil.ts": ["exports"],
+    "src/hub/dataSources/can/DBC.ts": ["exports"],
+    "src/shared/display/ChannelProfile.ts": ["exports"],
+    "src/shared/laps/LapEngine.ts": ["exports"],
+    "src/shared/mur/archive-types.ts": ["types"],
+    "src/shared/mur/archive.ts": ["types"],
+    "src/shared/mur/contract.ts": ["exports"],
+    "src/shared/mur/live-types.ts": ["types"]
+  }
+}
