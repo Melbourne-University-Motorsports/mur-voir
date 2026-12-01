@@ -466,8 +466,6 @@ export default class LineGraphController implements TabController {
     this.rightSourceList.refresh();
   }
 
-  newAssets(): void {}
-
   getLapMode(): string {
     return this.lapMode;
   }

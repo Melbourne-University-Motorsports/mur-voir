@@ -74,8 +74,6 @@ export default class DriverInputsController implements TabController {
     this.sourceList.refresh();
   }
 
-  newAssets(): void {}
-
   getActiveFields(): string[] {
     return this.sourceList.getActiveFields();
   }

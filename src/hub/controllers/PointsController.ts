@@ -84,8 +84,6 @@ export default class PointsController implements TabController {
     this.sourceList.refresh();
   }
 
-  newAssets(): void {}
-
   getActiveFields(): string[] {
     return this.sourceList.getActiveFields();
   }

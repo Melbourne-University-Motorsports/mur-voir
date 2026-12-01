@@ -117,8 +117,6 @@ export default class StatisticsController implements TabController {
     this.shouldUpdate = true;
   }
 
-  newAssets(): void {}
-
   getActiveFields(): string[] {
     return this.sourceList.getActiveFields();
   }
