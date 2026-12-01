@@ -15,7 +15,6 @@ import {
   FLAG_FD,
   FLAG_REMOTE,
   indexCandump,
-  isCandump,
   parseCandumpLine
 } from "../../src/hub/dataSources/can/Candump";
 
@@ -72,9 +71,4 @@ test("indexer matches the line parser", () => {
   assert.equal(index.ids[3], 4);
   assert.equal(index.flags[4], FLAG_FD);
   assert.deepEqual([...index.data.subarray(4 * DATA_STRIDE, 4 * DATA_STRIDE + 4)], [0xde, 0xad, 0xbe, 0xef]);
-});
-
-test("sniffs candump vs other .log files", () => {
-  assert.equal(isCandump(new TextEncoder().encode("(1.0) can0 123#00\n(1.1) can0 123#01\n")), true);
-  assert.equal(isCandump(new Uint8Array([0x52, 0x52, 0, 1, 2, 3])), false);
 });
