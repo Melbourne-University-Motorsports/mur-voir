@@ -7,7 +7,6 @@
 
 import Log from "../../shared/log/Log";
 import { createUUID } from "../../shared/util";
-import LiveDataTuner from "./LiveDataTuner";
 import { LiveStatusProvider } from "./LiveStatus";
 
 /** A provider of live log data (i.e. the data is updated as it is received). */
@@ -78,11 +77,6 @@ export abstract class LiveDataSource {
    * the set of fields changed. The hub uses it to draw frames only for data that is on screen.
    */
   takeChangedFields(): ReadonlySet<string> | null {
-    return null;
-  }
-
-  /** Returns an object to be used for sending tuning data, or null if tuning is not supported. */
-  getTuner(): LiveDataTuner | null {
     return null;
   }
 

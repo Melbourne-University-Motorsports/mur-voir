@@ -12,9 +12,7 @@ import { ColorScheme } from "./ColorScheme";
 export default interface Preferences {
   theme: "light" | "dark" | "system";
   colorScheme: ColorScheme;
-  robotAddress: string;
   liveMode: string; // Live source ID (see LiveSourceRegistry), empty for the default source
-  liveSubscribeMode: "low-bandwidth" | "logging";
   liveDiscard: number;
   mqttConnections: Record<string, MQTTSettings>;
   userAssetsFolder: string | null;
@@ -28,9 +26,7 @@ export default interface Preferences {
 export const DEFAULT_PREFS: Preferences = {
   theme: "system",
   colorScheme: "standard",
-  robotAddress: "",
   liveMode: "",
-  liveSubscribeMode: "low-bandwidth",
   liveDiscard: 1200,
   mqttConnections: {},
   userAssetsFolder: null,
@@ -55,26 +51,9 @@ export function mergePreferences(basePrefs: Preferences, newPrefs: object) {
   if ("colorScheme" in newPrefs && (newPrefs.colorScheme === "standard" || newPrefs.colorScheme === "outdoor")) {
     basePrefs.colorScheme = newPrefs.colorScheme;
   }
-  if ("address" in newPrefs && typeof newPrefs.address === "string") {
-    // Migrate from v1
-    basePrefs.robotAddress = newPrefs.address;
-  }
-  if ("rioAddress" in newPrefs && typeof newPrefs.rioAddress === "string") {
-    // Migrate from v4
-    basePrefs.robotAddress = newPrefs.rioAddress;
-  }
-  if ("robotAddress" in newPrefs && typeof newPrefs.robotAddress === "string") {
-    basePrefs.robotAddress = newPrefs.robotAddress;
-  }
   if ("liveMode" in newPrefs && typeof newPrefs.liveMode === "string") {
     // Unknown IDs fall back to the default source (see LiveSourceRegistry)
     basePrefs.liveMode = newPrefs.liveMode;
-  }
-  if (
-    "liveSubscribeMode" in newPrefs &&
-    (newPrefs.liveSubscribeMode === "low-bandwidth" || newPrefs.liveSubscribeMode === "logging")
-  ) {
-    basePrefs.liveSubscribeMode = newPrefs.liveSubscribeMode;
   }
   if ("liveDiscard" in newPrefs && typeof newPrefs.liveDiscard === "number") {
     basePrefs.liveDiscard = newPrefs.liveDiscard;

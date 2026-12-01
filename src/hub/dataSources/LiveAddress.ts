@@ -38,9 +38,5 @@ export function validateLiveAddress(source: string, address: string): string | n
       return "Enter a valid server address, for example http://localhost:8090.";
     }
   }
-  const port = address.match(/:(\d+)$/)?.[1];
-  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return "Port must be between 1 and 65535.";
-  return /^(\[[a-fA-F0-9:]+\]|[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*)(?::[0-9]{1,5})?$/.test(address)
-    ? null
-    : "Enter a hostname or IP address (optionally with a port).";
+  return null;
 }
