@@ -1618,7 +1618,7 @@ function setupMenu() {
                 filters: [
                   {
                     name: "Logs",
-                    extensions: ["rlog", "wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
+                    extensions: ["wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
                   }
                 ]
               })
@@ -1642,7 +1642,7 @@ function setupMenu() {
                 filters: [
                   {
                     name: "Logs",
-                    extensions: ["rlog", "wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
+                    extensions: ["wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
                   }
                 ]
               })
@@ -2894,7 +2894,6 @@ app.whenReady().then(async () => {
     (x) =>
       x.endsWith(".wpilog") ||
       x.endsWith(".wpilogxz") ||
-      x.endsWith(".rlog") ||
       x.endsWith(".log") ||
       x.endsWith(".csv") ||
       x.endsWith(".mf4") ||

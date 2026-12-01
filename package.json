@@ -147,14 +147,6 @@
         "icon": "icons/app/wpilogxz-icon"
       },
       {
-        "ext": "rlog",
-        "name": "Robot log",
-        "description": "Robot log",
-        "mimeType": "application/x-rlog",
-        "role": "Viewer",
-        "icon": "icons/app/rlog-icon"
-      },
-      {
         "ext": "csv",
         "name": "Comma-separated values",
         "description": "Comma-separated values",
