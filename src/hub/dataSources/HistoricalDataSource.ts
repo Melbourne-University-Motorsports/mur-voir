@@ -30,7 +30,6 @@ import { isCandump } from "./can/Candump";
 export class HistoricalDataSource {
   private UUID = createUUID();
   private WORKER_NAMES = {
-    ".rlog": "rlogWorker.js",
     ".wpilog": "wpilogWorker.js",
     ".wpilogxz": "wpilogWorker.js", // Decompressed by main process
     ".log": "roadRunnerWorker.js", // Or candumpWorker.js, see selectWorker()
@@ -80,7 +79,7 @@ export class HistoricalDataSource {
     this.refreshCallback = refreshCallback;
 
     this.setStatus(HistoricalDataSourceStatus.Reading);
-    if (["wpilog", "rlog", "csv", "log", "jsonl", "mf4", "mdf"].includes(extension)) {
+    if (["wpilog", "csv", "log", "jsonl", "mf4", "mdf"].includes(extension)) {
       setTimeout(() => {
         this.handleMainMessage({
           uuid: this.UUID,
