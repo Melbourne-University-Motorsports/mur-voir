@@ -108,6 +108,7 @@ export class ArchiveJob {
       if (this.cancelled || (error instanceof ArchiveError && error.kind === "aborted")) return false;
       if (error instanceof ArchiveError && error.kind !== "network") {
         // Not resumable: the next try starts this run again.
+        // Cleanup is best effort. The job has already ended.
         await this.sink?.discard().catch(() => {});
         this.transfer = null;
         this.sink = null;
@@ -126,6 +127,7 @@ export class ArchiveJob {
     const sink = this.sink;
     this.sink = null;
     this.transfer = null;
+    // Cleanup is best effort. The job has already ended.
     if (this.state.phase !== "done") void sink?.discard().catch(() => {});
   }
 

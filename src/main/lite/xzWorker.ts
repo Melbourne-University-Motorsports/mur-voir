@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import { XzReadableStream } from "xz-decompress";
+import { reportOnce } from "../../shared/report";
 
 /**
  * Decompresses XZ data.
@@ -23,7 +24,9 @@ self.onmessage = async (event: MessageEvent) => {
       chunks.push(value);
       totalLength += value.length;
     }
-  } catch {}
+  } catch (error) {
+    reportOnce("XZ", error, "truncated or corrupt file, keeping what decompressed, " + String(error));
+  }
 
   const result = new Uint8Array(totalLength);
   let offset = 0;

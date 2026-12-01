@@ -7,6 +7,7 @@
 
 import fs from "fs";
 import path from "path";
+import { reportOnce } from "../../shared/report";
 
 /**
  * Extra files for `.log` (candump) imports, in the order the candump worker expects:
@@ -22,6 +23,7 @@ export function readCandumpExtras(logPath: string, dbcFolder: string): (Buffer |
     try {
       return fs.readFileSync(filePath);
     } catch {
+      // Expected when the optional file is absent.
       return null;
     }
   };
@@ -36,7 +38,8 @@ function readDBCPack(dbcFolder: string): Buffer | null {
     let entries: fs.Dirent[] = [];
     try {
       entries = fs.readdirSync(folder, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      reportOnce("DBC folder", error, "cannot list " + folder);
       return;
     }
     entries.forEach((entry) => {
@@ -46,7 +49,9 @@ function readDBCPack(dbcFolder: string): Buffer | null {
       } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".dbc")) {
         try {
           files[path.relative(dbcFolder, fullPath).replaceAll(path.sep, "/")] = fs.readFileSync(fullPath, "utf-8");
-        } catch {}
+        } catch (error) {
+          reportOnce("DBC folder", error, "cannot read " + fullPath);
+        }
       }
     });
   };

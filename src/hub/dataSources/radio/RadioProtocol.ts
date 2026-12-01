@@ -126,6 +126,7 @@ function decodeName(bytes: Uint8Array): string | null {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
+    // Expected for bytes that aren't UTF-8.
     return null;
   }
 }

@@ -7,6 +7,7 @@
 
 import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
+import { reportOnce } from "../../../shared/report";
 import { BUNDLED_DBCS } from "../can/BundledDBCs";
 import { parseDBC } from "../can/DBC";
 import { runLazyWorker, sendProgress, setMetadata } from "../ImporterUtil";
@@ -242,7 +243,9 @@ function putCell(key: string, type: LoggableType, timestamp: number, cell: strin
     default:
       try {
         parseLegacyEntry(log, timestamp, key, trimmed);
-      } catch {}
+      } catch (error) {
+        reportOnce("CSV", error, "dropped a value of " + key);
+      }
       break;
   }
 }

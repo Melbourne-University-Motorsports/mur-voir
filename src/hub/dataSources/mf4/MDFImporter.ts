@@ -8,6 +8,7 @@
 import { isEnnoidCellSignal } from "../../../shared/Cells";
 import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
+import { reportOnce } from "../../../shared/report";
 import { setMetadata } from "../ImporterUtil";
 import { CandumpIndex, DATA_STRIDE, FLAG_EXTENDED } from "../can/Candump";
 import { BusDBCs, createCandumpImporter } from "../can/CandumpImporter";
@@ -92,7 +93,7 @@ export function createMDFImporter() {
         hasCAN = true;
       }
     }
-    if (mdf.attachmentErrors.length > 0) console.warn("MF4 attachments not read:", mdf.attachmentErrors);
+    if (mdf.attachmentErrors.length > 0) reportOnce("MF4", mdf.attachmentErrors, "attachments not read");
     for (const group of mdf.groups) {
       if (group.records.length) {
         log.updateRangeWithTimestamp(timestamp(group, group.records[0]));

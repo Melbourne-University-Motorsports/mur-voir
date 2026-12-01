@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import Log from "../../shared/log/Log";
+import { reportOnce } from "../../shared/report";
 import { Units } from "../../shared/units";
 import {
   HistoricalDataSource_WorkerFieldResponse,
@@ -116,7 +117,7 @@ export function runLazyWorker(
     try {
       sendKeys = await decode(requested);
     } catch (error) {
-      console.error("Failed to decode fields", error);
+      reportOnce("importer", error, "failed to decode fields, " + String(error));
       sendResponse({ type: "failed", error: error instanceof Error ? error.message : String(error) });
       return;
     }
@@ -137,7 +138,7 @@ export function runLazyWorker(
           sendProgress(1);
           sendResponse({ type: "initial", log: result.toSerialized(), isPartial: true });
         } catch (error) {
-          console.error(error);
+          reportOnce("importer", error, "failed to open the log, " + String(error));
           sendResponse({ type: "failed", error: error instanceof Error ? error.message : String(error) });
         }
         break;

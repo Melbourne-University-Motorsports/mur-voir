@@ -247,7 +247,9 @@ async function httpError(response: Response): Promise<ArchiveError> {
   try {
     const body = await response.json();
     if (isObject(body) && typeof body.message === "string") message += `: ${body.message}`;
-  } catch {}
+  } catch {
+    // Expected for an error body that isn't JSON. The status alone is the message.
+  }
   if (response.status === 409) {
     return new ArchiveError("no_data", "None of this run has reached the server yet", 409);
   }
@@ -304,6 +306,7 @@ export class RunTransfer {
       const response = await this.client.request(this.client.fileUrl(this.name), headers, signal);
 
       if (response.status === 202) {
+        // A failed cancel changes nothing, since this body is never read.
         await response.body?.cancel().catch(() => {});
         const retryInS = retryAfterSeconds(response.headers.get("Retry-After"));
         this.onProgress({ phase: "preparing", retryInS });
@@ -313,6 +316,7 @@ export class RunTransfer {
       if (response.status === 416 && this.received > 0) {
         // Nothing past what we have. That's complete only if the bytes held are the whole file;
         // otherwise (a short or missing partial file, or the file shrank) start over.
+        // A failed cancel changes nothing, since this body is never read.
         await response.body?.cancel().catch(() => {});
         if (this.total !== null && this.received === this.total && (await this.sink.size()) === this.total) return;
         await this.sink.reset();
