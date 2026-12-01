@@ -13,7 +13,6 @@ import LogFieldTree from "../shared/log/LogFieldTree";
 import { filterFieldByPrefixes } from "../shared/log/LogKeyUtils";
 import { getLogValueText } from "../shared/log/LogUtil";
 import LoggableType from "../shared/log/LoggableType";
-import { AKIT_TIMESTAMP_KEYS } from "../shared/log/RobotState";
 import { cleanFloat, fixedSampleCount } from "../shared/util";
 import { WPILOGEncoder, WPILOGEncoderRecord } from "./dataSources/wpilog/WPILOGEncoder";
 
@@ -69,20 +68,6 @@ self.onmessage = async (event) => {
           const timestamp = range[0] + i * samplingPeriodSecs;
           if (timestamp <= range[1]) timestamps.push(cleanFloat(timestamp));
         }
-        break;
-
-      case "akit":
-        let timestampField = log.getFieldKeys().find((key) => AKIT_TIMESTAMP_KEYS.includes(key));
-        if (timestampField === undefined) {
-          reject();
-          return;
-        }
-        let timestampData = log.getNumber(timestampField, -Infinity, Infinity);
-        if (timestampData === undefined) {
-          reject();
-          return;
-        }
-        timestamps = timestampData.timestamps;
         break;
     }
 

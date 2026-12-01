@@ -884,13 +884,6 @@ async function handleHubMessage(message: NamedMessage) {
             // View menu
             menuItems = [
               {
-                content: menuLabel("Zoom to Enabled Range", `${modifier} \\`),
-                callback() {
-                  sendMessage(hubPort, "zoom-enabled");
-                }
-              },
-              "-",
-              {
                 content: menuLabel("Toggle Sidebar", `${modifier} .`),
                 callback() {
                   sendMessage(hubPort, "toggle-sidebar");
@@ -1192,16 +1185,7 @@ async function handleHubMessage(message: NamedMessage) {
         let legend: string = message.data.legend;
         const menuItems: (MenuItem | Submenu | "-")[] = [];
 
-        if (legend === "discrete") {
-          let showRobotMode: boolean = message.data.showRobotMode;
-          // Discrete controls
-          menuItems.push({
-            content: (showRobotMode ? "\u2714 " : "") + "Show Robot Mode",
-            callback() {
-              sendMessage(hubPort, "set-robot-mode-visible", { showRobotMode: !showRobotMode });
-            }
-          });
-        } else {
+        if (legend !== "discrete") {
           // Left and right controls
           let lockedRange: [number, number] | null = message.data.lockedRange;
           let autoUnitGroup: string | "none" | "inconsistent" = message.data.autoUnitGroup;
@@ -1466,8 +1450,6 @@ function processKeydown(event: KeyboardEvent): boolean {
     openLocalLog();
   } else if (!event.shiftKey && modifier && lowerKey === "k") {
     sendMessage(hubPort, "show-connect-dialog");
-  } else if (!event.shiftKey && modifier && lowerKey === "\\") {
-    sendMessage(hubPort, "zoom-enabled");
   } else if (!event.shiftKey && modifier && lowerKey === ".") {
     sendMessage(hubPort, "toggle-sidebar");
   } else if (!event.shiftKey && modifier && lowerKey === "/") {

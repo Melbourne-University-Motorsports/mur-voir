@@ -1353,7 +1353,6 @@
               },
               "leftFilter": 0,
               "rightFilter": 0,
-              "showRobotMode": false,
               "lapMode": "time"
             },
             "controllerUUID": "defaultview3",
@@ -1425,7 +1424,6 @@
               },
               "leftFilter": 0,
               "rightFilter": 0,
-              "showRobotMode": false,
               "lapMode": "time"
             },
             "controllerUUID": "defaultview4",
@@ -1530,7 +1528,6 @@
               },
               "leftFilter": 0,
               "rightFilter": 0,
-              "showRobotMode": false,
               "lapMode": "time"
             },
             "controllerUUID": "defaultview5",
@@ -1613,7 +1610,6 @@
               },
               "leftFilter": 0,
               "rightFilter": 0,
-              "showRobotMode": false,
               "lapMode": "time"
             },
             "controllerUUID": "defaultview6",
@@ -1815,7 +1811,6 @@
               },
               "leftFilter": 0,
               "rightFilter": 0,
-              "showRobotMode": false,
               "lapMode": "time"
             },
             "controllerUUID": "defaultview7",
@@ -1898,7 +1893,6 @@
               },
               "leftFilter": 0,
               "rightFilter": 0,
-              "showRobotMode": false,
               "lapMode": "time"
             },
             "controllerUUID": "defaultview8",

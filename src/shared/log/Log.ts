@@ -26,7 +26,6 @@ import {
 } from "./LogValueSets";
 import LoggableType from "./LoggableType";
 import ProtoDecoder from "./ProtoDecoder";
-import { getEnabledData } from "./RobotState";
 import StructDecoder from "./StructDecoder";
 
 /** Represents a collection of log fields. */
@@ -1048,35 +1047,9 @@ export default class Log {
     }
   }
 
-  /** Merges a new log into this log. Returns the timestamp offset. */
-  mergeWith(source: Log, prefix = ""): number {
-    // Serialize source and adjust timestamps
-    let offset = 0;
-    let targetEnabledData = getEnabledData(this);
-    let sourceEnabledData = getEnabledData(source);
-    if (
-      targetEnabledData &&
-      sourceEnabledData &&
-      targetEnabledData.values.includes(true) &&
-      sourceEnabledData.values.includes(true)
-    ) {
-      offset =
-        targetEnabledData.timestamps[targetEnabledData.values.indexOf(true)] -
-        sourceEnabledData.timestamps[sourceEnabledData.values.indexOf(true)];
-    }
+  /** Merges a new log into this log. */
+  mergeWith(source: Log, prefix = "") {
     let sourceSerialized = source.toSerialized();
-    Object.values(sourceSerialized.fields).forEach((field) => {
-      let typedField = field as { timestamps: number[]; values: number[] };
-      typedField.timestamps = typedField.timestamps.map((timestamp) => timestamp + offset);
-    });
-    if (sourceSerialized.timestampRange !== null) {
-      sourceSerialized.timestampRange = (sourceSerialized.timestampRange as number[]).map(
-        (timestamp) => timestamp + offset
-      );
-    }
-    if (sourceSerialized.timestampZero !== null && sourceSerialized.timestampZero !== undefined) {
-      sourceSerialized.timestampZero += offset;
-    }
 
     // Merge fields
     Object.entries(sourceSerialized.fields).forEach(([key, value]) => {
@@ -1132,7 +1105,6 @@ export default class Log {
       protoDescriptors.push(descriptor);
     });
     this.protoDecoder = ProtoDecoder.fromSerialized(protoDescriptors);
-    return offset;
   }
 
   /** Returns a serialized version of the data from this log. */

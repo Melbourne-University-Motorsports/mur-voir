@@ -132,7 +132,6 @@ function lineGraph(title, { left = [], right = [], discrete = [], leftUnit = nul
     rightUnitConversion: unit(rightUnit),
     leftFilter: 0,
     rightFilter: 0,
-    showRobotMode: false,
     lapMode: "time"
   });
 }

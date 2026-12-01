@@ -17,7 +17,6 @@ import { IS_LITE } from "../shared/buildConstants";
 import { setHidden, setText } from "../shared/domWrite";
 import Log from "../shared/log/Log";
 import { MERGE_PREFIX } from "../shared/log/LogKeyUtils";
-import { AKIT_TIMESTAMP_KEYS, getEnabledData } from "../shared/log/RobotState";
 import { isRunName, isVehicleId, RunRef } from "../shared/mur/archive";
 import { calcMockProgress, clampValue, htmlEncode, scaleValue } from "../shared/util";
 import {
@@ -930,32 +929,6 @@ async function handleMainMessage(message: NamedMessage) {
       }
       break;
 
-    case "zoom-enabled":
-      {
-        let enabledData = getEnabledData(window.log);
-        let range = window.log.getTimestampRange();
-        let firstEnableIndex = enabledData === null ? -1 : enabledData.values.findIndex((value) => value);
-        let lastDisableIndex = -1;
-        if (firstEnableIndex !== -1) {
-          range[0] = enabledData!.timestamps[firstEnableIndex];
-
-          lastDisableIndex = enabledData === null ? -1 : enabledData.values.findLastIndex((value) => !value);
-          if (
-            enabledData !== null &&
-            enabledData.values.length > 0 &&
-            enabledData.values[enabledData.values.length - 1]
-          ) {
-            // Last value was enabled
-            lastDisableIndex = -1;
-          }
-          if (lastDisableIndex < firstEnableIndex) lastDisableIndex = -1;
-          if (lastDisableIndex !== -1) range[1] = enabledData!.timestamps[lastDisableIndex];
-        }
-        window.selection.unlock();
-        window.selection.setTimelineRange(range, false);
-      }
-      break;
-
     case "historical-data":
       historicalSources.forEach((entry) => {
         entry.source.handleMainMessage(message.data);
@@ -1103,10 +1076,6 @@ async function handleMainMessage(message: NamedMessage) {
       }
       break;
 
-    case "set-robot-mode-visible":
-      window.tabs.setRobotModeVisible(message.data.showRobotMode);
-      break;
-
     case "edit-trackside-limits":
       window.tabs.editTracksideLimits(message.data.uuid, message.data.key, message.data.limits);
       break;
@@ -1146,11 +1115,9 @@ async function handleMainMessage(message: NamedMessage) {
         });
       } else {
         setExporting(true);
-        const supportsAkit = window.log.getFieldKeys().find((key) => AKIT_TIMESTAMP_KEYS.includes(key)) !== undefined;
         window.sendMainMessage("prompt-export", {
           path: logPath,
-          incompleteWarning: liveConnected,
-          supportsAkit: supportsAkit
+          incompleteWarning: liveConnected
         });
       }
       break;

@@ -681,13 +681,7 @@ export default class LineGraphRenderer implements TabRenderer {
       command.dataRevision === undefined &&
         command.leftFields.map((field) => [field.values.length, field.color, field.type, field.size, field.gaps]),
       command.dataRevision === undefined &&
-        command.discreteFields.map((field) => [
-          field.values.length,
-          field.color,
-          field.type,
-          field.toggleReference,
-          field.colorMap ? field.values : null // Specific values affect color-mapped fields so serialize full state
-        ]),
+        command.discreteFields.map((field) => [field.values.length, field.color, field.type, field.toggleReference]),
       command.dataRevision === undefined &&
         command.rightFields.map((field) => [field.values.length, field.color, field.type, field.size, field.gaps]),
       command.alerts.map((row) => row.map((alert) => [alert.type, alert.text, alert.range]))
@@ -866,15 +860,7 @@ export default class LineGraphRenderer implements TabRenderer {
         // Draw shape
         toggle = !toggle;
         if (field.type === "stripes") {
-          let baseColor =
-            field.colorMap && field.colorMap[field.values[i + skippedSamples]]
-              ? field.colorMap[field.values[i + skippedSamples]]
-              : field.color;
-          context.fillStyle = field.colorMap
-            ? baseColor
-            : toggle
-            ? shiftColor(baseColor, -30)
-            : shiftColor(baseColor, 30);
+          context.fillStyle = shiftColor(field.color, toggle ? -30 : 30);
           context.fillRect(startX, topY, endX - startX, rowBar);
         } else {
           let startY = toggle ? topY + rowBar : topY;
@@ -887,19 +873,7 @@ export default class LineGraphRenderer implements TabRenderer {
         // Draw text
         let adjustedStartX = startX < graphLeft ? graphLeft : startX;
         if (endX - adjustedStartX > 10) {
-          let baseColor =
-            field.colorMap && field.colorMap[field.values[i + skippedSamples]]
-              ? field.colorMap[field.values[i + skippedSamples]]
-              : field.color;
-          if (field.type === "stripes") {
-            context.fillStyle = field.colorMap
-              ? shiftColor(baseColor, light ? -130 : 130)
-              : toggle
-              ? shiftColor(baseColor, 130)
-              : shiftColor(baseColor, -130);
-          } else {
-            context.fillStyle = baseColor;
-          }
+          context.fillStyle = field.type === "stripes" ? shiftColor(field.color, toggle ? 130 : -130) : field.color;
           context.fillText(
             field.values[i + skippedSamples],
             adjustedStartX + 5,
@@ -1688,7 +1662,6 @@ export type LineGraphRendererCommand_DiscreteField = {
   timestamps: number[];
   values: string[];
   color: string;
-  colorMap?: { [key: string]: string };
   type: "stripes" | "graph";
   toggleReference: boolean;
 };

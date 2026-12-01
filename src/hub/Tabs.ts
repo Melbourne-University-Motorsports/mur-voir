@@ -11,7 +11,6 @@ import LineGraphFilter from "../shared/LineGraphFilter";
 import { RenderGuard, inlineStatus } from "../shared/RenderGuard";
 import TabType, { filterRestorableTabs, getDefaultTabTitle, getTabIcon } from "../shared/TabType";
 import { dbcDefinition, diffTrackside } from "../shared/Trackside";
-import { getAutonomousKey, getEnabledKey, getUtilityKey } from "../shared/log/RobotState";
 import CarDynamicsRenderer from "../shared/renderers/CarDynamicsRenderer";
 import CellsRenderer from "../shared/renderers/CellsRenderer";
 import ConsoleRenderer from "../shared/renderers/ConsoleRenderer";
@@ -834,7 +833,7 @@ export default class Tabs {
   /**
    * Returns the set of fields currently being displayed. With `onlyVisible`, fields of tabs that are
    * not on screen are left out; live sources use it to stream only what is drawn and backfill a tab's
-   * history when it is shown. Alerts, laps and enabled state are background features and always count.
+   * history when it is shown. Alerts and laps are background features and always count.
    */
   getActiveFields(onlyVisible = false): Set<string> {
     const tabs = onlyVisible ? this.getShownTabs().map(({ tab }) => tab) : this.tabList;
@@ -845,18 +844,6 @@ export default class Tabs {
         activeFields.add(field);
       });
     });
-    let enabledKey = getEnabledKey(window.log);
-    if (enabledKey !== undefined) {
-      activeFields.add(enabledKey);
-    }
-    let autonomousKey = getAutonomousKey(window.log);
-    if (autonomousKey !== undefined) {
-      activeFields.add(autonomousKey);
-    }
-    let utilityKey = getUtilityKey(window.log);
-    if (utilityKey !== undefined) {
-      activeFields.add(utilityKey);
-    }
     return activeFields;
   }
 
@@ -1249,13 +1236,6 @@ export default class Tabs {
   clearAxis(legend: string) {
     if (this.tabList[this.selectedTab].type === TabType.LineGraph) {
       (this.tabList[this.selectedTab].controller as LineGraphController).clearAxis(legend);
-    }
-  }
-
-  /** Sets the state of the robot mode visualization  on the selected line graph. */
-  setRobotModeVisible(showRobotMode: boolean) {
-    if (this.tabList[this.selectedTab].type === TabType.LineGraph) {
-      (this.tabList[this.selectedTab].controller as LineGraphController).setRobotModeVisible(showRobotMode);
     }
   }
 

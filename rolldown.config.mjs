@@ -57,7 +57,7 @@ function bundle(input, isMain, external = []) {
         : cleanup(),
       replacePlugin(
         {
-          __distribution__: isLite ? "Lite" : "FRC6328",
+          __distribution__: isLite ? "Lite" : "Electron",
           __version__: packageJson.version,
           __build_date__: new Date().toISOString(),
           __copyright__: packageJson.build.copyright

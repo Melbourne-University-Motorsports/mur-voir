@@ -40,26 +40,11 @@ export default class MetadataRenderer implements TabRenderer {
       this.TABLE_BODY.firstElementChild!.removeChild(this.TABLE_BODY.firstElementChild!.lastChild as HTMLElement);
     }
 
-    // Update headers
-    let visibleTypes: Set<"generic" | "real" | "replay"> = new Set();
-    let visibleTypesArr: ("generic" | "real" | "replay")[] = [];
-    Object.values(command).forEach((value) => {
-      if (value.generic !== null) visibleTypes.add("generic");
-      if (value.real !== null) visibleTypes.add("real");
-      if (value.replay !== null) visibleTypes.add("replay");
-    });
-    if (visibleTypes.has("generic")) {
+    // Update header
+    if (Object.values(command).some((value) => value !== null)) {
       this.TABLE_BODY.firstElementChild!.appendChild(document.createElement("th")).innerText = "Value";
-      visibleTypesArr.push("generic");
     }
-    if (visibleTypes.has("real")) {
-      this.TABLE_BODY.firstElementChild!.appendChild(document.createElement("th")).innerText = "Real";
-      visibleTypesArr.push("real");
-    }
-    if (visibleTypes.has("replay")) {
-      this.TABLE_BODY.firstElementChild!.appendChild(document.createElement("th")).innerText = "Replay";
-      visibleTypesArr.push("replay");
-    }
+    const columns = this.TABLE_BODY.firstElementChild!.childElementCount;
 
     // Add rows
     let keys = Object.keys(command);
@@ -72,24 +57,20 @@ export default class MetadataRenderer implements TabRenderer {
     keys.forEach((key) => {
       let row = document.createElement("tr");
       this.TABLE_BODY.appendChild(row);
-      let cells: HTMLTableCellElement[] = [];
-      let visibleTypesIdx = 0;
-      for (let i = 0; i < 1 + visibleTypes.size; i++) {
+      for (let i = 0; i < columns; i++) {
         let cell = document.createElement("td");
-        cells.push(cell);
         row.appendChild(cell);
 
         if (i === 0) {
           cell.innerText = key.substring(1);
         } else {
-          let value = command[key][visibleTypesArr[visibleTypesIdx]];
+          let value = command[key];
           if (value !== null) {
             cell.innerText = value;
           } else {
             cell.innerText = "NA";
             cell.classList.add("no-data");
           }
-          visibleTypesIdx++;
         }
       }
     });
@@ -108,5 +89,5 @@ export default class MetadataRenderer implements TabRenderer {
 }
 
 export type MetadataRendererCommand = {
-  [id: string]: { generic: string | null; real: string | null; replay: string | null };
+  [id: string]: string | null;
 };

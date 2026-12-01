@@ -55,9 +55,6 @@ import { Units } from "../../shared/units";
 import { createUUID, formatDate } from "../../shared/util";
 import { GITHUB_REPOSITORY } from "../github";
 import {
-  AKIT_PATH_INPUT,
-  AKIT_PATH_INPUT_PERIOD,
-  AKIT_PATH_OUTPUT,
   APP_VERSION,
   HUB_DEFAULT_HEIGHT,
   HUB_DEFAULT_WIDTH,
@@ -413,8 +410,6 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
         if (typeof logPath === "string" && downloadRuns.isCachedRun(logPath)) message.data.deleteAfterRead = true;
         if (!message.data.deleteAfterRead) {
           app.addRecentDocument(logPath);
-          // Writing this file is a supplemental task, so we don't need to block/ensure success
-          fs.writeFile(AKIT_PATH_OUTPUT, logPath, () => {});
         }
 
         if (logPath.endsWith(".csv")) {
@@ -926,20 +921,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
         let legend: string = message.data.legend;
         const editAxisMenu = new Menu();
 
-        if (legend === "discrete") {
-          let showRobotMode: boolean = message.data.showRobotMode;
-          // Discrete controls
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Show Robot Mode",
-              type: "checkbox",
-              checked: showRobotMode,
-              click() {
-                sendMessage(window, "set-robot-mode-visible", { showRobotMode: !showRobotMode });
-              }
-            })
-          );
-        } else {
+        if (legend !== "discrete") {
           // Left and right controls
           let lockedRange: [number, number] | null = message.data.lockedRange;
           let autoUnitGroup: string | "none" | "inconsistent" = message.data.autoUnitGroup;
@@ -1287,13 +1269,13 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
           })
           .then((value) => {
             if (value.response === 0) {
-              createExportWindow(window, message.data.supportsAkit, message.data.path);
+              createExportWindow(window, message.data.path);
             } else {
               sendMessage(window, "cancel-export");
             }
           });
       } else {
-        createExportWindow(window, message.data.supportsAkit, message.data.path);
+        createExportWindow(window, message.data.path);
       }
       break;
 
@@ -1438,8 +1420,7 @@ function setupMenu() {
             if (window === undefined || !hubWindows.includes(window)) return;
             dialog
               .showOpenDialog(window, {
-                title: "Select the robot log file(s) to open",
-                message: "If multiple files are selected, timestamps will be aligned automatically",
+                title: "Select the log file(s) to open",
                 properties: ["openFile", "multiSelections"],
                 filters: [
                   {
@@ -1463,7 +1444,7 @@ function setupMenu() {
             if (window === undefined || !hubWindows.includes(window)) return;
             dialog
               .showOpenDialog(window, {
-                title: "Select the robot log file(s) to add to the current log",
+                title: "Select the log file(s) to add to the current log",
                 properties: ["openFile", "multiSelections"],
                 filters: [
                   {
@@ -1680,16 +1661,6 @@ function setupMenu() {
         { role: "resetZoom" },
         { role: "zoomIn" },
         { role: "zoomOut" },
-        { type: "separator" },
-        {
-          label: "Zoom to Enabled Range",
-          accelerator: "CmdOrCtrl+\\",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "zoom-enabled");
-          }
-        },
         { type: "separator" },
         {
           label: "Toggle Sidebar",
@@ -2239,14 +2210,9 @@ function createRenameTabWindow(
 /**
  * Creates a new window for export options.
  * @param parentWindow The parent window to use for alignment
- * @param supportsAkit Whether AdvantageKit timestamps are supported
  * @param currentLogPath The current log path
  */
-function createExportWindow(
-  parentWindow: Electron.BrowserWindow,
-  supportsAkit: boolean,
-  currentLogPath: string | null
-) {
+function createExportWindow(parentWindow: Electron.BrowserWindow, currentLogPath: string | null) {
   const exportWindow = new BrowserWindow({
     width: 300,
     height: 189,
@@ -2303,7 +2269,7 @@ function createExportWindow(
         }
         dialog
           .showSaveDialog(exportWindow, {
-            title: "Select export location for robot log",
+            title: "Select export location for log",
             defaultPath: defaultPath,
             properties: ["createDirectory", "showOverwriteConfirmation", "dontAddToRecent"],
             filters: fileFilters
@@ -2324,7 +2290,6 @@ function createExportWindow(
     });
     exportWindow.on("blur", () => port2.postMessage({ isFocused: false }));
     exportWindow.on("focus", () => port2.postMessage({ isFocused: true }));
-    port2.postMessage({ supportsAkit: supportsAkit });
     port2.start();
   });
   exportWindow.loadFile(path.join(__dirname, "../www/export.html"));
@@ -2742,28 +2707,10 @@ app.on("open-file", (_, path) => {
   }
 });
 
-// Monitor for AdvantageKit path input
-if (fs.existsSync(AKIT_PATH_INPUT)) {
-  fs.unlinkSync(AKIT_PATH_INPUT);
-}
-setInterval(() => {
-  if (fs.existsSync(AKIT_PATH_INPUT)) {
-    fs.readFile(AKIT_PATH_INPUT, "utf8", (error, path) => {
-      if (error !== null) return;
-      fs.unlinkSync(AKIT_PATH_INPUT);
-      if (hubWindows.length > 0) {
-        hubWindows[0].focus();
-        openFilesSmart([path.trim()], hubWindows[0]);
-      }
-    });
-  }
-}, AKIT_PATH_INPUT_PERIOD);
-
 // Keep state changes from the last save period
 app.on("before-quit", () => stateTracker.save());
 
 // Clean up files on quit
 app.on("quit", () => {
-  fs.unlink(AKIT_PATH_OUTPUT, () => {});
   VideoProcessor.cleanup();
 });
