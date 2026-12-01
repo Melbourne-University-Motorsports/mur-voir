@@ -20,6 +20,7 @@ export default class DriverInputsController implements TabController {
   // The brake scale is the car profile's. Unfinished input text never reaches it.
   private BRAKE_SCALE: HTMLInputElement;
   private syncedVersion = -1;
+  private unsubscribe = () => {};
 
   private sourceList: SourceList;
 
@@ -43,6 +44,7 @@ export default class DriverInputsController implements TabController {
       this.syncInputs(true);
     });
     this.syncInputs(true);
+    this.unsubscribe = layout.subscribe(() => this.syncInputs());
   }
 
   /** Shows the car profile, including edits made in another tab. Typing keeps its text. */
@@ -54,6 +56,7 @@ export default class DriverInputsController implements TabController {
 
   dispose() {
     this.sourceList.stop();
+    this.unsubscribe();
   }
 
   saveState(): unknown {

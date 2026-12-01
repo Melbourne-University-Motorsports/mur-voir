@@ -25,6 +25,18 @@ export default class LayoutStore {
   readonly laps = new LapService(() => this.car);
   /** Changes whenever the car profile or a channel's limits change, so readers can skip unchanged state. */
   version = 0;
+  private listeners = new Set<() => void>();
+
+  /** Calls `listener` after each change, so tab inputs show edits made in other tabs. Returns an unsubscribe. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private changed() {
+    this.version++;
+    this.listeners.forEach((listener) => listener());
+  }
 
   getCar(): Readonly<CarProfile> {
     return this.car;
@@ -45,7 +57,7 @@ export default class LayoutStore {
     if (JSON.stringify(next) === JSON.stringify(this.car)) return;
     this.car = next;
     this.laps.invalidate();
-    this.version++;
+    this.changed();
   }
 
   getLimits(key: string): ChannelSettings | undefined {
@@ -59,7 +71,7 @@ export default class LayoutStore {
     if (current?.low === clean?.low && current?.high === clean?.high) return;
     if (clean) this.channels[key] = clean;
     else delete this.channels[key];
-    this.version++;
+    this.changed();
   }
 
   /** Moves a field's limits to its new key when the DBC fallback re-points it, unless that key has its own. */
@@ -67,7 +79,7 @@ export default class LayoutStore {
     if (!(from in this.channels) || to in this.channels) return;
     this.channels[to] = this.channels[from];
     delete this.channels[from];
-    this.version++;
+    this.changed();
   }
 
   /** Adds limits for fields that have none. */
@@ -95,6 +107,6 @@ export default class LayoutStore {
     this.car = copyCar(state.car);
     this.channels = structuredClone(state.channels);
     this.laps.restore(state.laps);
-    this.version++;
+    this.changed();
   }
 }

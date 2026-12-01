@@ -30,6 +30,7 @@ export default class CarDynamicsController implements TabController {
   // Wheel radius and steering ratio are the car profile's, shared with every tab.
   private damperRange = 50;
   private syncedVersion = -1;
+  private unsubscribe = () => {};
   private DAMPER_RANGE: HTMLInputElement;
   private MAX_SPEED: HTMLInputElement;
   private WHEEL_RADIUS: HTMLInputElement;
@@ -64,6 +65,7 @@ export default class CarDynamicsController implements TabController {
     // Enforce ranges
     this.damperRange = Number(this.DAMPER_RANGE.value);
     this.syncInputs(true);
+    this.unsubscribe = layout.subscribe(() => this.syncInputs());
     this.DAMPER_RANGE.addEventListener("change", () => {
       if (!Number.isFinite(Number(this.DAMPER_RANGE.value)) || Number(this.DAMPER_RANGE.value) <= 0)
         this.DAMPER_RANGE.value = this.damperRange.toString();
@@ -118,6 +120,7 @@ export default class CarDynamicsController implements TabController {
 
   dispose() {
     this.sourceList.stop();
+    this.unsubscribe();
   }
 
   saveState(): unknown {
