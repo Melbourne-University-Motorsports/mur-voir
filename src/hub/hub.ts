@@ -325,14 +325,15 @@ function setExporting(exporting: boolean) {
 function saveState(): HubState {
   return {
     sidebar: window.sidebar.saveState(),
-    tabs: window.tabs.saveState()
+    tabs: window.tabs.saveState(),
+    layout: window.tabs.layout.save()
   };
 }
 
 /** Restores to the provided state. */
 function restoreState(state: HubState) {
   window.sidebar.restoreState(state.sidebar);
-  window.tabs.restoreState(state.tabs);
+  window.tabs.restoreState(state.tabs, state.layout);
 }
 
 // Input and catalogue remaps can both change the saved layout.
@@ -846,7 +847,7 @@ async function handleMainMessage(message: NamedMessage) {
       const layout = getDefaultLayout(request.id);
       if (layout === undefined) break;
       if (request.ifMissing && isLayoutOpen(layout, window.tabs.saveState().tabs)) break;
-      window.tabs.appendState(layout.state.tabs);
+      window.tabs.appendState(layout.state.tabs, layout.state.layout);
       break;
     }
 
@@ -1151,7 +1152,7 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "edit-trackside-limits":
-      window.tabs.editTracksideLimits(message.data.uuid, message.data.key, message.data.limits);
+      window.tabs.editChannelLimits(message.data.key, message.data.limits);
       break;
 
     case "edit-axis":

@@ -8,9 +8,10 @@
 import type { Freshness, LiveStatusSummary } from "../hub/dataSources/LiveStatus";
 import { classifyDBCFault, DBCFaultDefinition, Severity } from "./DBCFault";
 import { ChannelProfile, convertChannelValue, formatChannelValue } from "./display/ChannelProfile";
+import { brokenLimit, ChannelSettings } from "./LayoutState";
 import type { TracksideRendererCommand } from "./renderers/TracksideRenderer";
 
-export type Limits = { low?: number; high?: number };
+export type Limits = ChannelSettings;
 export type TracksideTile = {
   label: string;
   text: string;
@@ -152,7 +153,7 @@ export function tileState(
   const faultMessages =
     fault?.messages ?? (fault?.severity === "critical" || fault?.severity === "warn" ? fault.label : undefined);
   const numeric = typeof value === "number" ? convertChannelValue(value, profile) : NaN;
-  const violation = numeric < (limits.low ?? -Infinity) || numeric > (limits.high ?? Infinity);
+  const violation = brokenLimit(numeric, limits) !== null;
   const available =
     !live || (live.summary.backend === "connected" && live.summary.hasFreshData && live.freshness === "online");
   const severity = !available
@@ -214,7 +215,7 @@ export type AlertItem = {
 /** One alarm as a line of text: a fault's state and field, or a reading and the limit it broke. */
 export function alertText({ tile, value, profile, limits, fault }: AlertItem): string {
   if (fault) return `${tile.text} · ${tile.label}`;
-  const above = typeof value === "number" && convertChannelValue(value, profile) > (limits?.high ?? Infinity);
+  const above = typeof value === "number" && brokenLimit(convertChannelValue(value, profile), limits) === "high";
   return `${tile.label} ${tile.text}${tile.unit ? " " + tile.unit : ""}, ${above ? "above" : "below"} ${
     above ? limits?.high : limits?.low
   }`;

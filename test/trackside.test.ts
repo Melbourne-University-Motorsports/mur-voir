@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import TracksideController, { reorderTiles, tracksideGraphSources } from "../src/hub/controllers/TracksideController";
+import LayoutStore from "../src/hub/LayoutStore";
 import SourceList from "../src/hub/SourceList";
 import { updateTracksideAlerts } from "../src/hub/TracksideAlerts";
 import { channelProfile } from "../src/shared/display/ChannelProfile";
@@ -26,6 +27,12 @@ import {
 
 const profile = channelProfile({ name: "Motor temp", unit: "degC" });
 const definition = { name: "IMD_State", values: { 0: "Normal", 4: "Earth Fault", 5: "Ground Fault Warning" } };
+
+function layoutWith(limits: Record<string, { low?: number; high?: number }>) {
+  const layout = new LayoutStore();
+  for (const [key, value] of Object.entries(limits)) layout.setLimits(key, value);
+  return layout;
+}
 
 test("Trackside reads the live edge and latest disconnected sample independently of the analysis cursor", () => {
   const globals = globalThis as any;
@@ -70,7 +77,7 @@ test("Trackside reads the live edge and latest disconnected sample independently
         return null;
       }
     },
-    limits: { "/temp": { high: 110 } },
+    layout: layoutWith({ "/temp": { high: 110 } }),
     tiles: new WeakMap()
   });
   try {
@@ -183,7 +190,7 @@ test("removed tiles stop contributing limits and active subscriptions", () => {
   const controller: TracksideController = Object.assign(Object.create(TracksideController.prototype), {
     sourceList,
     alertConfig: [],
-    limits: { "/Motor temp": { high: 110 }, "/removed": { high: 0 } }
+    layout: layoutWith({ "/Motor temp": { high: 110 }, "/removed": { high: 0 } })
   });
   const [configured] = controller.getAlertConfiguration();
   assert.equal(configured.key, "/Motor temp");
