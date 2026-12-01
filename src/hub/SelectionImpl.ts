@@ -7,10 +7,9 @@
 
 import Selection, { SelectionMode } from "../shared/Selection";
 import { setHidden } from "../shared/domWrite";
-import { AKIT_TIMESTAMP_KEYS } from "../shared/log/RobotState";
 
 export default class SelectionImpl implements Selection {
-  private STEP_SIZE = 0.02; // When using left-right arrows keys on non-AdvantageKit logs
+  private STEP_SIZE = 0.02; // When using left-right arrows keys
   private TIMELINE_MIN_ZOOM_TIME = 0.001;
   private TIMELINE_ZOOM_BASE = 1.001;
 
@@ -258,20 +257,7 @@ export default class SelectionImpl implements Selection {
 
   /** Steps forward or backward by one cycle. */
   stepCycle(isForward: boolean) {
-    const akitTimestampKey = window.log.getFieldKeys().find((key) => AKIT_TIMESTAMP_KEYS.includes(key));
-    if (akitTimestampKey !== undefined) {
-      const timestampData = window.log.getNumber(akitTimestampKey, -Infinity, Infinity);
-      if (timestampData === undefined) return;
-      if (isForward) {
-        let next = timestampData.timestamps.find((value) => value > this.staticTime);
-        if (next !== undefined) this.staticTime = next;
-      } else {
-        let prev = timestampData.timestamps.findLast((value) => value < this.staticTime);
-        if (prev !== undefined) this.staticTime = prev;
-      }
-    } else {
-      this.staticTime += isForward ? this.STEP_SIZE : -this.STEP_SIZE;
-    }
+    this.staticTime += isForward ? this.STEP_SIZE : -this.STEP_SIZE;
   }
 
   /** Records that the live connection has started. */

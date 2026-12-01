@@ -15,13 +15,6 @@ import {
   isSchema
 } from "../../shared/log/LogKeyUtils";
 import LoggableType from "../../shared/log/LoggableType";
-import {
-  AKIT_TIMESTAMP_KEYS,
-  AUTONOMOUS_KEYS,
-  ENABLED_KEYS,
-  SYSTEM_TIME_KEYS,
-  UTILITY_KEYS
-} from "../../shared/log/RobotState";
 import { calcMockProgress, createUUID, scaleValue, setsEqual } from "../../shared/util";
 
 /** A provider of historical log data (i.e. all the data is returned at once). */
@@ -134,9 +127,6 @@ export class HistoricalDataSource {
     this.refreshCallback = refreshCallback;
 
     // Post message to start reading
-    if (this.path.endsWith(".dsevents")) {
-      this.path = this.path.slice(0, -8) + "dslog";
-    }
     this.setStatus(HistoricalDataSourceStatus.Reading);
     window.sendMainMessage("historical-start", { uuid: this.UUID, path: this.path });
 
@@ -236,7 +226,6 @@ export class HistoricalDataSource {
     );
 
     // Process response
-    let offset = 0;
     this.worker.onmessage = (event) => {
       if (event.data.type === "csvRead") {
         window.sendMainMessage("historical-csv-read", { uuid: this.UUID, ...event.data });
@@ -253,7 +242,7 @@ export class HistoricalDataSource {
 
         case "initial":
           if (this.log !== null) {
-            offset = this.log.mergeWith(Log.fromSerialized(message.log), this.keyPrefix);
+            this.log.mergeWith(Log.fromSerialized(message.log), this.keyPrefix);
           }
           this.logIsPartial = message.isPartial;
           break;
@@ -267,7 +256,6 @@ export class HistoricalDataSource {
           if (this.logIsPartial) {
             message.fields.forEach((field) => {
               let key = applyKeyPrefix(this.keyPrefix, field.key);
-              field.data.timestamps = (field.data.timestamps as number[]).map((timestamp) => timestamp + offset);
               this.log?.setField(key, LogField.fromSerialized(field.data));
               if (field.generatedParent) this.log?.setGeneratedParent(key);
               this.requestedFields.delete(key);
@@ -378,9 +366,6 @@ export class HistoricalDataSource {
             requestFields.add(key);
           }
         });
-        [...ENABLED_KEYS, ...AUTONOMOUS_KEYS, ...UTILITY_KEYS, ...SYSTEM_TIME_KEYS, ...AKIT_TIMESTAMP_KEYS].forEach(
-          (key) => requestFields.add(key)
-        );
 
         // Compare to existing fields
         requestFields.forEach((field) => {

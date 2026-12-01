@@ -46,28 +46,7 @@ export default class Sidebar {
   private DRAG_ITEM = document.getElementById("dragItem") as HTMLElement;
 
   private MERGED_KEY = "Log";
-  private KNOWN_KEYS = [
-    "DriverStation",
-    "NetworkTables",
-    "RealOutputs",
-    "ReplayOutputs",
-    "SystemStats",
-    "PowerDistribution",
-    "Tuning",
-    "NetworkInputs",
-    "DashboardInputs",
-    "RadioStatus",
-    "Timestamp",
-    "AdvantageKit",
-    "DS",
-    "NT",
-    "NTConnection",
-    "messages",
-    "systemTime",
-    "DSLog",
-    "DSEvents"
-  ];
-  private HIDDEN_KEYS = [".schema", "Metadata", "RealMetadata", "ReplayMetadata"];
+  private HIDDEN_KEYS = [".schema", "Metadata"];
   private INDENT_SIZE_PX = 12;
   private FIELD_DRAG_THRESHOLD_PX = 3;
   private VALUE_WIDTH_MARGIN_PX = 8; // The value's distance from the sidebar's edge
@@ -444,15 +423,6 @@ export default class Sidebar {
       // If only one table, use it as the root
       tree = tree[rootKeys[0]].children;
     }
-    // Repeat to use "DS:/Dscomm/" as the root if available
-    let secondaryRootKeys = Object.keys(tree).filter((x) => !x.startsWith("."));
-    if (
-      secondaryRootKeys.length === 1 &&
-      secondaryRootKeys[0] === "Dscomm" &&
-      tree[secondaryRootKeys[0]].fullKey === null
-    ) {
-      tree = tree[secondaryRootKeys[0]].children;
-    }
     return tree;
   }
 
@@ -614,10 +584,8 @@ export default class Sidebar {
     fieldElement.appendChild(label);
     label.classList.add("field-item-label");
     if (
-      (indent === 0 ||
-        (indent === this.INDENT_SIZE_PX &&
-          (fullTitle.startsWith("/AdvantageKit") || fullTitle.startsWith("/" + this.MERGED_KEY)))) &&
-      (this.KNOWN_KEYS.includes(title) || title.startsWith(this.MERGED_KEY))
+      (indent === 0 || (indent === this.INDENT_SIZE_PX && fullTitle.startsWith("/" + this.MERGED_KEY))) &&
+      title.startsWith(this.MERGED_KEY)
     ) {
       label.classList.add("known");
     }
@@ -1035,8 +1003,8 @@ export default class Sidebar {
         if (firstExpand) {
           firstExpand = false;
           let childKeys = Object.keys(field.children).filter((key) => !this.HIDDEN_KEYS.includes(key));
-          if (fullTitle === "/AdvantageKit" || fullTitle === "/NT" || fullTitle.startsWith("/" + this.MERGED_KEY)) {
-            // Apply known keys sorting
+          if (fullTitle.startsWith("/" + this.MERGED_KEY)) {
+            // Apply merged log sorting
             childKeys = childKeys.sort((a, b) => this.sortKeys(a, b, true));
           } else {
             childKeys = childKeys.sort((a, b) => this.sortKeys(a, b));
@@ -1094,17 +1062,12 @@ export default class Sidebar {
     }
   }
 
-  /** Soring function that uses the known keys (optionally) and correctly interprets numbers within strings. */
-  private sortKeys(a: string, b: string, useKnown: boolean = false): number {
-    // Check for known keys
-    if (useKnown) {
+  /** Sorts merged logs last (optionally) and correctly interprets numbers within strings. */
+  private sortKeys(a: string, b: string, mergedLast: boolean = false): number {
+    if (mergedLast) {
       let isMerged = (key: string) => key.startsWith(this.MERGED_KEY);
       if (isMerged(a) && !isMerged(b)) return 1;
       if (!isMerged(a) && isMerged(b)) return -1;
-
-      let isKnown = (key: string) => this.KNOWN_KEYS.includes(key);
-      if (isKnown(a) && !isKnown(b)) return 1;
-      if (!isKnown(a) && isKnown(b)) return -1;
     }
     return a.localeCompare(b, undefined, { numeric: true });
   }

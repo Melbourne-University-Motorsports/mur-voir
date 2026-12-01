@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 export enum Distribution {
-  FRC6328,
+  Electron,
   Lite
 }
 

@@ -8,9 +8,8 @@
 import Log from "./log/Log";
 import { getOrDefault } from "./log/LogUtil";
 import LoggableType from "./log/LoggableType";
-import { getRobotStateRanges } from "./log/RobotState";
 import { Units } from "./units";
-import { fixedSampleCount, indexArray, jsonCopy } from "./util";
+import { indexArray, jsonCopy } from "./util";
 
 export type Translation2d = [number, number]; // meters (x, y)
 export type Rotation2d = number; // radians
@@ -532,44 +531,6 @@ export function grabAprilTagArray(log: Log, key: string, timestamp: number, uuid
     (array, index) => array.concat(grabAprilTag(log, key + "/" + index.toString(), timestamp)),
     [] as AnnotatedPose3d[]
   );
-}
-
-export function grabHeatmapData(
-  log: Log,
-  key: string,
-  logType: string,
-  timeRange: "enabled" | "auto" | "teleop" | "teleop-no-endgame" | "full" | "visible",
-  uuid?: string
-): AnnotatedPose3d[] {
-  let poses: AnnotatedPose3d[] = [];
-  let isFullLog = timeRange === "full";
-  let stateRanges = isFullLog ? null : getRobotStateRanges(log);
-  let isValid = (timestamp: number) => {
-    if (isFullLog) return true;
-    if (stateRanges === null) return false;
-    let currentRange = stateRanges.findLast((range) => range.start <= timestamp);
-    switch (timeRange) {
-      case "enabled":
-        return currentRange?.mode !== "disabled";
-      case "auto":
-        return currentRange?.mode === "auto";
-      case "teleop":
-        return currentRange?.mode === "teleop";
-      case "teleop-no-endgame":
-        return currentRange?.mode === "teleop" && currentRange?.end !== undefined && currentRange?.end - timestamp > 30;
-      case "visible":
-        const timelineRange = window.selection.getTimelineRange();
-        return timestamp >= timelineRange[0] && timestamp <= timelineRange[1];
-    }
-  };
-  const [start, end] = log.getTimestampRange();
-  const count = fixedSampleCount(start, end, HEATMAP_DT);
-  for (let i = 0; i < count; i++) {
-    const sampleTime = start + i * HEATMAP_DT;
-    if (!isValid(sampleTime)) continue;
-    poses = poses.concat(grabPosesAuto(log, key, logType, sampleTime, uuid));
-  }
-  return poses;
 }
 
 export function grabModuleVelocities(

@@ -16,7 +16,6 @@ import LogField from "../../shared/log/LogField";
 import LoggableType from "../../shared/log/LoggableType";
 import { getLogValueText } from "../../shared/log/LogUtil";
 import { LogValueSetNumber } from "../../shared/log/LogValueSets";
-import { AKIT_TIMESTAMP_KEYS, getRobotStateRanges } from "../../shared/log/RobotState";
 import { SteppedSeries, steppedWindows } from "../../shared/log/SteppedSeries";
 import {
   LineGraphRendererCommand,
@@ -131,7 +130,6 @@ export default class LineGraphController implements TabController {
   private rightNumericCommandCache: { [key: string]: NumericCommandCacheValue } = {};
   private leftUnitCache: Units.UnitConfig | null = null;
   private rightUnitCache: Units.UnitConfig | null = null;
-  private showRobotMode = false;
   private lapMode = "time";
   onLapModeChanged?: () => void;
   private lapSelect: HTMLSelectElement;
@@ -266,7 +264,6 @@ export default class LineGraphController implements TabController {
         window.sendMainMessage("ask-edit-axis", {
           rect: rect,
           legend: "discrete",
-          showRobotMode: this.showRobotMode,
           lapMode: this.lapMode,
           config: LineGraphController_DiscreteConfig
         });
@@ -297,7 +294,6 @@ export default class LineGraphController implements TabController {
 
       leftFilter: this.leftFilter,
       rightFilter: this.rightFilter,
-      showRobotMode: this.showRobotMode,
       lapMode: this.lapMode
     };
   }
@@ -322,9 +318,6 @@ export default class LineGraphController implements TabController {
     }
     if ("rightFilter" in state) {
       this.rightFilter = state.rightFilter as LineGraphFilter;
-    }
-    if ("showRobotMode" in state) {
-      this.showRobotMode = state.showRobotMode as boolean;
     }
     if ("lapMode" in state && ["time", "lapTime", "distance"].includes(String(state.lapMode))) {
       this.lapMode = String(state.lapMode);
@@ -452,12 +445,6 @@ export default class LineGraphController implements TabController {
         this.discreteSourceList.clear();
         break;
     }
-  }
-
-  /** Sets the state of the robot mode visualization. */
-  setRobotModeVisible(showRobotMode: boolean) {
-    this.showRobotMode = showRobotMode;
-    window.requestAnimationFrame(() => this.refresh());
   }
 
   refresh(): void {
@@ -665,7 +652,6 @@ export default class LineGraphController implements TabController {
     const leftSources = this.leftSourceList.getState();
     const rightSources = this.rightSourceList.getState();
     const discreteSources = this.discreteSourceList.getState();
-    const akitTimestampField = AKIT_TIMESTAMP_KEYS.find((key) => log.getField(key) !== null);
     const dark = isDarkMode();
     const mobile = isMobileLayout();
     const edge = Math.max(timeRange[1], logRange[1]);
@@ -694,17 +680,15 @@ export default class LineGraphController implements TabController {
     // A recorded viewport does not need a redraw when a live batch only appends outside it.
     const recordedViewport =
       this.lapMode === "time" &&
-      !this.showRobotMode &&
-      akitTimestampField === undefined &&
       this.leftFilter === LineGraphFilter.None &&
       this.rightFilter === LineGraphFilter.None &&
       selectionMode !== SelectionMode.Locked &&
       timeRange[1] < logRange[1] - 2 &&
       visibleNumericSources.some(({ logKey }) => window.liveStatus?.getTraceCoverage?.(logKey) != null);
     const gapState = recordedViewport ? null : getGaps();
-    // Lap overlays and robot mode also depend on their own timeline inputs.
+    // Lap overlays also depend on their own timeline inputs.
     let cacheKey: string | undefined;
-    if (this.lapMode === "time" && !this.showRobotMode) {
+    if (this.lapMode === "time") {
       const keys = [
         ...leftSources.map(({ logKey }) => logKey),
         ...rightSources.map(({ logKey }) => logKey),
@@ -714,8 +698,7 @@ export default class LineGraphController implements TabController {
             : type === "alerts"
             ? ["errors", "warnings", "infos"].map((level) => logKey + "/" + level)
             : [logKey]
-        ),
-        ...(akitTimestampField === undefined ? [] : [akitTimestampField])
+        )
       ];
       const revisions = keys.map((key) => {
         const field = log.getField(key);
@@ -783,10 +766,6 @@ export default class LineGraphController implements TabController {
     this.rightNumericCommandCache = {};
     this.leftUnitCache = null;
     this.rightUnitCache = null;
-    const akitTimestamps =
-      akitTimestampField === undefined
-        ? undefined
-        : window.log.getNumber(akitTimestampField, -Infinity, Infinity)?.timestamps;
     let addNumeric = (
       source: SourceListState,
       dataRange: [number, number],
@@ -809,7 +788,7 @@ export default class LineGraphController implements TabController {
         // A wide view of a long field (a live graph spanning the session) draws from a reduced copy, so
         // each frame costs the same however long the session runs
         let decimated: LogValueSetNumber | null = null;
-        if (filter === LineGraphFilter.None && akitTimestamps === undefined && fieldItem.type !== "points") {
+        if (filter === LineGraphFilter.None && fieldItem.type !== "points") {
           let series = this.decimated.get(fieldItem.logKey);
           if (series === undefined) this.decimated.set(fieldItem.logKey, (series = new DecimatedSeries()));
           decimated = series.get(window.log, fieldItem.logKey, timeRange[0], timeRange[1]);
@@ -845,7 +824,7 @@ export default class LineGraphController implements TabController {
         // stay separate because clipping below can change the two boundary samples.
         const identity = !hasUnit || (convertValue(0) === 0 && convertValue(1) === 1 && convertValue(-7.5) === -7.5);
 
-        const reusable = filter === LineGraphFilter.None && akitTimestamps === undefined && decimated === null;
+        const reusable = filter === LineGraphFilter.None && decimated === null;
         const config = JSON.stringify([autoTargetResult, unitConversion, sourceUnit]);
         const history = reusable ? log.getHistoryVersion(fieldItem.logKey) : -1;
         const discard = field.getDiscardVersion();
@@ -904,31 +883,6 @@ export default class LineGraphController implements TabController {
             filter === LineGraphFilter.Differentiate ? -1 : 0
           );
         if (data === undefined) return;
-
-        // Add AdvantageKit samples
-        if (akitTimestamps !== undefined) {
-          // Only if its needed for rendering intermediate points, or for a filter.
-          if (fieldItem.type !== "stepped" || filter !== LineGraphFilter.None) {
-            let newData: LogValueSetNumber = { timestamps: [], values: [] };
-            let sourceIndex = 0;
-            let akitIndex = akitTimestamps.findIndex((akitTime) => akitTime >= data!.timestamps[0]);
-            while (
-              akitIndex < akitTimestamps.length &&
-              akitTimestamps[akitIndex] <= data!.timestamps[data!.timestamps.length - 1]
-            ) {
-              while (
-                sourceIndex < data!.timestamps.length - 1 &&
-                akitTimestamps[akitIndex] >= data!.timestamps[sourceIndex + 1]
-              ) {
-                sourceIndex++;
-              }
-              newData.timestamps.push(akitTimestamps[akitIndex]);
-              newData.values.push(data!.values[sourceIndex]);
-              akitIndex++;
-            }
-            data = newData;
-          }
-        }
 
         // A gap endpoint can be an arrival the compressed series lacks. Filters need it as a sample so
         // the filtered trace and the gap agree there (an integral must stop growing at the gap start).
@@ -1126,56 +1080,6 @@ export default class LineGraphController implements TabController {
     );
 
     // Add discrete fields
-    if (this.showRobotMode) {
-      let ranges = getRobotStateRanges(window.log);
-
-      // Filter out ranges outside the time range
-      let relevantRanges = ranges.filter(
-        (range) => range.start <= timeRange[1] && (range.end === undefined || range.end > timeRange[0])
-      );
-
-      if (relevantRanges.length > 0) {
-        let timestamps: number[] = [];
-        let values: string[] = [];
-
-        relevantRanges.forEach((range) => {
-          let start = Math.max(range.start, timeRange[0]);
-          let value = range.mode.charAt(0).toUpperCase() + range.mode.slice(1);
-          if (timestamps.length > 0 && start <= timestamps[timestamps.length - 1]) {
-            // Same timestamp, later range wins
-            values[values.length - 1] = value;
-          } else {
-            timestamps.push(start);
-            values.push(value);
-          }
-        });
-
-        // Add final point to cap the range if needed
-        let lastEnd = relevantRanges[relevantRanges.length - 1].end;
-        if (lastEnd !== undefined && lastEnd <= timeRange[1]) {
-          timestamps.push(lastEnd);
-          values.push(""); // Terminate visual block
-        }
-
-        let light = !isDarkMode();
-        let colorMap: { [key: string]: string } = {
-          Disabled: light ? "#dddddd" : "#444444",
-          Teleop: light ? "#5a83ff" : "#3957dd",
-          Auto: light ? "#efab28" : "#c38615",
-          Utility: light ? "#888888" : "#777777"
-        };
-
-        discreteFieldsCommand.push({
-          timestamps: timestamps,
-          values: values,
-          color: colorMap["Disabled"], // fallback color
-          colorMap: colorMap,
-          type: "stripes",
-          toggleReference: false
-        });
-      }
-    }
-
     this.discreteSourceList.getState().forEach((fieldItem) => {
       if (!fieldItem.visible || fieldItem.type === "alerts") return;
 
