@@ -19,17 +19,8 @@ import {
 import { isDarkMode, onDarkModeChange } from "../shared/ThemeMode";
 import { formatChannelValue, rawChannelValue } from "../shared/display/ChannelProfile";
 import { clientSize } from "../shared/domWrite";
-import {
-  grabModuleVelocities,
-  grabPosesAuto,
-  grabRobotVelocities,
-  rotation3dTo2d,
-  rotation3dToRPY
-} from "../shared/geometry";
-import { getMechanismState } from "../shared/log/LogMechanismState";
 import { getLogValueText, getOrDefault } from "../shared/log/LogUtil";
 import LoggableType from "../shared/log/LoggableType";
-import { Units } from "../shared/units";
 import { createUUID, jsonCopy } from "../shared/util";
 import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
 import { openMobileFieldSearch } from "./MobileFieldSearch";
@@ -1362,140 +1353,8 @@ export default class SourceList {
           value = getOrDefault(window.log, state.logKey, logType, time, null);
         }
         if (value !== null || logType === LoggableType.Empty) {
-          if (typeConfig?.previewType !== undefined) {
-            if (typeConfig?.previewType !== null) {
-              let numberRotationUnits: "radians" | "degrees" = "radians";
-              if ("units" in state.options) {
-                numberRotationUnits = state.options.units === "degrees" ? "degrees" : "radians";
-              }
-              let poseStrings: string[] = [];
-              if (typeConfig?.previewType === "ModuleVelocities") {
-                let moduleVelocities = grabModuleVelocities(window.log, state.logKey, time, undefined, this.UUID);
-                moduleVelocities.forEach((state) => {
-                  poseStrings.push(
-                    "\u03bd: " +
-                      state.velocity.toFixed(2) +
-                      "m/s, \u03b8: " +
-                      Units.convert(state.angle, "radians", "degrees").toFixed(2) +
-                      "\u00b0"
-                  );
-                });
-              } else if (typeConfig?.previewType === "RobotVelocities") {
-                let robotVelocities = grabRobotVelocities(window.log, state.logKey, time, this.UUID);
-                poseStrings.push(
-                  "\u03bdx: " +
-                    robotVelocities.vx.toFixed(2) +
-                    "m/s, \u03bdy: " +
-                    robotVelocities.vy.toFixed(2) +
-                    "m/s, \u03a9: " +
-                    Units.convert(robotVelocities.omega, "radians", "degrees").toFixed(2) +
-                    "\u00b0/s"
-                );
-              } else {
-                let poses = grabPosesAuto(
-                  window.log,
-                  state.logKey,
-                  state.logType,
-                  time,
-                  this.UUID,
-                  numberRotationUnits
-                );
-                poseStrings = poses.map((annotatedPose) => {
-                  switch (typeConfig?.previewType) {
-                    case "Rotation2d": {
-                      return (
-                        Units.convert(rotation3dTo2d(annotatedPose.pose.rotation), "radians", "degrees").toFixed(2) +
-                        "\u00b0"
-                      );
-                    }
-                    case "Translation2d": {
-                      return (
-                        "X: " +
-                        annotatedPose.pose.translation[0].toFixed(3) +
-                        "m, Y: " +
-                        annotatedPose.pose.translation[1].toFixed(3) +
-                        "m"
-                      );
-                    }
-                    case "Pose2d":
-                    case "Transform2d": {
-                      return (
-                        "X: " +
-                        annotatedPose.pose.translation[0].toFixed(3) +
-                        "m, Y: " +
-                        annotatedPose.pose.translation[1].toFixed(3) +
-                        "m, \u03b8: " +
-                        Units.convert(rotation3dTo2d(annotatedPose.pose.rotation), "radians", "degrees").toFixed(2) +
-                        "\u00b0"
-                      );
-                    }
-                    case "Rotation3d": {
-                      let rpy = rotation3dToRPY(annotatedPose.pose.rotation);
-                      return (
-                        "Roll: " +
-                        Units.convert(rpy[0], "radians", "degrees").toFixed(2) +
-                        "\u00b0, Pitch: " +
-                        Units.convert(rpy[1], "radians", "degrees").toFixed(2) +
-                        "\u00b0, Yaw: " +
-                        Units.convert(rpy[2], "radians", "degrees").toFixed(2) +
-                        "\u00b0"
-                      );
-                    }
-                    case "Translation3d": {
-                      return (
-                        "X: " +
-                        annotatedPose.pose.translation[0].toFixed(3) +
-                        "m, Y: " +
-                        annotatedPose.pose.translation[1].toFixed(3) +
-                        "m, Z: " +
-                        annotatedPose.pose.translation[2].toFixed(3) +
-                        "m"
-                      );
-                    }
-                    case "Pose3d": {
-                      let rpy = rotation3dToRPY(annotatedPose.pose.rotation);
-                      return (
-                        "X: " +
-                        annotatedPose.pose.translation[0].toFixed(3) +
-                        "m, Y: " +
-                        annotatedPose.pose.translation[1].toFixed(3) +
-                        "m, Z: " +
-                        annotatedPose.pose.translation[2].toFixed(3) +
-                        "m, Roll: " +
-                        Units.convert(rpy[0], "radians", "degrees").toFixed(2) +
-                        "\u00b0, Pitch: " +
-                        Units.convert(rpy[1], "radians", "degrees").toFixed(2) +
-                        "\u00b0, Yaw: " +
-                        Units.convert(rpy[2], "radians", "degrees").toFixed(2) +
-                        "\u00b0"
-                      );
-                    }
-                    default: {
-                      return "";
-                    }
-                  }
-                });
-              }
-              if (poseStrings.length === 1) {
-                text = poseStrings[0];
-              } else if (poseStrings.length === 0) {
-                text = "No values";
-              } else {
-                text = text =
-                  poseStrings.length.toString() +
-                  " value" +
-                  (poseStrings.length === 1 ? "" : "s") +
-                  " \u2014 [" +
-                  poseStrings.map((str) => "(" + str + ")").join(", ") +
-                  "]";
-              }
-            }
-          } else if (structuredType === "Mechanism2d") {
-            let mechanismState = getMechanismState(window.log, state.logKey, time);
-            if (mechanismState !== null) {
-              let count = mechanismState.lines.length;
-              text = count.toString() + " segment" + (count === 1 ? "" : "s");
-            }
+          if (typeConfig?.previewType === null) {
+            // This role has no preview beyond a numeric one set above
           } else if (structuredType === "Alerts") {
             let errorCount: number = getOrDefault(
               window.log,
