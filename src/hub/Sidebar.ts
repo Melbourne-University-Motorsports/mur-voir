@@ -148,6 +148,7 @@ export default class Sidebar {
     // Set up shadow when scrolling
     this.SIDEBAR.addEventListener("scroll", () => {
       this.SIDEBAR_SHADOW.style.opacity = this.SIDEBAR.scrollTop === 0 ? "0" : "1";
+      this.SIDEBAR.classList.toggle("scrolled", this.SIDEBAR.scrollTop > 0);
     });
 
     // Menu bar
@@ -380,6 +381,7 @@ export default class Sidebar {
     let appliedWidth = Math.max(this.sidebarWidth, 0);
     document.documentElement.style.setProperty("--side-bar-width", appliedWidth.toString() + "px");
     document.documentElement.style.setProperty("--show-side-bar", appliedWidth === 0 ? "0" : "1");
+    this.SIDEBAR.classList.toggle("collapsed", appliedWidth === 0);
     if (IS_LITE) this.SHOW_SIDEBAR.hidden = appliedWidth > 0;
   }
 
