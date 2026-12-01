@@ -8,6 +8,7 @@
 // Ported from the upstream JoysticksRenderer. It keeps the canvas, colours, line widths, axis bars and
 // aspect-fit layout, and draws one steering wheel and three pedal bars instead of joystick layouts.
 
+import { colorSchemeKey, themeColor } from "../ColorScheme";
 import { clientSize, isDarkMode, prepareCanvas } from "../domWrite";
 import { scaleValue } from "../util";
 import TabRenderer from "./TabRenderer";
@@ -41,7 +42,7 @@ export default class DriverInputsRenderer implements TabRenderer {
     let isLight = !isDarkMode();
 
     // Exit if render state unchanged
-    let renderState: any[] = [canvasWidth, canvasHeight, isLight, window.devicePixelRatio, command];
+    let renderState: any[] = [canvasWidth, canvasHeight, isLight, colorSchemeKey(), window.devicePixelRatio, command];
     let renderStateString = JSON.stringify(renderState);
     if (renderStateString === this.lastRenderState) {
       return;
@@ -52,7 +53,7 @@ export default class DriverInputsRenderer implements TabRenderer {
     // Apply setup and scaling
     prepareCanvas(this.CANVAS, context, canvasWidth, canvasHeight, window.devicePixelRatio);
     context.clearRect(0, 0, canvasWidth, canvasHeight);
-    let color = isLight ? this.BLACK_COLOR : this.WHITE_COLOR;
+    let color = themeColor("--canvas-ink", isLight ? this.BLACK_COLOR : this.WHITE_COLOR);
 
     // Render message if no data
     if (

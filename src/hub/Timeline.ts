@@ -4,7 +4,7 @@
 // Use of this source code is governed by a BSD
 // license that can be found in the LICENSE file
 // at the root directory of this project.
-import { PHONE_GRAPH_PALETTE } from "../shared/Colors";
+import { colorSchemeKey, isOutdoorScheme, themeColor } from "../shared/ColorScheme";
 import { SelectionMode } from "../shared/Selection";
 import { clientSize, prepareCanvas } from "../shared/domWrite";
 import { calcAxisStepSize, clampValue, cleanFloat, scaleValue } from "../shared/util";
@@ -259,7 +259,6 @@ export default class Timeline {
     const bands = this.bandSupplier();
     const mobile = isMobileLayout();
     const helpTextOpacity = mobile ? 0 : this.getHelpTextOpacity();
-    const palette = mobile ? PHONE_GRAPH_PALETTE[light ? "light" : "dark"] : null;
 
     const hoveredTime = window.selection.getHoveredTime();
     const selectedTime = window.selection.getSelectedTime();
@@ -275,6 +274,7 @@ export default class Timeline {
       height,
       devicePixelRatio,
       light,
+      colorSchemeKey(),
       mobile,
       window.log.getTimestampDisplayOffset(),
       bands,
@@ -300,8 +300,11 @@ export default class Timeline {
     prepareCanvas(this.CANVAS, context, width, height, devicePixelRatio);
     // Phones have shown markers from earlier frames here (issue #46), so don't rely on context.reset() alone
     context.clearRect(0, 0, width, height);
-    let helpFont = "200 14px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont";
-    const labelFont = (mobile ? "500" : "200") + " 12px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont";
+    const outdoor = isOutdoorScheme();
+    let helpFont = `${outdoor ? 500 : 200} 14px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont`;
+    const labelFont = `${
+      outdoor || mobile ? 500 : 200
+    } 12px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont`;
 
     // Calculate step size
     let displayOffset = window.log.getTimestampDisplayOffset();
@@ -333,7 +336,7 @@ export default class Timeline {
         context.font = "600 11px ui-sans-serif, system-ui";
         context.textAlign = "left";
         context.textBaseline = "middle";
-        context.fillStyle = palette?.ink ?? (light ? "#333" : "#ddd");
+        context.fillStyle = themeColor("--canvas-ink", light ? "#333" : "#ddd");
         context.fillText(range.label, startX + 3, height - 9, endX - startX - 6);
         context.textBaseline = "alphabetic";
       }
@@ -380,7 +383,7 @@ export default class Timeline {
       if (time >= timeRange[0] && time <= timeRange[1]) {
         context.globalAlpha = alpha;
         context.lineWidth = 1;
-        context.strokeStyle = palette?.cursor ?? (light ? "#222" : "#eee");
+        context.strokeStyle = themeColor("--canvas-cursor", light ? "#222" : "#eee");
 
         let x = scaleValue(time, timeRange, [0, width]);
         if (x > 1 && x < width - 1) {
@@ -416,8 +419,8 @@ export default class Timeline {
     const helpTextWidth = (this.helpTextWidth ??= context.measureText(helpText).width);
 
     context.lineWidth = 0.5;
-    context.strokeStyle = palette?.edge ?? (light ? "#222" : "#eee");
-    context.fillStyle = palette?.ink ?? (light ? "#222" : "#eee");
+    context.strokeStyle = themeColor("--canvas-edge", light ? "#222" : "#eee");
+    context.fillStyle = themeColor("--canvas-ink", light ? "#222" : "#eee");
     context.textAlign = "center";
     context.textBaseline = "middle";
     let stepPos = Math.ceil(cleanFloat(displayTimeRange[0] / stepSize)) * stepSize;
@@ -490,7 +493,7 @@ export default class Timeline {
     // Draw help text in center
     if (helpTextOpacity > 0) {
       context.font = helpFont;
-      context.fillStyle = palette?.ink ?? (light ? "#222" : "#eee");
+      context.fillStyle = themeColor("--canvas-ink", light ? "#222" : "#eee");
       context.textAlign = "center";
       context.textBaseline = "middle";
       context.globalAlpha = helpTextOpacity;

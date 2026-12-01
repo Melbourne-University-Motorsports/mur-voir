@@ -7,6 +7,8 @@
   at the root directory of this project.
 */
 
+@import url("theme-outdoor.css");
+
 :root {
   --control-radius: 6px;
 }

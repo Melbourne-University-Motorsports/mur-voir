@@ -508,7 +508,13 @@ try {
     const linkedTitle = await box(".mobile-title");
     assert.ok(link.x + link.width <= toggle.x + 0.5, "Run link sits left of Controls");
     assert.ok(linkedTitle.x + linkedTitle.width <= link.x + 0.5, "The title stops before the run link");
-    assert.ok(await hub.locator(".mobile-title").evaluate((el) => el.scrollWidth > el.clientWidth), "Title truncates");
+    // Set and measured in one step, as the hub puts its own title back within 250 ms
+    const truncates = await hubFrame.evaluate(() => {
+      const title = document.querySelector(".mobile-title");
+      title.textContent = "Run 2026-11-20 13:20, a log with a long name";
+      return title.scrollWidth > title.clientWidth;
+    });
+    assert.ok(truncates, "Title truncates");
     await shot("phone_titlebar_run_link");
     await hubFrame.evaluate(() => {
       document.querySelector(".copy-run-link").hidden = true;
@@ -855,15 +861,9 @@ try {
   assert.equal(await hub.locator(".connect-address").inputValue(), `http://127.0.0.1:${port}`);
   await hub.locator(".connect-confirm").click();
   await hub.locator(".connect-dialog-backdrop").waitFor({ state: "hidden" });
-  /**
-   * A fault field with a warning bit and a shutdown bit: the strip and the Trackside tile grade each the same, and
-   * the all-tabs list is a left-aligned menu.
-   */
-  async function checkPhoneFaults() {
-    const context = await browser.newContext({
-      viewport: { width: 390, height: 844 },
-      colorScheme: process.env.LITE_COLOR_SCHEME === "dark" ? "dark" : "light"
-    });
+  /** A fresh phone, connected to the mock, on the Faults tab with a fault field that has a warning and a shutdown bit. */
+  async function openPhoneFaults(colorScheme) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
     const phone = await context.newPage();
     phone.on("pageerror", (error) => errors.push(error.message));
     const shotPhone = async (name) => {
@@ -903,6 +903,13 @@ try {
     });
     const tile = phoneHub.locator('.trackside-tile[data-severity="critical"]:visible', { hasText: "ECU_FaultFlags" });
     await tile.waitFor();
+    return { context, phone, phoneHub, phoneFrame, tile, shotPhone };
+  }
+
+  /** The strip and the Trackside tile grade each fault the same, and the all-tabs list is a left-aligned menu. */
+  async function checkPhoneFaults() {
+    const mode = process.env.LITE_COLOR_SCHEME === "dark" ? "dark" : "light";
+    const { context, phone, phoneHub, tile, shotPhone } = await openPhoneFaults(mode);
     await phoneHub.locator(".trackside-alerts-summary").click();
     const graded = (items) => items.map((item) => [item.dataset.severity, item.textContent]);
     assert.deepEqual(await tile.locator("li").evaluateAll(graded), [
@@ -921,6 +928,80 @@ try {
     await row.waitFor();
     assert.equal(await row.evaluate((element) => getComputedStyle(element).textAlign), "left");
     await shotPhone("phone_all_tabs");
+    await context.close();
+  }
+
+  /** The Outdoor color scheme applies from Preferences without a reload, persists, and turns off to the standard look. */
+  async function checkColorScheme(mode) {
+    const { context, phone, phoneHub, phoneFrame, tile, shotPhone } = await openPhoneFaults(mode);
+    const colors = () =>
+      phoneFrame.evaluate(() => ({
+        scheme: document.documentElement.getAttribute("data-scheme"),
+        workspace: getComputedStyle(document.body).backgroundColor,
+        text: getComputedStyle(document.body).color
+      }));
+    const selectTab = (title) =>
+      phoneFrame.evaluate((title) => {
+        window.tabs.setSelected(window.tabs.tabList.findIndex((tab) => tab.title === title));
+      }, title);
+    const capture = async (look) => {
+      await selectTab("Faults");
+      await tile.scrollIntoViewIfNeeded();
+      await shotPhone(`scheme_${mode}_${look}_faults`);
+      await selectTab("HV voltage");
+      await shotPhone(`scheme_${mode}_${look}_graph`);
+      await phoneHub.locator("button.mobile-menu-toggle").click();
+      await shotPhone(`scheme_${mode}_${look}_sidebar`);
+      await phoneHub.locator(".mobile-drawer-backdrop").click({ position: { x: 360, y: 400 } });
+    };
+    const openPreferences = async () => {
+      const menu = phoneHub.getByRole("button", { name: "App", exact: true });
+      if (!(await menu.isVisible())) await phoneHub.locator("button.mobile-menu-toggle").click();
+      await menu.click();
+      await phone.getByText(/^Show Preferences/).click();
+    };
+    const choose = async (scheme) => {
+      await openPreferences();
+      const popup = phone.frameLocator(".popup-frame");
+      await popup.locator("#colorScheme").selectOption(scheme);
+      await shotPhone(`scheme_${mode}_preferences_${scheme}`);
+      await popup.locator("#confirm").click();
+      await phone.locator(".popup-frame").waitFor({ state: "hidden" });
+      const backdrop = phoneHub.locator(".mobile-drawer-backdrop");
+      if (await backdrop.isVisible()) await backdrop.click({ position: { x: 360, y: 400 } });
+    };
+
+    const standard = await colors();
+    assert.equal(standard.scheme, null);
+    assert.equal(standard.workspace, mode === "light" ? "rgb(255, 255, 255)" : "rgb(34, 34, 34)");
+    await capture("standard");
+    const standardSidebar = await phoneHub.locator("div.side-bar-background").isVisible();
+    await phoneFrame.evaluate(() => (window.notReloaded = true));
+    await choose("outdoor");
+    const outdoor = await colors();
+    assert.equal(outdoor.scheme, "outdoor");
+    assert.equal(outdoor.workspace, mode === "light" ? "rgb(245, 242, 234)" : "rgb(57, 52, 68)");
+    assert.equal(await phone.evaluate(() => document.documentElement.getAttribute("data-scheme")), "outdoor");
+    assert.equal(await phoneFrame.evaluate(() => window.notReloaded), true, "Applied without a reload");
+    // The desktop's sidebar backdrop stays away from the phone, where it would cover the footer and the tabs
+    assert.equal(await phoneHub.locator("div.side-bar-background").isVisible(), standardSidebar);
+    await capture("outdoor");
+    await phoneHub.getByRole("button", { name: "All tabs", exact: true }).click();
+    await phone.locator(".popup-menu--item.menu-row").first().waitFor();
+    await shotPhone(`scheme_${mode}_outdoor_all_tabs`);
+
+    await phone.reload();
+    await phoneHub.locator(".connect-source").waitFor({ state: "attached" });
+    const reloaded = phone.frames().find((frame) => frame.url().endsWith("hub.html"));
+    await reloaded.waitForFunction(() => window.preferences?.colorScheme === "outdoor");
+    assert.equal(await reloaded.evaluate(() => document.documentElement.getAttribute("data-scheme")), "outdoor");
+    await openPreferences();
+    const popup = phone.frameLocator(".popup-frame");
+    assert.equal(await popup.locator("#colorScheme").inputValue(), "outdoor");
+    await shotPhone(`scheme_${mode}_preferences_saved`);
+    await popup.locator("#colorScheme").selectOption("standard");
+    await popup.locator("#confirm").click();
+    await reloaded.waitForFunction(() => !document.documentElement.hasAttribute("data-scheme"));
     await context.close();
   }
 
@@ -1088,6 +1169,8 @@ try {
   await linkContext.close();
 
   await checkPhoneFaults();
+  await checkColorScheme("light");
+  await checkColorScheme("dark");
 
   // The hosted server forwards the archive API, including Range requests, to the backend.
   const archiveCheck = await frame.evaluate(async () => {
@@ -1342,7 +1425,7 @@ try {
   assert.ok(sockets.includes(secureOrigin.replace("https:", "wss:") + "/api/v1/live"));
   assert.deepEqual(secureErrors, [], "HTTPS browser errors");
   console.log(
-    "Lite smoke passed: same-host MUR HTTP/WS and HTTPS/WSS, live value, sidebar filter, graph, shared timeline, experimental lap modes, layout download/upload, default layout on first open, from the menu and from ?layout=, Download runs (list, filters, faults, 202, downloads, open over live, open without live, attached DBCs, links, ?run= without live auto-start), CSV picker."
+    "Lite smoke passed: same-host MUR HTTP/WS and HTTPS/WSS, live value, sidebar filter, graph, shared timeline, experimental lap modes, layout download/upload, default layout on first open, from the menu and from ?layout=, phone fault grades, Outdoor color scheme, Download runs (list, filters, faults, 202, downloads, open over live, open without live, attached DBCs, links, ?run= without live auto-start), CSV picker."
   );
 } finally {
   await browser?.close();

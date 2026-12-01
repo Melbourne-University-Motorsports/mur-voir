@@ -11,6 +11,7 @@ import { AdvantageScopeAssets } from "../../shared/AdvantageScopeAssets";
 import { BUILD_DATE, COPYRIGHT, LITE_VERSION } from "../../shared/buildConstants";
 import ButtonRect from "../../shared/ButtonRect";
 import { ensureThemeContrast } from "../../shared/Colors";
+import { applyColorScheme } from "../../shared/ColorScheme";
 import { DEFAULT_LAYOUTS, getDefaultLayout } from "../../shared/DefaultLayouts";
 import { Field2dCameraMode } from "../../shared/Field2dCameraMode";
 import { HubState } from "../../shared/HubState";
@@ -68,6 +69,18 @@ let archiveJob: ArchiveJob | null = null;
 let viewSource: { live: boolean; run: RunRef | null } = { live: false, run: null };
 /** A run named by ?run= on load that hasn't opened yet; the URL keeps it until it opens or is abandoned. */
 let pendingLinkRun: RunRef | null = null;
+
+/**
+ * Marks this page, the hub and the open popup with the saved color scheme. The stylesheets and canvases follow that
+ * attribute, so a change applies without a reload.
+ */
+function applyLiteColorScheme() {
+  const raw = localStorage.getItem(LocalStorageKeys.PREFS);
+  const scheme = raw !== null && JSON.parse(raw).colorScheme === "outdoor" ? "outdoor" : "standard";
+  for (const doc of [document, HUB_FRAME?.contentDocument, POPUP_FRAME?.contentDocument]) {
+    if (doc?.documentElement) applyColorScheme(scheme, doc);
+  }
+}
 
 function menuLabel(label: string, shortcut: string) {
   return document.body.classList.contains("phone-hub") ? label : `${label} (${shortcut})`;
@@ -188,6 +201,7 @@ function openPopupWindow(
     POPUP_FRAME.style.width = size[0].toString() + (type === "pixels" ? "px" : "%");
     POPUP_FRAME.style.height = size[1].toString() + (type === "pixels" ? "px" : "%");
     POPUP_FRAME.onload = () => {
+      applyLiteColorScheme();
       POPUP_FRAME.hidden = false;
       HUB_FRAME.classList.add("background");
 
@@ -267,13 +281,14 @@ function openSourceListHelp(config: SourceListConfig) {
 /** Opens a popup window for preferences. */
 function openPreferences() {
   const width = 400;
-  const optionRows = 7;
+  const optionRows = 8;
   const titleRows = 2;
   const height = optionRows * 27 + titleRows * 34 + 54;
   openPopupWindow("www/preferences.html", [width, height], "pixels", (message) => {
     closePopupWindow();
     sendMessage(hubPort, "set-preferences", message);
     localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(message));
+    applyLiteColorScheme();
   }).then((port) => {
     let prefs = DEFAULT_PREFS;
     let prefsRaw = localStorage.getItem(LocalStorageKeys.PREFS);
@@ -714,6 +729,7 @@ async function handleHubMessage(message: NamedMessage) {
         if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
         mergePreferences(prefs, message.data);
         localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(prefs));
+        applyLiteColorScheme();
         sendMessage(hubPort, "set-preferences", prefs);
       }
       break;
@@ -868,6 +884,7 @@ async function handleHubMessage(message: NamedMessage) {
                     callback() {
                       prefs.liveMode = source.id;
                       localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(prefs));
+                      applyLiteColorScheme();
                       sendMessage(hubPort, "set-preferences", prefs);
                       sendMessage(hubPort, "start-live", "robot");
                     }
@@ -1549,6 +1566,7 @@ window.addEventListener("load", () => {
   TOO_SMALL_WARNING = document.getElementsByClassName("too-small")[0] as HTMLElement;
   MOBILE_WARNING = TOO_SMALL_WARNING.getElementsByClassName("mobile-warning")[0] as HTMLElement;
   MENU_ANCHOR = document.getElementsByClassName("menu-anchor")[0] as HTMLElement;
+  applyLiteColorScheme();
 
   fitStandaloneScreen();
   window.addEventListener("resize", fitStandaloneScreen);

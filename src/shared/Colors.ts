@@ -6,6 +6,9 @@
 // at the root directory of this project.
 
 import { hex, hsl } from "color-convert";
+import { isOutdoorScheme, themeColor } from "./ColorScheme";
+import { contrastRatio } from "./Contrast";
+import { isDarkMode } from "./domWrite";
 import { SourceListOptionValueConfig } from "./SourceListConfig";
 
 export const GraphColors: SourceListOptionValueConfig[] = [
@@ -62,45 +65,25 @@ export function ensureThemeContrast(color: string, darkMode?: boolean): string {
   } else {
     hslVal[2] = Math.min(hslVal[2], LIGHT_MAX_LIGHTNESS);
   }
-  return "#" + hsl.hex(hslVal);
+  const adjusted = "#" + hsl.hex(hslVal);
+  // The outdoor tokens only resolve for the mode on screen
+  return isOutdoorScheme() && darkMode === isDarkMode() ? outdoorColor(color, adjusted, darkMode) : adjusted;
 }
 
-export const PHONE_GRAPH_PALETTE = {
-  light: { background: "#f5f2ea", ink: "#182332", edge: "#79786e", cursor: "#005d7c" },
-  dark: { background: "#343e49", ink: "#f5f8fb", edge: "#8d9cab", cursor: "#9bdffc" }
-};
+/**
+ * Each stock trace colour has its own outdoor colour, so that no two merge. Any other colour keeps its hue and moves
+ * in lightness only until it shows against the outdoor surfaces.
+ */
+function outdoorColor(color: string, adjusted: string, darkMode: boolean): string {
+  const named = GraphColors.find(({ key }) => key === color.toLowerCase());
+  if (named) return themeColor("--trace-" + named.display.toLowerCase(), adjusted);
 
-const chartColors = { dark: new Map<string, string>(), light: new Map<string, string>() };
-
-function luminance(color: string): number {
-  const [r, g, b] = hex.rgb(color).map((channel) => {
-    const srgb = channel / 255;
-    return srgb <= 0.04045 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-// Use the lower-contrast surface in each palette so traces and their source-list icons agree.
-const chartBackground = { dark: luminance("424e5b"), light: luminance(PHONE_GRAPH_PALETTE.light.background) };
-
-/** Keeps graph traces discernible on Slate Dark and Daylight. */
-export function ensureChartContrast(color: string, dark: boolean): string {
-  const theme = dark ? "dark" : "light";
-  const cache = chartColors[theme];
-  const cached = cache.get(color);
-  if (cached !== undefined) return cached;
-
-  const adjusted = hex.hsl(ensureThemeContrast(color, dark).slice(1));
-  const background = chartBackground[theme] + 0.05;
-  const minimumContrast = 3.5;
-  let result = hsl.hex(adjusted);
-  while (adjusted[2] > 0 && adjusted[2] < 100) {
-    const foreground = luminance(result) + 0.05;
-    if ((dark ? foreground / background : background / foreground) >= minimumContrast) break;
-    adjusted[2] += dark ? 1 : -1;
-    result = hsl.hex(adjusted);
+  const background = themeColor("--trace-background", darkMode ? "#222222" : "#ffffff");
+  const hslVal = hex.hsl(adjusted.slice(1));
+  let result = adjusted;
+  while (contrastRatio(result, background) < 3 && (darkMode ? hslVal[2] < 100 : hslVal[2] > 0)) {
+    hslVal[2] += darkMode ? 1 : -1;
+    result = "#" + hsl.hex(hslVal);
   }
-  const hexColor = "#" + result;
-  cache.set(color, hexColor);
-  return hexColor;
+  return result;
 }

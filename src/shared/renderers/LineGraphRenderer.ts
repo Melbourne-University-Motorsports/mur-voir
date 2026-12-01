@@ -9,7 +9,8 @@ import { wakeFrames } from "../../hub/FrameScheduler";
 import { isMobileLayout } from "../../hub/MobileLayout";
 import ScrollSensor from "../../hub/ScrollSensor";
 import TouchMomentum from "../../hub/TouchMomentum";
-import { ensureThemeContrast, PHONE_GRAPH_PALETTE } from "../Colors";
+import { colorSchemeKey, isOutdoorScheme, themeColor } from "../ColorScheme";
+import { ensureThemeContrast } from "../Colors";
 import LineGraphFilter from "../LineGraphFilter";
 import { inlineStatus } from "../RenderGuard";
 import { SelectionMode } from "../Selection";
@@ -636,16 +637,17 @@ export default class LineGraphRenderer implements TabRenderer {
     const devicePixelRatio = window.devicePixelRatio;
     let [width, height] = clientSize(this.CANVAS);
     const light = !isDarkMode();
-    const palette = isMobile ? PHONE_GRAPH_PALETTE[light ? "light" : "dark"] : null;
-    const axisInk = palette?.ink ?? (light ? "#222" : "#eee");
-    const axisEdge = palette?.edge ?? axisInk;
-    const cursorInk = palette?.cursor ?? axisInk;
+    const outdoor = isOutdoorScheme();
+    const axisInk = themeColor("--canvas-ink", light ? "#222" : "#eee");
+    const axisEdge = themeColor("--canvas-edge", axisInk);
+    const cursorInk = themeColor("--canvas-cursor", axisInk);
 
     // Exit if render state unchanged
     let renderState: any[] = [
       width,
       height,
       light,
+      colorSchemeKey(),
       isMobile,
       devicePixelRatio,
       command.timeRange,
@@ -699,7 +701,8 @@ export default class LineGraphRenderer implements TabRenderer {
     let context = this.CANVAS.getContext("2d") as CanvasRenderingContext2D;
     prepareCanvas(this.CANVAS, context, width, height, devicePixelRatio);
     const trackside = document.body.classList.contains("trackside-layout");
-    context.font = `${trackside ? 14 : 12}px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont`;
+    const size = trackside ? 14 : outdoor ? 13 : 12;
+    context.font = `${outdoor ? "500 " : ""}${size}px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont`;
 
     // Calculate vertical layout (based on discrete fields)
     // Lap legend: one opaque row per lap above the plot, so it can never sit on traces
@@ -1175,7 +1178,7 @@ export default class LineGraphRenderer implements TabRenderer {
         const x = xScaler.calculate(mark.x);
         if (x < graphLeft || x > graphLeft + graphWidth) continue;
         context.globalAlpha = 0.7;
-        context.strokeStyle = light ? "#555" : "#bbb";
+        context.strokeStyle = themeColor("--canvas-muted", light ? "#555" : "#bbb");
         context.beginPath();
         context.moveTo(x, graphTop);
         context.lineTo(x, graphTop + graphHeight);
@@ -1315,7 +1318,7 @@ export default class LineGraphRenderer implements TabRenderer {
     let markTime = (time: number, alpha: number) => {
       if (time >= timeRange[0] && time <= timeRange[1]) {
         context.globalAlpha = alpha;
-        context.lineWidth = isMobile && alpha === 1 ? 2 : 1;
+        context.lineWidth = (isMobile || outdoor) && alpha === 1 ? 2 : 1;
         context.setLineDash([5, 5]);
         context.strokeStyle = cursorInk;
         context.fillStyle = axisInk;
@@ -1532,7 +1535,7 @@ export default class LineGraphRenderer implements TabRenderer {
     if (showLeftAxis) drawYAxis("left", leftStepSize);
     if (command.showRightAxis) drawYAxis("right", rightStepSize);
     if (horizontalGuides.length) {
-      context.globalAlpha = isMobile ? 0.42 : 0.1;
+      context.globalAlpha = outdoor ? 0.42 : 0.1;
       context.beginPath();
       for (const y of horizontalGuides) {
         context.moveTo(graphLeft, y);
@@ -1603,13 +1606,13 @@ export default class LineGraphRenderer implements TabRenderer {
       context.lineTo(x, graphTop + graphHeight);
     }
     context.stroke();
-    if (palette && insideLabels.length) {
+    if (insideLabels.length) {
       // Keep each inset label legible where a trace or a guide crosses it.
       const x = graphLeft + 7;
       context.globalAlpha = 1;
       context.textAlign = "left";
       for (const { y, text } of insideLabels) {
-        context.fillStyle = palette.background;
+        context.fillStyle = themeColor("--canvas-background", light ? "#fff" : "#222");
         context.fillRect(x - 2, y - insideLabelHeight / 2, context.measureText(text).width + 4, insideLabelHeight);
         context.fillStyle = axisInk;
         context.fillText(text, x, y);
