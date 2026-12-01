@@ -16,7 +16,7 @@ export interface DBCFaultDefinition {
 export function classifyDBCFault(
   def: DBCFaultDefinition,
   value: unknown
-): { severity: Severity | "unknown"; label: string; detail?: string } | null {
+): { severity: Severity | "unknown"; label: string; detail?: string; messages?: string } | null {
   const bitmask = /fault.*(?:bits?|bytes?|mask|flags)|(?:fault|error|timeout)flags|^FAULT_Bitmask$/i.test(def.name);
   const labels = Object.values(def.values ?? {});
   if (!bitmask && !labels.some((label) => /fault|error|fail|warning|degraded/i.test(label))) return null;
@@ -25,6 +25,8 @@ export function classifyDBCFault(
     return { severity: "unknown", label: "NO DATA" };
   if (bitmask) {
     const active = Number(value);
+    // A mask is a non-negative integer. Anything else has no bits to name.
+    if (!Number.isInteger(active) || active < 0) return { severity: "unknown", label };
     if (active === 0) return { severity: "ok", label: "0x0" };
     const entries = faultBits(def.comment ?? "");
     const set = [...entries.values()]
@@ -36,13 +38,22 @@ export function classifyDBCFault(
     const names = set.map((entry) => entry.name);
     if (unknown > 0) names.push(`0x${unknown.toString(16)}`);
     const critical = unknown > 0 || set.some((entry) => entry.grade !== "warning");
+    const messages = set.map((entry) => entry.full.replace(/\s+\((?:POST|RUN) fault bit \d+\)$/i, ""));
+    if (Number.isSafeInteger(unknown)) {
+      for (let bit = 0, mask = unknown; mask > 0; bit++, mask = Math.floor(mask / 2)) {
+        if (mask % 2 === 1) messages.push(`Bit ${bit} (0x${(2 ** bit).toString(16)}): no name in the DBC`);
+      }
+    } else if (unknown > 0) {
+      messages.push(`0x${unknown.toString(16)}: no name in the DBC`);
+    }
     return {
       severity: critical ? "critical" : "warn",
       label: names.join(", "),
       detail: [
         ...set.map((entry) => `bit ${entry.bit}: ${entry.full}${entry.grade ? ` (${entry.grade})` : ""}`),
         ...(unknown > 0 ? [`0x${unknown.toString(16)}: no name in the DBC`] : [])
-      ].join("\n")
+      ].join("\n"),
+      messages: messages.join("\n")
     };
   }
   if (/invalid|init|unknown/i.test(label) || !labels.includes(label)) return { severity: "unknown", label };

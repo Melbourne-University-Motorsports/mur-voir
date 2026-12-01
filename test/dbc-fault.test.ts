@@ -54,6 +54,7 @@ test("graded fault bits: shutdown is critical, warning-only is warn, names are t
     shutdown.detail,
     "bit 3: HV overcurrent measured by the TTCS (shutdown)\nbit 16: Cell voltage spread above the limit (warning)"
   );
+  assert.equal(shutdown.messages, "HV overcurrent measured by the TTCS\nCell voltage spread above the limit");
   const warning = classifyDBCFault(graded, 2 ** 16 + 2 ** 7)!;
   assert.equal(warning.severity, "warn");
   assert.equal(warning.label, "IMD no signal, Cell imbalance");
@@ -65,6 +66,7 @@ test("a set bit with no entry is appended as hex and counts as critical", () => 
   const unknown = classifyDBCFault(graded, 2 ** 16 + 0x40)!;
   assert.equal(unknown.label, "Cell imbalance, 0x40");
   assert.equal(unknown.severity, "critical");
+  assert.equal(unknown.messages, "Cell voltage spread above the limit\nBit 6 (0x40): no name in the DBC");
   assert.equal(classifyDBCFault(graded, 0x40)!.label, "0x40");
   // Older ungraded entries stay critical.
   assert.equal(classifyDBCFault({ name: "ECU_FaultFlags", comment: "bit 2: Pump" }, 4)!.severity, "critical");
@@ -76,10 +78,9 @@ test("the bundled Cascadia and TTCS comments name and grade every documented bit
   );
   const byte0 = signals.find((signal) => signal.name === "INV_FaultByte0")!;
   assert.equal(faultBits(byte0.comment).size, 8);
-  assert.equal(
-    classifyDBCFault({ name: "INV_FaultByte0", comment: byte0.comment }, 3)!.label,
-    "HW gate/desat, HW overcurrent"
-  );
+  const inverterFault = classifyDBCFault({ name: "INV_FaultByte0", comment: byte0.comment }, 3)!;
+  assert.equal(inverterFault.label, "HW gate/desat, HW overcurrent");
+  assert.equal(inverterFault.messages, "Hardware gate/desaturation fault\nHardware over-current fault");
   const ttcs = signals.find((signal) => signal.name === "HB_TTCS_FaultBits")!;
   assert.ok([...faultBits(ttcs.comment).values()].every((bit) => bit.grade !== null));
 });
@@ -97,10 +98,10 @@ test("MUR_Fault names each node's bits under its own signal", () => {
       ["FAULT_Bitmask_TTCS", "FAULT_Bitmask_Pedalbox"].map((name) => label(name, 1 << 4)!.label),
       ["ENNOID comms lost", "APPS A out of range"]
     );
-    assert.deepEqual(
-      { ...label("FAULT_Bitmask_TTCS", 1 << 16), detail: undefined },
-      { severity: "warn", label: "Cell imbalance", detail: undefined }
-    );
+    const imbalance = label("FAULT_Bitmask_TTCS", 1 << 16)!;
+    assert.equal(imbalance.severity, "warn");
+    assert.equal(imbalance.label, "Cell imbalance");
+    assert.equal(imbalance.messages, "Weak or imbalanced cell, derate and investigate");
     assert.equal(label("FAULT_Bitmask_TTCS", 1 << 17)!.severity, "critical");
   }
 });
@@ -110,4 +111,8 @@ test("fault bytes and timeout flags are active when nonzero", () => {
     assert.equal(classifyDBCFault({ name }, 1)?.severity, "critical");
     assert.equal(classifyDBCFault({ name }, 0)?.severity, "ok");
   }
+});
+
+test("a negative fault value is invalid: raw value shown, no bit messages", () => {
+  assert.deepEqual(classifyDBCFault(graded, -1), { severity: "unknown", label: "-1" });
 });
