@@ -6,6 +6,7 @@
 // at the root directory of this project.
 import { colorSchemeKey, isOutdoorScheme, themeColor } from "../shared/ColorScheme";
 import { SelectionMode } from "../shared/Selection";
+import { isDarkMode } from "../shared/ThemeMode";
 import { clientSize, prepareCanvas } from "../shared/domWrite";
 import { calcAxisStepSize, clampValue, cleanFloat, scaleValue } from "../shared/util";
 import { wakeFrames } from "./FrameScheduler";
@@ -222,7 +223,6 @@ export default class Timeline {
     this.bandSupplier = supplier;
   }
 
-  private static darkQuery: MediaQueryList | null = null;
   private tickWidths = new Map<string, number>();
   private helpTextWidth?: number;
   private lastDraw: { key: string; range: [number, number] } | null = null;
@@ -253,8 +253,7 @@ export default class Timeline {
 
     const devicePixelRatio = window.devicePixelRatio;
     let [width, height] = clientSize(this.CONTAINER);
-    Timeline.darkQuery ??= window.matchMedia("(prefers-color-scheme: dark)");
-    let light = !Timeline.darkQuery.matches;
+    let light = !isDarkMode();
     let timeRange = window.selection.getTimelineRange();
     const bands = this.bandSupplier();
     const mobile = isMobileLayout();

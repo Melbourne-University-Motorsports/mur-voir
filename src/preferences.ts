@@ -41,8 +41,6 @@ window.addEventListener("message", (event) => {
       switch (platform) {
         case "linux":
           (THEME.children[0] as HTMLElement).hidden = true;
-          (THEME.children[1] as HTMLElement).innerText = "Light";
-          (THEME.children[2] as HTMLElement).innerText = "Dark";
           break;
 
         case "lite":

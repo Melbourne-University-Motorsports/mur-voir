@@ -5,6 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { applyThemeMode, themeModeOf } from "../ThemeMode";
 import TabRenderer from "./TabRenderer";
 
 export default class DocumentationRenderer implements TabRenderer {
@@ -60,6 +61,9 @@ export default class DocumentationRenderer implements TabRenderer {
       this.IFRAME.src = "welcome.html";
       this.IFRAME.addEventListener("load", () => {
         this.loaded = true;
+        // Lite's forced theme. Later changes reach this frame from the page above.
+        const frame = this.IFRAME.contentDocument;
+        if (frame?.documentElement) applyThemeMode(themeModeOf(document), frame);
       });
     }
 

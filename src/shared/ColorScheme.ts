@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { isDarkMode } from "./domWrite";
+import { isDarkMode } from "./ThemeMode";
 
 /**
  * "standard" is the stock look. "outdoor" is for reading in sunlight: Daylight in light mode and Slate Dark in dark

@@ -23,6 +23,7 @@ import LoggableType from "../shared/log/LoggableType";
 import { getOrDefault, TYPE_KEY } from "../shared/log/LogUtil";
 import { RenderGuard } from "../shared/RenderGuard";
 import { SelectionMode } from "../shared/Selection";
+import { isDarkMode } from "../shared/ThemeMode";
 import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
 import { Freshness } from "./dataSources/LiveStatus";
 import CustomSchemas from "./dataSources/schema/CustomSchemas";
@@ -944,7 +945,7 @@ export default class Sidebar {
           lastValue = value;
 
           if (value !== null) {
-            const darkMode = window.matchMedia("(prefers-color-scheme: dark)").matches;
+            const darkMode = isDarkMode();
             circle.setAttributeNS(null, "fill", value ? (darkMode ? "lightgreen" : "green") : "red");
             line.style.display = value ? "none" : "initial";
           }

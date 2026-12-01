@@ -25,6 +25,7 @@ import {
   sectorBounds,
   sectorCrossings
 } from "../laps/LapEngine";
+import { isDarkMode } from "../ThemeMode";
 import { Units } from "../units";
 import { scrollZoomPan } from "./FieldZoomPan";
 import TabRenderer from "./TabRenderer";
@@ -869,7 +870,7 @@ export default class LapRenderer implements TabRenderer {
     const w = Math.max(1, this.content.clientWidth),
       h = Math.max(1, this.content.clientHeight),
       ratio = window.devicePixelRatio,
-      dark = matchMedia("(prefers-color-scheme: dark)").matches;
+      dark = isDarkMode();
     const traceKey = JSON.stringify([
       c.version,
       colorSchemeKey(),

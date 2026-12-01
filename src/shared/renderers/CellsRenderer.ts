@@ -19,6 +19,7 @@ import {
   voltageColor
 } from "../Cells";
 import { onColorSchemeChange } from "../ColorScheme";
+import { onDarkModeChange } from "../ThemeMode";
 import TabRenderer from "./TabRenderer";
 
 export default class CellsRenderer implements TabRenderer {
@@ -32,7 +33,6 @@ export default class CellsRenderer implements TabRenderer {
   private tooltip: HTMLElement;
   private buttons: HTMLButtonElement[];
   private resize: ResizeObserver;
-  private theme = matchMedia("(prefers-color-scheme: dark)");
   private events = new AbortController();
   private hits: { x: number; y: number; width: number; height: number; index: number }[] = [];
   private mean = 0;
@@ -77,7 +77,9 @@ export default class CellsRenderer implements TabRenderer {
       },
       { signal }
     );
-    this.theme.addEventListener("change", () => this.draw(), { signal });
+    onDarkModeChange(() => {
+      if (!signal.aborted) this.draw();
+    }, signal);
     onColorSchemeChange(() => {
       if (!signal.aborted) this.draw();
     });

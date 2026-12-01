@@ -25,6 +25,7 @@
 
 import { onColorSchemeChange } from "../shared/ColorScheme";
 import { LAYOUT_SIZE_EVENT } from "../shared/domWrite";
+import { onDarkModeChange } from "../shared/ThemeMode";
 
 export type FramePace = "display" | "scroll" | "live" | "idle";
 
@@ -174,9 +175,10 @@ function listen() {
   // A drawn element changed size without input (e.g. a layout change after new data)
   window.addEventListener(LAYOUT_SIZE_EVENT, () => invalidateFrames());
   // Icon and canvas colours follow the theme
-  window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", wake);
-  onColorSchemeChange(() => {
+  const redraw = () => {
     invalidateFrames();
     wakeFrames();
-  });
+  };
+  onDarkModeChange(redraw);
+  onColorSchemeChange(redraw);
 }

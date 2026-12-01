@@ -1007,6 +1007,144 @@ try {
     await context.close();
   }
 
+  /**
+   * The Theme preference forces light or dark against the system from Preferences without a reload, persists, and
+   * Auto follows the system again. Checked with both color schemes.
+   */
+  async function checkThemeChoice(system) {
+    const forced = system === "light" ? "dark" : "light";
+    const { context, phone, phoneHub, phoneFrame, tile, shotPhone } = await openPhoneFaults(system);
+    const workspaces = {
+      standard: { light: "rgb(255, 255, 255)", dark: "rgb(34, 34, 34)" },
+      outdoor: { light: "rgb(245, 242, 234)", dark: "rgb(57, 52, 68)" }
+    };
+    const workspace = (frame) => frame.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const themeOf = (frame) => frame.evaluate(() => document.documentElement.getAttribute("data-theme"));
+    const desktop = async () => {
+      await phone.setViewportSize({ width: 1440, height: 900 });
+      await phoneHub.locator("body.mobile-layout").waitFor({ state: "detached" });
+    };
+    const mobile = () => phone.setViewportSize({ width: 390, height: 844 });
+    const selectTab = (frame, title) =>
+      frame.evaluate((title) => {
+        window.tabs.setSelected(window.tabs.tabList.findIndex((tab) => tab.title === title));
+      }, title);
+    const popup = phone.frameLocator(".popup-frame");
+    const openPreferences = async () => {
+      await phoneHub.locator("body").press("Control+Shift+,");
+      await popup.locator("body.lite").waitFor({ state: "attached" });
+    };
+    const closePopup = async (button = "#exit") => {
+      await popup.locator(button).click();
+      await phone.locator(".popup-frame").waitFor({ state: "hidden" });
+    };
+    const choose = async (theme, scheme) => {
+      await openPreferences();
+      await popup.locator("#theme").selectOption(theme);
+      await popup.locator("#colorScheme").selectOption(scheme);
+      await closePopup("#confirm");
+    };
+    const capture = async (name, hubLocator, frame) => {
+      await desktop();
+      // The welcome page is a frame inside the hub, which only the desktop layout shows
+      await frame.evaluate(() => window.tabs.setSelected(0));
+      const welcome = hubLocator.frameLocator('iframe[src="welcome.html"]').locator("body");
+      await welcome.getByRole("heading", { name: "mur-voir" }).waitFor();
+      assert.equal(
+        await welcome.evaluate((body) => getComputedStyle(body).backgroundColor),
+        workspaces.standard[forced]
+      );
+      await selectTab(frame, "Faults");
+      await tile.waitFor();
+      await shotPhone(`${name}_trackside`);
+      await selectTab(frame, "HV voltage");
+      await shotPhone(`${name}_graph`);
+      await openPreferences();
+      await shotPhone(`${name}_preferences`);
+      await closePopup();
+      await hubLocator.getByText("File", { exact: true }).click();
+      await phone.getByText("Download Runs…", { exact: true }).click();
+      await popup.locator(".run").first().waitFor();
+      await shotPhone(`${name}_download_runs`);
+      await closePopup("button#exit");
+      await mobile();
+      await selectTab(frame, "Faults");
+      await shotPhone(`${name}_phone_trackside`);
+      await selectTab(frame, "HV voltage");
+      await shotPhone(`${name}_phone_graph`);
+    };
+
+    await openPreferences();
+    assert.deepEqual(await popup.locator("#theme option").allInnerTexts(), ["Auto", "Light", "Dark"]);
+    assert.equal(await popup.locator("#theme").inputValue(), "system");
+    await closePopup();
+    assert.equal(await workspace(phoneFrame), workspaces.standard[system]);
+    await phoneFrame.evaluate(() => (window.notReloaded = true));
+    /** Every color scheme rule the browser has must match or not as the mode says, whatever the system is. */
+    const wrongRules = (mode) =>
+      phoneFrame.evaluate((mode) => {
+        const wrong = [];
+        const walk = (rules) => {
+          for (const rule of rules) {
+            if (rule.styleSheet) walk(rule.styleSheet.cssRules);
+            const query = rule.media?.mediaText.match(/\(prefers-color-scheme: (dark|light)\)$/);
+            if (query && matchMedia(rule.media.mediaText).matches !== (query[1] === mode)) {
+              wrong.push(rule.media.mediaText);
+            }
+            if (rule.cssRules) walk(rule.cssRules);
+          }
+        };
+        for (const sheet of document.styleSheets) walk(sheet.cssRules);
+        return wrong;
+      }, mode);
+
+    for (const scheme of ["standard", "outdoor"]) {
+      // Forcing the mode the system is already in changes nothing
+      await choose(system, scheme);
+      assert.equal(await workspace(phoneFrame), workspaces[scheme][system]);
+      assert.deepEqual(await wrongRules(system), []);
+      await choose(forced, scheme);
+      assert.deepEqual(await wrongRules(forced), []);
+      assert.equal(await workspace(phoneFrame), workspaces[scheme][forced]);
+      assert.equal(await themeOf(phoneFrame), forced);
+      assert.equal(await themeOf(phone), forced);
+      assert.equal(await phoneFrame.evaluate(() => window.notReloaded), true, "Applied without a reload");
+      await capture(`theme_system-${system}_forced-${forced}_${scheme}`, phoneHub, phoneFrame);
+      await openPreferences();
+      assert.equal(await themeOf(phone.frames().find((frame) => frame.url().endsWith("preferences.html"))), forced);
+      await closePopup();
+    }
+
+    // The loading screen is already in the forced theme before the app's script runs
+    const loading = await context.newPage();
+    await loading.route("**/bundles/main.js", (route) => route.abort());
+    await loading.goto(`http://127.0.0.1:${port}/`);
+    assert.equal(
+      await loading.evaluate(() => getComputedStyle(document.body).backgroundColor),
+      workspaces.outdoor[forced]
+    );
+    await loading.close();
+    await phone.reload();
+    await phoneHub.locator(".connect-source").waitFor({ state: "attached" });
+    const reloaded = phone.frames().find((frame) => frame.url().endsWith("hub.html"));
+    await reloaded.waitForFunction((theme) => window.preferences?.theme === theme, forced);
+    assert.equal(await themeOf(reloaded), forced);
+    assert.equal(await workspace(reloaded), workspaces.outdoor[forced]);
+    await choose(forced, "standard");
+    assert.equal(await workspace(reloaded), workspaces.standard[forced]);
+    await openPreferences();
+    assert.equal(await popup.locator("#theme").inputValue(), forced);
+    await closePopup();
+
+    await choose("system", "standard");
+    assert.equal(await themeOf(reloaded), null);
+    assert.equal(await themeOf(phone), null);
+    assert.equal(await workspace(reloaded), workspaces.standard[system]);
+    await phone.emulateMedia({ colorScheme: forced });
+    assert.equal(await workspace(reloaded), workspaces.standard[forced], "Auto follows the system");
+    await context.close();
+  }
+
   // Check that the live connection imports values. The default layout's ENNOID_CellVoltageMin tile
   // re-points from its cellular path to the mock's field by DBC signal name and subscribes to it.
   await frame
@@ -1173,6 +1311,8 @@ try {
   await checkPhoneFaults();
   await checkColorScheme("light");
   await checkColorScheme("dark");
+  await checkThemeChoice("light");
+  await checkThemeChoice("dark");
 
   // The hosted server forwards the archive API, including Range requests, to the backend.
   const archiveCheck = await frame.evaluate(async () => {
@@ -1427,7 +1567,7 @@ try {
   assert.ok(sockets.includes(secureOrigin.replace("https:", "wss:") + "/api/v1/live"));
   assert.deepEqual(secureErrors, [], "HTTPS browser errors");
   console.log(
-    "Lite smoke passed: same-host MUR HTTP/WS and HTTPS/WSS, live value, sidebar filter, graph, shared timeline, experimental lap modes, layout download/upload, default layout on first open, from the menu and from ?layout=, phone fault grades, Outdoor color scheme, Download runs (list, filters, faults, 202, downloads, open over live, open without live, attached DBCs, links, ?run= without live auto-start), CSV picker."
+    "Lite smoke passed: same-host MUR HTTP/WS and HTTPS/WSS, live value, sidebar filter, graph, shared timeline, experimental lap modes, layout download/upload, default layout on first open, from the menu and from ?layout=, phone fault grades, Outdoor color scheme, forced light and dark theme, Download runs (list, filters, faults, 202, downloads, open over live, open without live, attached DBCs, links, ?run= without live auto-start), CSV picker."
   );
 } finally {
   await browser?.close();

@@ -110,11 +110,3 @@ export function clientSize(element: HTMLElement): [number, number] {
   }
   return size;
 }
-
-let darkQuery: MediaQueryList | undefined;
-
-/** Whether the dark theme is active, without creating a media query on every call. */
-export function isDarkMode(): boolean {
-  darkQuery ??= window.matchMedia("(prefers-color-scheme: dark)");
-  return darkQuery.matches;
-}

@@ -283,10 +283,28 @@
     </style>
     <script>
       const LOCAL_STORAGE_KEY = "AdvantageScopeLite/sidebar-width";
-      // The saved color scheme, before the first paint
+      // The saved theme and color scheme, before the first paint. main.ts applies them to the frames.
       try {
-        if (JSON.parse(window.localStorage.getItem("AdvantageScopeLite/prefs"))?.colorScheme === "outdoor") {
+        const prefs = JSON.parse(window.localStorage.getItem("AdvantageScopeLite/prefs"));
+        if (prefs?.colorScheme === "outdoor") {
           document.documentElement.setAttribute("data-scheme", "outdoor");
+        }
+        if (prefs?.theme === "light" || prefs?.theme === "dark") {
+          document.documentElement.setAttribute("data-theme", prefs.theme);
+          // The loading screen's own rules, rewritten as ThemeMode.ts does
+          const force = (sheet) => {
+            for (const rule of sheet.cssRules) {
+              if (rule.styleSheet) force(rule.styleSheet);
+              const match = rule.media?.mediaText.match(/^\(prefers-color-scheme: (dark|light)\)$/);
+              if (match) {
+                const other = match[1] === "dark" ? "light" : "dark";
+                const never = `(prefers-color-scheme: ${other}) and `;
+                rule.media.mediaText = (match[1] === prefs.theme ? "all, " : never) + match[0];
+              }
+              if (rule.cssRules) force(rule);
+            }
+          };
+          Array.from(document.styleSheets).forEach(force);
         }
       } catch {}
       // Update side bar width for loading background
