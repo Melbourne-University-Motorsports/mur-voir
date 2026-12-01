@@ -110,7 +110,6 @@ export default () => {
         ...(!isLite ? ["export.ts"] : []),
         "preferences.ts",
         "download.ts",
-        ...(isLite ? ["uploadAsset.ts"] : []),
 
         "hub/dataSources/wpilog/wpilogWorker.ts",
         ...(isLite ? ["main/lite/xzWorker.ts"] : []),

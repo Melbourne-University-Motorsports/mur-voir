@@ -13,7 +13,7 @@ unset ELECTRON_RUN_AS_NODE
 npm start
 ```
 
-The `postinstall` script runs `installElectron.mjs`, `getLicenses.mjs` and `bundleLiteAssets.mjs`. These extract Electron, collect dependency licences and copy bundled assets for Lite.
+The `postinstall` script runs `installElectron.mjs` and `getLicenses.mjs`. These extract Electron and collect dependency licences.
 
 `compile` writes the app bundles to `bundles/`. Unset `ELECTRON_RUN_AS_NODE` so Electron launches the app.
 

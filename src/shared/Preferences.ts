@@ -15,11 +15,9 @@ export default interface Preferences {
   liveMode: string; // Live source ID (see LiveSourceRegistry), empty for the default source
   liveDiscard: number;
   mqttConnections: Record<string, MQTTSettings>;
-  userAssetsFolder: string | null;
   dbcFolder: string; // Folder of .dbc files for CAN logs, empty for the bundled mur-msgs DBCs
   hasScrolledLineGraph: boolean;
   hasScrolledTimeline: boolean;
-  prefersFTC: boolean;
   timestamps: "start-zero" | "original";
 }
 
@@ -29,11 +27,9 @@ export const DEFAULT_PREFS: Preferences = {
   liveMode: "",
   liveDiscard: 1200,
   mqttConnections: {},
-  userAssetsFolder: null,
   dbcFolder: "",
   hasScrolledLineGraph: false,
   hasScrolledTimeline: false,
-  prefersFTC: false,
   timestamps: "start-zero"
 };
 
@@ -58,9 +54,6 @@ export function mergePreferences(basePrefs: Preferences, newPrefs: object) {
   if ("liveDiscard" in newPrefs && typeof newPrefs.liveDiscard === "number") {
     basePrefs.liveDiscard = newPrefs.liveDiscard;
   }
-  if ("userAssetsFolder" in newPrefs && typeof newPrefs.userAssetsFolder === "string") {
-    basePrefs.userAssetsFolder = newPrefs.userAssetsFolder;
-  }
   if ("dbcFolder" in newPrefs && typeof newPrefs.dbcFolder === "string") {
     basePrefs.dbcFolder = newPrefs.dbcFolder;
   }
@@ -69,9 +62,6 @@ export function mergePreferences(basePrefs: Preferences, newPrefs: object) {
   }
   if ("hasScrolledTimeline" in newPrefs && typeof newPrefs.hasScrolledTimeline === "boolean") {
     basePrefs.hasScrolledTimeline = newPrefs.hasScrolledTimeline;
-  }
-  if ("prefersFTC" in newPrefs && typeof newPrefs.prefersFTC === "boolean") {
-    basePrefs.prefersFTC = newPrefs.prefersFTC;
   }
   if ("timestamps" in newPrefs && (newPrefs.timestamps === "start-zero" || newPrefs.timestamps === "original")) {
     basePrefs.timestamps = newPrefs.timestamps;

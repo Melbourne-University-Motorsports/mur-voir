@@ -238,8 +238,6 @@ export default class VideoController implements TabController {
 
   refresh(): void {}
 
-  newAssets(): void {}
-
   getActiveFields(): string[] {
     return [];
   }

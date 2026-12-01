@@ -62,6 +62,4 @@ export default class MetadataController implements TabController {
   }
 
   restoreState(state: unknown): void {}
-
-  newAssets(): void {}
 }

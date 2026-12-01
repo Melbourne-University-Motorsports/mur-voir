@@ -32,12 +32,10 @@ import jsonfile from "jsonfile";
 import os from "os";
 import path from "path";
 import { Readable } from "stream";
-import { AdvantageScopeAssets } from "../../shared/AdvantageScopeAssets";
 import ButtonRect from "../../shared/ButtonRect";
 import { ensureThemeContrast } from "../../shared/Colors";
 import { DEFAULT_LAYOUTS } from "../../shared/DefaultLayouts";
 import ExportOptions from "../../shared/ExportOptions";
-import { Field2dCameraMode } from "../../shared/Field2dCameraMode";
 import LineGraphFilter from "../../shared/LineGraphFilter";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
 import NamedMessage from "../../shared/NamedMessage";
@@ -72,7 +70,6 @@ import {
 } from "./ElectronConstants";
 import StateTracker, { ApplicationState, SatelliteWindowState, WindowState } from "./StateTracker";
 import { VideoProcessor } from "./VideoProcessor";
-import { createAssetFolders, getUserAssetsPath, loadAssets } from "./assetLoader";
 import { DownloadRuns } from "./downloadRuns";
 import { readCandumpExtras } from "./importerFiles";
 
@@ -102,11 +99,6 @@ let menuTemplate: (Electron.MenuItemConstructorOptions | Electron.MenuItem)[] | 
 
 let stateTracker = new StateTracker();
 let firstOpenPath: string | null = null; // Cache path to open immediately
-
-let advantageScopeAssets: AdvantageScopeAssets = {
-  field2ds: [],
-  loadFailures: []
-};
 
 // Live sources (from LiveSourceRegistry, reported by the hub)
 let liveSources: LiveSourceInfo[] = [];
@@ -168,97 +160,12 @@ function sendAllPreferences() {
       const item = findMenuTemplateItem(menuTemplate!, "live-source-" + source.id);
       if (item !== undefined) item.checked = source.id === selectedLiveSource;
     });
-    findMenuTemplateItem(menuTemplate, "custom-assets-folder")!.checked = data.userAssetsFolder !== null;
     let menu = Menu.buildFromTemplate(menuTemplate);
     Menu.setApplicationMenu(menu);
     BrowserWindow.getAllWindows().forEach((w) => {
       if (!hubWindows.includes(w)) w.setMenu(null);
     });
   }
-}
-
-/** Sends the current set of assets to all windows. */
-function sendAssets() {
-  satelliteWindows.forEach((window) => {
-    if (!window.isDestroyed()) sendMessage(window, "set-assets", advantageScopeAssets);
-  });
-  hubWindows.forEach((window) => {
-    if (!window.isDestroyed()) {
-      sendMessage(window, "set-assets", advantageScopeAssets);
-    }
-  });
-}
-
-// Reload assets when the user assets folder changes. Every window rebuilds on new assets, so only send changes.
-// A file watcher keeps the synchronous folder scan off the steady state; polling is the fallback.
-let assetWatcher: fs.FSWatcher | null = null;
-let assetPoll: ReturnType<typeof setInterval> | null = null;
-let assetReloadTimer: ReturnType<typeof setTimeout> | null = null;
-async function reloadAssets() {
-  const assets = await loadAssets();
-  if (JSON.stringify(assets) === JSON.stringify(advantageScopeAssets)) return;
-  advantageScopeAssets = assets;
-  sendAssets();
-}
-/** Watches the current user assets folder, replacing any earlier watch. */
-function watchUserAssets() {
-  assetWatcher?.close();
-  assetWatcher = null;
-  if (assetPoll !== null) clearInterval(assetPoll);
-  assetPoll = null;
-  try {
-    assetWatcher = fs.watch(getUserAssetsPath(), { recursive: true }, () => {
-      if (assetReloadTimer !== null) clearTimeout(assetReloadTimer);
-      assetReloadTimer = setTimeout(() => {
-        assetReloadTimer = null;
-        void reloadAssets();
-      }, 500);
-    });
-  } catch {
-    // No recursive watch here: compare file times every 5 s, read asynchronously so main never blocks.
-    // Assets load (synchronously) only after something changed.
-    let lastSignature: string | null = null;
-    let checking = false;
-    assetPoll = setInterval(async () => {
-      if (checking) return;
-      checking = true;
-      try {
-        const signature = await assetSignature(getUserAssetsPath());
-        if (lastSignature !== null && signature !== lastSignature) await reloadAssets();
-        lastSignature = signature;
-      } finally {
-        checking = false;
-      }
-    }, 5000);
-  }
-}
-
-/** Path, modification time and size of every file under `folder`, read asynchronously. */
-async function assetSignature(folder: string): Promise<string> {
-  const parts: string[] = [];
-  const walk = async (dir: string) => {
-    let entries: fs.Dirent[];
-    try {
-      entries = await fs.promises.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await walk(full);
-      } else {
-        try {
-          const stat = await fs.promises.stat(full);
-          parts.push(full + ":" + stat.mtimeMs.toString() + ":" + stat.size.toString());
-        } catch {
-          // Removed while walking; the next check sees it
-        }
-      }
-    }
-  };
-  await walk(folder);
-  return parts.sort().join("\n");
 }
 
 const deliveredSatelliteRevisions = new WeakMap<BrowserWindow, string>();
@@ -1349,10 +1256,6 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       break;
     }
 
-    case "ask-2d-camera":
-      select2DCameraPopup(window, message.data.position, message.data.selectedIndex);
-      break;
-
     case "export-console":
       dialog
         .showSaveDialog(window, {
@@ -1450,45 +1353,6 @@ function newTabPopup(window: BrowserWindow, rect: ButtonRect) {
   });
 }
 
-function select2DCameraPopup(window: BrowserWindow, position: [number, number], selectedIndex: Field2dCameraMode) {
-  const cameraMenu = new Menu();
-  cameraMenu.append(
-    new MenuItem({
-      label: "Unlocked",
-      type: "checkbox",
-      checked: selectedIndex === Field2dCameraMode.Unlocked,
-      click() {
-        sendMessage(window, "set-2d-camera", Field2dCameraMode.Unlocked);
-      }
-    })
-  );
-  cameraMenu.append(
-    new MenuItem({
-      label: "Locked to Robot",
-      type: "checkbox",
-      checked: selectedIndex === Field2dCameraMode.Robot,
-      click() {
-        sendMessage(window, "set-2d-camera", Field2dCameraMode.Robot);
-      }
-    })
-  );
-  cameraMenu.append(
-    new MenuItem({
-      label: "Locked to Robot && Rotation",
-      type: "checkbox",
-      checked: selectedIndex === Field2dCameraMode.RobotAndRotation,
-      click() {
-        sendMessage(window, "set-2d-camera", Field2dCameraMode.RobotAndRotation);
-      }
-    })
-  );
-  cameraMenu.popup({
-    window: window,
-    x: Math.round(position[0]),
-    y: Math.round(position[1])
-  });
-}
-
 // CREATE WINDOWS
 
 /** Returns the ID of the selected live source, falling back to the first registered source. */
@@ -1546,39 +1410,6 @@ function setupMenu() {
             const window = baseWindow as BrowserWindow | undefined;
             if (window === undefined) return;
             openLicenses(window);
-          }
-        },
-        { type: "separator" },
-        {
-          label: "Show Assets Folder",
-          click() {
-            shell.openPath(getUserAssetsPath());
-          }
-        },
-        {
-          id: "custom-assets-folder",
-          label: "Use Custom Assets Folder",
-          type: "checkbox",
-          async click(item) {
-            const isCustom = item.checked;
-            let prefs: Preferences = await jsonfile.readFile(PREFS_FILENAME);
-            if (isCustom) {
-              let result = await dialog.showOpenDialog({
-                title: "Select folder containing custom mur-voir assets",
-                buttonLabel: "Open",
-                properties: ["openDirectory", "createDirectory", "dontAddToRecent"]
-              });
-              if (result.filePaths.length >= 1) {
-                prefs.userAssetsFolder = result.filePaths[0];
-              }
-            } else {
-              prefs.userAssetsFolder = null;
-            }
-            await jsonfile.writeFile(PREFS_FILENAME, prefs);
-            advantageScopeAssets = await loadAssets();
-            sendAllPreferences();
-            sendAssets();
-            watchUserAssets();
           }
         },
         ...(isMac
@@ -2205,7 +2036,6 @@ function createHubWindow(state?: WindowState, layoutOverride?: any) {
     }
 
     // Init messages
-    sendMessage(window, "set-assets", advantageScopeAssets);
     sendMessage(window, "set-fullscreen", window.isFullScreen());
     sendMessage(window, "set-battery", powerMonitor.isOnBatteryPower());
     sendMessage(window, "set-version", {
@@ -2564,7 +2394,6 @@ function createSatellite({
       switch (message.name) {
         case "set-aspect-ratio":
           let aspectRatio = message.data.aspectRatio;
-          let lock = message.data.lock;
           if (aspectRatio === null) {
             satellite.setAspectRatio(0);
           } else {
@@ -2572,17 +2401,9 @@ function createSatellite({
             let originalArea = originalSize[0] * originalSize[1];
             let newY = Math.sqrt(originalArea / aspectRatio);
             let newX = aspectRatio * newY;
-            if (lock) {
-              satellite.setAspectRatio(aspectRatio);
-            } else {
-              satellite.setAspectRatio(0);
-            }
+            satellite.setAspectRatio(aspectRatio);
             satellite.setContentSize(Math.round(newX), Math.round(newY));
           }
-          break;
-
-        case "ask-2d-camera":
-          select2DCameraPopup(satellite, message.data.position, message.data.selectedIndex);
           break;
 
         case "add-table-range":
@@ -2626,7 +2447,6 @@ function createSatellite({
       }
     });
     port2.start();
-    sendMessage(satellite, "set-assets", advantageScopeAssets);
     sendMessage(satellite, "set-battery", powerMonitor.isOnBatteryPower());
     const rendererState = (firstLoad ? undefined : stateTracker.getRendererState(satellite)) ?? state?.state;
     if (rendererState !== undefined) {
@@ -2849,9 +2669,6 @@ app.whenReady().then(async () => {
     nativeTheme.themeSource = prefs.theme;
   } else {
     mergePreferences(prefs, jsonfile.readFileSync(PREFS_FILENAME));
-    if (prefs.userAssetsFolder !== null && !fs.existsSync(prefs.userAssetsFolder)) {
-      prefs.userAssetsFolder = null;
-    }
     jsonfile.writeFileSync(PREFS_FILENAME, prefs);
     nativeTheme.themeSource = prefs.theme;
   }
@@ -2873,11 +2690,6 @@ app.whenReady().then(async () => {
 
   // Runs cached by Download Runs in an earlier session
   void downloadRuns.clearCache();
-
-  // Load assets
-  createAssetFolders();
-  watchUserAssets();
-  advantageScopeAssets = await loadAssets();
 
   // Create menu and windows
   setupMenu();

@@ -5,7 +5,6 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { AdvantageScopeAssets } from "../shared/AdvantageScopeAssets";
 import { CONNECT_GRACE_MS, LiveLink, liveLink } from "../shared/ConnectionStatus";
 import { getDefaultLayout, isLayoutOpen } from "../shared/DefaultLayouts";
 import { HubState } from "../shared/HubState";
@@ -57,7 +56,6 @@ declare global {
   interface Window {
     log: Log;
     preferences: Preferences | null;
-    assets: AdvantageScopeAssets | null;
     typeMemory: SourceListTypeMemory;
     platform: string;
     platformRelease: string;
@@ -89,7 +87,6 @@ declare global {
 
 window.log = new Log();
 window.preferences = null;
-window.assets = null;
 window.typeMemory = {};
 window.platform = "";
 window.platformRelease = "";
@@ -334,7 +331,7 @@ function restoreState(state: HubState) {
 
 // Input and catalogue remaps can both change the saved layout.
 let lastSavedState = "";
-// Lite draws frames while it loads assets and before it restores the saved layout.
+// Lite draws frames before it restores the saved layout.
 let canSaveState = !IS_LITE;
 const saveChangedState = () => {
   if (!canSaveState) return;
@@ -880,33 +877,6 @@ async function handleMainMessage(message: NamedMessage) {
       checkLiveAutoStart();
       break;
 
-    case "set-assets":
-      if (JSON.stringify(window.assets) !== JSON.stringify(message.data)) {
-        let oldHadFailed = window.assets && window.assets.loadFailures.length > 0;
-        let newHasFailed = message.data && message.data.loadFailures.length > 0;
-        window.assets = message.data;
-        window.tabs.newAssets();
-
-        // Alert about failed assets
-        if (newHasFailed) {
-          console.warn(
-            "Failed to load: " +
-              window.assets!.loadFailures.join(", ") +
-              ". Check that all assets follow the format described in the mur-voir documentation."
-          );
-        }
-        if (newHasFailed && !oldHadFailed) {
-          window.sendMainMessage("error", {
-            title: "Failed to load assets",
-            content: "Some asset files failed to load. Check the developer console for details."
-          });
-        }
-        if (!newHasFailed && oldHadFailed) {
-          console.log("All assets loaded successfully");
-        }
-      }
-      break;
-
     case "set-active-satellites":
       window.tabs.setActiveSatellites(message.data);
       break;
@@ -1152,10 +1122,6 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "clear-axis":
       window.tabs.clearAxis(message.data);
-      break;
-
-    case "set-2d-camera":
-      window.tabs.set2DCamera(message.data);
       break;
 
     case "add-table-range":

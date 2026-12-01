@@ -69,11 +69,9 @@ window.addEventListener("message", (event) => {
             liveMode: oldPrefs.liveMode,
             liveDiscard: Number(LIVE_DISCARD.value),
             mqttConnections: oldPrefs.mqttConnections ?? {},
-            userAssetsFolder: oldPrefs.userAssetsFolder,
             dbcFolder: DBC_FOLDER.value.trim(),
             hasScrolledLineGraph: oldPrefs.hasScrolledLineGraph,
             hasScrolledTimeline: oldPrefs.hasScrolledTimeline,
-            prefersFTC: oldPrefs.prefersFTC,
             timestamps: timestamps
           };
           messagePort.postMessage(newPrefs);

@@ -17,7 +17,6 @@ import CellsRenderer from "../shared/renderers/CellsRenderer";
 import ConsoleRenderer from "../shared/renderers/ConsoleRenderer";
 import DocumentationRenderer from "../shared/renderers/DocumentationRenderer";
 import DriverInputsRenderer from "../shared/renderers/DriverInputsRenderer";
-import Field2dRenderer from "../shared/renderers/Field2dRenderer";
 import LineGraphRenderer from "../shared/renderers/LineGraphRenderer";
 import MetadataRenderer from "../shared/renderers/MetadataRenderer";
 import PointsRenderer from "../shared/renderers/PointsRenderer";
@@ -36,7 +35,6 @@ import CarDynamicsController from "./controllers/CarDynamicsController";
 import CellsController from "./controllers/CellsController";
 import ConsoleController from "./controllers/ConsoleController";
 import DriverInputsController from "./controllers/DriverInputsController";
-import Field2dController from "./controllers/Field2dController";
 import LineGraphController from "./controllers/LineGraphController";
 import MetadataController from "./controllers/MetadataController";
 import PointsController from "./controllers/PointsController";
@@ -142,7 +140,6 @@ export default class Tabs {
     this.FIXED_CONTROL_HEIGHTS.set(TabType.Table, 0);
     this.FIXED_CONTROL_HEIGHTS.set(TabType.Console, 0);
     this.FIXED_CONTROL_HEIGHTS.set(TabType.Statistics, undefined);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.Field2d, undefined);
     this.FIXED_CONTROL_HEIGHTS.set(TabType.Video, 85);
     this.FIXED_CONTROL_HEIGHTS.set(TabType.Points, undefined);
     this.FIXED_CONTROL_HEIGHTS.set(TabType.Trackside, undefined);
@@ -730,13 +727,6 @@ export default class Tabs {
     return tabs;
   }
 
-  /** Refresh based on a new set of assets. */
-  newAssets() {
-    this.tabList.forEach((tab) => {
-      tab.controller.newAssets();
-    });
-  }
-
   private dbcFields: { log: typeof window.log; fieldsVersion: number; metadataVersion: number; keys: string[] } | null =
     null;
 
@@ -930,10 +920,6 @@ export default class Tabs {
         };
         controller = lineGraph;
         renderer = new LineGraphRenderer(rendererElement, true);
-        break;
-      case TabType.Field2d:
-        controller = new Field2dController(controlsElement);
-        renderer = new Field2dRenderer(rendererElement);
         break;
       case TabType.Table:
         controller = new TableController(rendererElement);
@@ -1270,13 +1256,6 @@ export default class Tabs {
   setRobotModeVisible(showRobotMode: boolean) {
     if (this.tabList[this.selectedTab].type === TabType.LineGraph) {
       (this.tabList[this.selectedTab].controller as LineGraphController).setRobotModeVisible(showRobotMode);
-    }
-  }
-
-  /** Switches the selected camera mode for the selected 2D field. */
-  set2DCamera(index: number) {
-    if (this.tabList[this.selectedTab].type === TabType.Field2d) {
-      (this.tabList[this.selectedTab].renderer as Field2dRenderer).set2DCamera(index);
     }
   }
 

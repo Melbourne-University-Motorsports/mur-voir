@@ -77,8 +77,6 @@ export default class ConsoleController implements TabController {
 
   refresh(): void {}
 
-  newAssets(): void {}
-
   getActiveFields(): string[] {
     if (this.field !== null) {
       let structuredType = window.log.getStructuredType(this.field);
