@@ -32,6 +32,7 @@ import type {
 } from "../../../shared/mur/contract";
 import { logInfo, reportOnce } from "../../../shared/report";
 import { SelectionMode } from "../../../shared/Selection";
+import { liveClock } from "../../FrameScheduler";
 import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
 import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../LiveStatus";
 import { LiveClock, parseNs, sessionSecondsToNs, SessionTimeBase } from "../SessionTime";
@@ -43,8 +44,8 @@ import { SegmentTracker } from "./MURSegments";
 const API_VERSION = 1;
 const SUBSCRIPTION_ID = "mur-voir-active";
 const MAX_RATE_HZ = 50;
-/** Output to the hub at the live frame pace (FrameScheduler LIVE_FPS). */
-const OUTPUT_PERIOD_MS = 1000 / 20;
+/** Output to the hub at the live frame pace. */
+const OUTPUT_PERIOD_MS = 1000 / liveClock.fps;
 /** How often the subscription is checked against the fields the tabs and sidebar show. */
 const SUBSCRIPTION_PERIOD_MS = 250;
 const HISTORY_MAX_POINTS = 2000;

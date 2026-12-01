@@ -20,6 +20,7 @@ import {
   tileState
 } from "../shared/Trackside";
 import { setHidden, setText } from "../shared/domWrite";
+import { liveClock } from "./FrameScheduler";
 import { isMobileLayout } from "./MobileLayout";
 import type Session from "./Session";
 
@@ -104,7 +105,7 @@ export function updateTracksideAlerts(
   configs: TracksideAlertSource[][],
   session: Pick<Session, "liveStatus" | "getLiveLink">
 ) {
-  const liveTime = window.selection.getCurrentLiveTime();
+  const liveTime = liveClock.time();
   const time = liveTime ?? window.selection.getRenderTime() ?? window.log.getTimestampRange()[1];
   const provider = session.liveStatus;
   const summary = provider?.getLiveStatus();

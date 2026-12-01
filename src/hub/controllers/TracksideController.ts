@@ -20,13 +20,16 @@ import {
   TracksideTile
 } from "../../shared/Trackside";
 import { createUUID } from "../../shared/util";
-import { isTextFrame } from "../FrameScheduler";
+import { isTextFrame, liveClock } from "../FrameScheduler";
 import LayoutStore from "../LayoutStore";
 import SourceList from "../SourceList";
 import type { TracksideAlertSource } from "../TracksideAlerts";
 import LineGraphController from "./LineGraphController";
 import TabController from "./TabController";
 import TracksideController_Config from "./TracksideController_Config";
+
+/** Seconds of history the opted-in Trackside graph shows, ending at the live edge. */
+const TRACKSIDE_GRAPH_SECONDS = 30;
 
 /** Moves a visible tile to an insertion boundary while retaining hidden list entries. */
 export function reorderTiles(sources: SourceListState, from: number, to: number): SourceListState {
@@ -103,7 +106,7 @@ export default class TracksideController implements TabController {
       element.className = "line-graph-" + axis;
       graphRoot.append(element);
     }
-    this.graphController = new LineGraphController(graphRoot, layout.laps);
+    this.graphController = new LineGraphController(graphRoot, layout.laps, undefined, TRACKSIDE_GRAPH_SECONDS);
     this.sourceList = new SourceList(root.firstElementChild as HTMLElement, TracksideController_Config, []);
     this.sourceList.getCriticalLimits = (key) => {
       const profile = window.log.getChannelProfile(key);
@@ -173,7 +176,7 @@ export default class TracksideController implements TabController {
     return this.hasGraph;
   }
   getCommand(): TracksideRendererCommand {
-    const liveTime = window.selection.getCurrentLiveTime();
+    const liveTime = liveClock.time();
     const time = liveTime ?? window.log.getTimestampRange()[1];
     const summary = window.session.liveStatus?.getLiveStatus();
     const liveEdge = isTracksideLive(summary, liveTime, time);
@@ -185,7 +188,7 @@ export default class TracksideController implements TabController {
       this.hasGraph = state.leftSources.length > 0 || state.discreteSources.length > 0;
       this.graphController.restoreState(state);
     }
-    const graph = this.hasGraph ? this.graphController.getCommand(time) : null;
+    const graph = this.hasGraph ? this.graphController.getCommand() : null;
     const message =
       liveEdge && summary.backend === "connected" && !summary.hasFreshData ? "Base connected, no car data" : "";
     const previous = this.lastCommand;

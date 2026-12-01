@@ -7,6 +7,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import LineGraphController from "../src/hub/controllers/LineGraphController";
 import TracksideController, { reorderTiles, tracksideGraphSources } from "../src/hub/controllers/TracksideController";
 import LayoutStore from "../src/hub/LayoutStore";
 import SourceList from "../src/hub/SourceList";
@@ -76,8 +77,17 @@ test("Trackside reads the live edge and latest disconnected sample independently
     sourceList: { getState: () => sources },
     graphController: {
       restoreState: () => {},
-      getCommand: (time: number) => {
-        graphTimes.push(time);
+      // The real trailing window Trackside's graph draws, without the rest of the graph pipeline
+      getCommand: () => {
+        const view = (LineGraphController.prototype as any).getView.call(
+          { liveWindowSeconds: 30 },
+          log.getTimestampRange()
+        );
+        assert.equal(
+          view.timeRange[1] - view.timeRange[0],
+          Math.min(30, view.timeRange[1] - log.getTimestampRange()[0])
+        );
+        graphTimes.push(view.selectedTime);
         return null;
       }
     },
