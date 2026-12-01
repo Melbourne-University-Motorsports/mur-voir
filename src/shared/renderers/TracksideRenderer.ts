@@ -174,8 +174,8 @@ export default class TracksideRenderer implements TabRenderer {
         ...command.tiles.map(() => {
           const cell = document.createElement("div");
           cell.className = "trackside-tile";
-          for (const name of ["label", "reading", "state"]) {
-            const element = document.createElement("div");
+          for (const name of ["label", "reading", "state", "details"]) {
+            const element = document.createElement(name === "details" ? "ul" : "div");
             element.className = "trackside-" + name;
             cell.append(element);
           }
@@ -192,12 +192,24 @@ export default class TracksideRenderer implements TabRenderer {
       if (previous && sameTracksideTile(previous, tile)) return;
       const cell = this.grid.children[index] as HTMLElement;
       const freshness = tile.state.includes("link lost") ? "offline" : tile.freshness ?? "";
+      const [label, reading, state, details] = cell.children as HTMLCollectionOf<HTMLElement>;
       if (cell.dataset.severity !== tile.severity) cell.dataset.severity = tile.severity;
       if (cell.dataset.freshness !== freshness) cell.dataset.freshness = freshness;
-      setText(cell.children[0], tile.label);
-      setText(cell.children[1].children[0], tile.text);
-      setText(cell.children[1].children[1], tile.unit ? " " + tile.unit : "");
-      setText(cell.children[2], tile.state);
+      const showDetails = !!tile.faultMessages;
+      if (reading.hidden !== showDetails) reading.hidden = showDetails;
+      if (details.hidden === showDetails) details.hidden = !showDetails;
+      setText(label, tile.label);
+      setText(reading.children[0], tile.text);
+      setText(reading.children[1], tile.unit ? " " + tile.unit : "");
+      setText(state, freshness === "stale" ? tile.state.replace("◇", "Stale") : tile.state);
+      if (previous?.faultMessages !== tile.faultMessages) {
+        const items = (tile.faultMessages?.split("\n") ?? []).map((message) => {
+          const item = document.createElement("li");
+          item.textContent = message;
+          return item;
+        });
+        details.replaceChildren(...items);
+      }
       const title = `${tile.label}: ${tile.text} ${tile.unit} ${tile.state}` + (tile.detail ? "\n" + tile.detail : "");
       if (cell.title !== title) cell.title = title;
     };

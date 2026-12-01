@@ -128,9 +128,13 @@ test("limit input parsing preserves finite extremes on either side", () => {
 });
 
 test("DBC classification controls tile severity and rejects non-DBC metadata", () => {
-  assert.equal(tileState("/IMD_State", 4, profile, {}, definition).severity, "critical");
+  const imdFault = tileState("/IMD_State", 4, profile, {}, definition);
+  assert.equal(imdFault.severity, "critical");
+  assert.equal(imdFault.faultMessages, "Earth Fault");
   assert.equal(tileState("/IMD_State", 5, profile, {}, definition).severity, "warn");
-  assert.equal(tileState("/IMD_State", 0, profile, {}, definition).severity, "ok");
+  const imdNormal = tileState("/IMD_State", 0, profile, {}, definition);
+  assert.equal(imdNormal.severity, "ok");
+  assert.equal(imdNormal.faultMessages, undefined);
   assert.equal(dbcDefinition(JSON.stringify({ name: "Fault" }), "/Fault"), null);
   assert.equal(dbcDefinition(JSON.stringify({ dbcSignal: "FaultFlags" }), "/raw"), null);
 });
@@ -485,4 +489,9 @@ test("a field shown in two tiles of one tab raises its limit alert once", () => 
   } finally {
     Object.assign(globalThis, before);
   }
+});
+
+test("a negative fault mask shows the raw value without a warning or messages", () => {
+  const tile = tileState("/FaultFlags", -1, profile, {}, { name: "FaultFlags", comment: "bit 0: Pump" });
+  assert.deepEqual([tile.text, tile.severity, tile.faultMessages], ["-1", "ok", undefined]);
 });

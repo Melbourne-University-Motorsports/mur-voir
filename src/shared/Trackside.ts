@@ -18,8 +18,9 @@ export type TracksideTile = {
   state: string;
   severity: Severity;
   freshness: Freshness | null;
-  /** Full names of the set fault bits, one per line, for the tooltip. */
+  /** Full names of the set fault bits, one per line. */
   detail?: string;
+  faultMessages?: string;
 };
 
 export function sameTracksideTile(a: TracksideTile, b: TracksideTile): boolean {
@@ -31,7 +32,8 @@ export function sameTracksideTile(a: TracksideTile, b: TracksideTile): boolean {
       a.state === b.state &&
       a.severity === b.severity &&
       a.freshness === b.freshness &&
-      a.detail === b.detail)
+      a.detail === b.detail &&
+      a.faultMessages === b.faultMessages)
   );
 }
 
@@ -144,6 +146,8 @@ export function tileState(
   // NaN is a "no reading" sample (a DBC sentinel): show it as such, never as a limit violation.
   const noReading = typeof value === "number" && Number.isNaN(value);
   const fault = definition ? classifyDBCFault(definition, value) : null;
+  const faultMessages =
+    fault?.messages ?? (fault?.severity === "critical" || fault?.severity === "warn" ? fault.label : undefined);
   const numeric = typeof value === "number" ? convertChannelValue(value, profile) : NaN;
   const violation = numeric < (limits.low ?? -Infinity) || numeric > (limits.high ?? Infinity);
   const available =
@@ -178,7 +182,8 @@ export function tileState(
     state,
     severity,
     freshness: live?.freshness ?? null,
-    ...(fault?.detail ? { detail: fault.detail } : {})
+    ...(fault?.detail ? { detail: fault.detail } : {}),
+    ...(faultMessages ? { faultMessages } : {})
   };
 }
 
