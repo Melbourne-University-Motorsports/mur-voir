@@ -6,14 +6,13 @@
 // at the root directory of this project.
 
 import { evaluate } from "mathjs";
+import { bindPopupButtons, connectPopup } from "./shared/popup";
 import { Units } from "./shared/units";
 
 const UNIT_TYPE = document.getElementById("unitType") as HTMLInputElement;
 const FROM_UNIT = document.getElementById("fromUnit") as HTMLInputElement;
 const TO_UNIT = document.getElementById("toUnit") as HTMLInputElement;
 const EXTRA_FACTOR = document.getElementById("extraFactor") as HTMLInputElement;
-const EXIT_BUTTON = document.getElementById("exit") as HTMLInputElement;
-const CONFIRM_BUTTON = document.getElementById("confirm") as HTMLInputElement;
 
 /** Updates the list of options based on the unit type. */
 function updateUnitOptions() {
@@ -53,86 +52,60 @@ function updateUnitOptions() {
   }
 }
 
-window.addEventListener("message", (event) => {
-  if (event.data === "port") {
-    let messagePort = event.ports[0];
-    messagePort.onmessage = (event) => {
-      // Update button focus
-      if (typeof event.data === "object" && "isFocused" in event.data) {
-        Array.from(document.getElementsByTagName("button")).forEach((button) => {
-          if (event.data.isFocused) {
-            button.classList.remove("blurred");
-          } else {
-            button.classList.add("blurred");
-          }
-        });
-        return;
-      }
+connectPopup<Units.UnitConversionPreset>((preset, messagePort) => {
+  // Normal message
+  // Add type options
+  ["none", ...Object.keys(Units.UNIT_GROUPS)].forEach((unitType) => {
+    let option = document.createElement("option");
+    option.innerText = unitType;
+    UNIT_TYPE.appendChild(option);
+  });
+  UNIT_TYPE.addEventListener("change", () => updateUnitOptions());
 
-      // Normal message
-      let preset: Units.UnitConversionPreset = event.data;
-
-      // Add type options
-      ["none", ...Object.keys(Units.UNIT_GROUPS)].forEach((unitType) => {
-        let option = document.createElement("option");
-        option.innerText = unitType;
-        UNIT_TYPE.appendChild(option);
-      });
-      UNIT_TYPE.addEventListener("change", () => updateUnitOptions());
-
-      // Update values
-      if (preset.type === null) {
-        UNIT_TYPE.value = "none";
-        updateUnitOptions();
-      } else {
-        UNIT_TYPE.value = preset.type;
-        updateUnitOptions();
-        FROM_UNIT.value = preset.from!;
-        TO_UNIT.value = preset.to!;
-      }
-      EXTRA_FACTOR.value = preset.factor.toString();
-
-      // Close function
-      function confirm() {
-        // Get extra factor
-        let factor = 1;
-        let factorSuccess = true;
-        try {
-          let factorEvaluated = evaluate(EXTRA_FACTOR.value);
-          if (typeof factorEvaluated === "number") {
-            factor = factorEvaluated;
-          } else {
-            factorSuccess = false;
-          }
-        } catch {
-          factorSuccess = false;
-        }
-        if (!factorSuccess) {
-          alert("Failed to parse extra factor.");
-          return;
-        }
-
-        // Save data
-        let unitType = UNIT_TYPE.value === "none" ? null : UNIT_TYPE.value;
-        let conversion: Units.UnitConversionPreset = {
-          type: unitType,
-          factor: factor
-        };
-        if (unitType !== null) {
-          conversion.from = FROM_UNIT.value;
-          conversion.to = TO_UNIT.value;
-        }
-        messagePort.postMessage(conversion);
-      }
-
-      // Set up exit triggers
-      EXIT_BUTTON.addEventListener("click", () => {
-        messagePort.postMessage(null);
-      });
-      CONFIRM_BUTTON.addEventListener("click", confirm);
-      window.addEventListener("keydown", (event) => {
-        if (event.code === "Enter") confirm();
-      });
-    };
+  // Update values
+  if (preset.type === null) {
+    UNIT_TYPE.value = "none";
+    updateUnitOptions();
+  } else {
+    UNIT_TYPE.value = preset.type;
+    updateUnitOptions();
+    FROM_UNIT.value = preset.from!;
+    TO_UNIT.value = preset.to!;
   }
+  EXTRA_FACTOR.value = preset.factor.toString();
+
+  // Close function
+  function confirm() {
+    // Get extra factor
+    let factor = 1;
+    let factorSuccess = true;
+    try {
+      let factorEvaluated = evaluate(EXTRA_FACTOR.value);
+      if (typeof factorEvaluated === "number") {
+        factor = factorEvaluated;
+      } else {
+        factorSuccess = false;
+      }
+    } catch {
+      factorSuccess = false;
+    }
+    if (!factorSuccess) {
+      alert("Failed to parse extra factor.");
+      return;
+    }
+
+    // Save data
+    let unitType = UNIT_TYPE.value === "none" ? null : UNIT_TYPE.value;
+    let conversion: Units.UnitConversionPreset = {
+      type: unitType,
+      factor: factor
+    };
+    if (unitType !== null) {
+      conversion.from = FROM_UNIT.value;
+      conversion.to = TO_UNIT.value;
+    }
+    messagePort.postMessage(conversion);
+  }
+
+  bindPopupButtons(confirm, () => messagePort.postMessage(null));
 });
