@@ -6,13 +6,7 @@
 // at the root directory of this project.
 
 import Log from "../../../shared/log/Log";
-import {
-  PHOTON_PREFIX,
-  PROTO_PREFIX,
-  STRUCT_PREFIX,
-  getStructuredTypeFromRaw,
-  isSchema
-} from "../../../shared/log/LogKeyUtils";
+import { PROTO_PREFIX, STRUCT_PREFIX, getStructuredTypeFromRaw, isSchema } from "../../../shared/log/LogKeyUtils";
 import LoggableType from "../../../shared/log/LoggableType";
 import {
   AUTONOMOUS_KEYS,
@@ -277,9 +271,6 @@ function parseField(key: string, skipMessage = false) {
               } else {
                 log.putStruct(key, timestamp, record.getRaw(), schemaType, false);
               }
-            } else if (type.startsWith(PHOTON_PREFIX)) {
-              let schemaType = type.split(PHOTON_PREFIX)[1];
-              log.putPhotonStruct(key, timestamp, record.getRaw(), schemaType);
             } else if (type.startsWith(PROTO_PREFIX)) {
               let schemaType = type.split(PROTO_PREFIX)[1];
               log.putProto(key, timestamp, record.getRaw(), schemaType);

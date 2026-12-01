@@ -13,7 +13,7 @@ import { Units } from "../units";
 import { arraysEqual, checkArrayType } from "../util";
 import LogField, { type RangeEndpoints } from "./LogField";
 import LogFieldTree from "./LogFieldTree";
-import { PHOTON_PREFIX, STRUCT_PREFIX, applyKeyPrefix, getSchemaType, splitLogKey } from "./LogKeyUtils";
+import { STRUCT_PREFIX, applyKeyPrefix, getSchemaType, splitLogKey } from "./LogKeyUtils";
 import { TYPE_KEY } from "./LogUtil";
 import {
   LogValueSetAny,
@@ -26,7 +26,6 @@ import {
   LogValueSetStringArray
 } from "./LogValueSets";
 import LoggableType from "./LoggableType";
-import PhotonStructDecoder from "./PhotonStructDecoder";
 import ProtoDecoder from "./ProtoDecoder";
 import { getEnabledData } from "./RobotState";
 import StructDecoder from "./StructDecoder";
@@ -37,7 +36,6 @@ export default class Log {
   private msgpackDecoder = new Decoder();
   private structDecoder = new StructDecoder();
   private protoDecoder = new ProtoDecoder();
-  private photonDecoder = new PhotonStructDecoder();
 
   private fieldKeysVersion = 0;
   getFieldKeysVersion() {
@@ -746,11 +744,6 @@ export default class Log {
     if (schemaType !== null) {
       if (schemaType.startsWith(STRUCT_PREFIX)) {
         this.structDecoder.addSchema(schemaType.slice(STRUCT_PREFIX.length), value);
-        this.photonDecoder.addSchema(schemaType.slice(STRUCT_PREFIX.length), value);
-        this.attemptQueuedStructures();
-      }
-      if (schemaType.startsWith(PHOTON_PREFIX)) {
-        this.photonDecoder.addSchema(schemaType.slice(PHOTON_PREFIX.length), value);
         this.attemptQueuedStructures();
       }
     }
@@ -988,41 +981,6 @@ export default class Log {
       }
       if (decodedValue !== null) {
         this.putUnknownStruct(key, timestamp, decodedValue);
-      }
-    }
-  }
-
-  /** Writes a photonstruct-encoded raw value to the field.
-   *
-   * The schema type should not include "photonstruct:"
-   */
-  putPhotonStruct(key: string, timestamp: number, value: Uint8Array, schemaType: string) {
-    this.putRaw(key, timestamp, value);
-    if (this.fields[key].getType() === LoggableType.Raw) {
-      this.setGeneratedParent(key);
-      this.setStructuredType(key, schemaType);
-      let decodedData: { data: unknown; schemaTypes: { [key: string]: string } } | null = null;
-      try {
-        decodedData = this.photonDecoder.decode(schemaType, value);
-      } catch {
-        // Expected until the schema arrives. The value is queued and decoded then.
-      }
-      if (decodedData !== null) {
-        this.putUnknownStruct(key, timestamp, decodedData.data);
-        Object.entries(decodedData.schemaTypes).forEach(([childKey, schemaType]) => {
-          // Create the key so it can be dragged even though it doesn't have data
-          let fullChildKey = key + "/" + childKey;
-          this.createBlankField(fullChildKey, LoggableType.Empty);
-          this.processTimestamp(fullChildKey, timestamp);
-          this.setStructuredType(fullChildKey, schemaType);
-        });
-      } else {
-        this.queuedStructs.push({
-          key: key,
-          timestamp: timestamp,
-          value: value,
-          schemaType: schemaType
-        });
       }
     }
   }
