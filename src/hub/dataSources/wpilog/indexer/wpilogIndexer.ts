@@ -24,6 +24,7 @@ export async function run(
   try {
     init = (await import(indexerName)).default;
   } catch {
+    // Expected before "npm run wasm:compile". The JS indexer runs instead.
     init = null;
   }
   if (init === null) {

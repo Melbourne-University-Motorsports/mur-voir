@@ -5,6 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { reportOnce } from "../../../shared/report";
 import { BUNDLED_DBCS } from "../can/BundledDBCs";
 import { getSignalKey, getUnknownFrameKey } from "../can/CANKeys";
 import { DBCSet, DBCSignal, decodeSignal, extractRaw, parseDBC, sortDBCFiles } from "../can/DBC";
@@ -90,7 +91,8 @@ export function parseMQTTPayload(topic: string, bytes: Uint8Array, settings: MQT
   let json: unknown;
   try {
     json = JSON.parse(text);
-  } catch {
+  } catch (error) {
+    reportOnce("MQTT", error, "payload that is not JSON on " + topic);
     return [];
   }
   if (settings.mode === "json-per-signal") {

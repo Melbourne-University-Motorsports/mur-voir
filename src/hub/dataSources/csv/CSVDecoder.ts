@@ -56,7 +56,9 @@ export function parseLegacyEntry(log: Log, timestamp: number, key: string, value
         true
       );
       return;
-    } catch {}
+    } catch {
+      // Expected for text that only looks like an array. The next form is tried.
+    }
   }
 
   // Otherwise, try to parse via JSON (objects and quoted strings)
@@ -64,7 +66,9 @@ export function parseLegacyEntry(log: Log, timestamp: number, key: string, value
     try {
       log.putUnknownStruct(key, timestamp, JSON.parse(valueRaw), true);
       return;
-    } catch {}
+    } catch {
+      // Expected for text that only looks like JSON. It stays a string.
+    }
   }
 
   // Plain string

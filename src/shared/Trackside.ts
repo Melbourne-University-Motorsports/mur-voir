@@ -90,6 +90,7 @@ export function dbcDefinition(metadataString: string, path: string): DBCFaultDef
     const def = { name: metadata.dbcSignal, values: metadata.values ?? metadata.enumLabels, comment: metadata.comment };
     return classifyDBCFault(def, 0) ? def : null;
   } catch {
+    // Expected for a field with no fault definition in its metadata.
     return null;
   }
 }

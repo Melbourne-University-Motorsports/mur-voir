@@ -30,6 +30,7 @@ import type {
   SignalDescriptor,
   TelemetrySample
 } from "../../../shared/mur/contract";
+import { logInfo, reportOnce } from "../../../shared/report";
 import { SelectionMode } from "../../../shared/Selection";
 import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
 import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../LiveStatus";
@@ -213,7 +214,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
       try {
         message = JSON.parse(event.data);
       } catch {
-        console.warn("[MUR] Ignoring non-JSON message");
+        reportOnce("MUR", "Ignoring a message that is not JSON", "non-JSON message");
         return;
       }
       this.handleMessage(message);
@@ -296,7 +297,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
         break;
       }
       case "error":
-        console.warn("[MUR] Backend error (" + message.code + "): " + message.message);
+        reportOnce("MUR", message.message, "backend error " + message.code);
         break;
       default:
         // Unknown ops are ignored (spec 01 extensions)
@@ -379,7 +380,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     const field = this.log.getField(key);
     const previousVersion = field?.getDataVersion();
     if (!writeValue(this.log, descriptor, time.seconds, sample.value)) {
-      console.warn('[MUR] Value does not match type "' + descriptor.type + '" for ' + sample.path, sample.value);
+      reportOnce("MUR", { expected: descriptor.type, value: sample.value }, "wrong value type for " + sample.path);
       return;
     }
 
@@ -490,7 +491,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
       this.availability.clear();
       this.applyRun(run);
     }
-    console.log("[MUR] Starting segment " + this.segments.getSegmentIndex().toString());
+    logInfo("MUR", "Starting segment " + this.segments.getSegmentIndex().toString());
     this.changedFields = null;
     this.runOutputCallback();
     this.newSegmentCallback?.();
@@ -657,6 +658,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     try {
       response = await fetch(url, { signal: this.requests.signal });
     } catch {
+      // stop() aborted the request, or the network is down. The path is asked for again later.
       if (this.historyRequested.get(path) === generation) this.historyRequested.delete(path);
       return;
     }

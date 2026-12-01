@@ -69,6 +69,7 @@ export function fileSink(finalPath: string, onFinished: () => void | Promise<voi
       await onFinished();
     },
     async discard() {
+      // The file is deleted next, so a failed close loses nothing.
       await close().catch(() => {});
       await fs.promises.rm(partPath, { force: true });
     }
@@ -114,6 +115,7 @@ function processAlive(pid: number): boolean {
  */
 export async function clearRunCache(cacheFolder: string, alive = processAlive): Promise<void> {
   const root = path.dirname(cacheFolder);
+  // No cache folder yet means nothing to clear.
   const entries = await fs.promises.readdir(root).catch(() => [] as string[]);
   await Promise.all(
     entries

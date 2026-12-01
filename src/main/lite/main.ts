@@ -271,6 +271,7 @@ function sendMessage(port: MessagePort | null, name: string, data?: any, transfe
   try {
     port?.postMessage({ name: name, data: data }, transfer);
   } catch (e) {
+    // The caller gets false.
     return false;
   }
   return true;
@@ -371,7 +372,9 @@ async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
-  } catch {}
+  } catch {
+    // Expected where the async clipboard is blocked. The textarea fallback follows.
+  }
   const area = document.createElement("textarea");
   area.value = text;
   area.style.position = "fixed";
@@ -381,7 +384,9 @@ async function copyText(text: string): Promise<boolean> {
   let copied = false;
   try {
     copied = document.execCommand("copy");
-  } catch {}
+  } catch {
+    // The caller tells the user the copy failed.
+  }
   area.remove();
   return copied;
 }

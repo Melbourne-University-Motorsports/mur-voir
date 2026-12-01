@@ -14,6 +14,7 @@ import path from "path";
 import NamedMessage from "../../shared/NamedMessage";
 import { archiveBase, ArchiveClient, DEFAULT_VEHICLE, runLink, RunRef } from "../../shared/mur/archive";
 import { ArchiveJob, JobKind, JobSink } from "../../shared/mur/archiveJob";
+import { reportOnce } from "../../shared/report";
 import { WINDOW_ICON } from "./ElectronConstants";
 import { availableRunPath, clearRunCache, fileSink, isInRunCache, runCacheFolder } from "./runFiles";
 
@@ -50,7 +51,7 @@ export class DownloadRuns {
 
   /** Clears runs cached by an earlier session. Call once at startup. */
   clearCache(): Promise<void> {
-    return clearRunCache(this.cacheFolder).catch(() => {});
+    return clearRunCache(this.cacheFolder).catch((error) => reportOnce("run cache", error, "could not clear"));
   }
 
   /** Runs opened from the archive are read once and then deleted, and aren't recent documents. */
@@ -133,7 +134,9 @@ export class DownloadRuns {
   private send(name: string, data?: unknown) {
     try {
       this.port?.postMessage({ name, data });
-    } catch {}
+    } catch {
+      // Expected once the popup has closed.
+    }
   }
 
   /** The archive lives on the server the hub's MUR source connected to; null before any MUR connection. */

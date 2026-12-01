@@ -21,6 +21,7 @@ import {
   getEnabledKey,
   getProgramStartTimeKey
 } from "../../../shared/log/RobotState";
+import { reportOnce } from "../../../shared/report";
 import {
   HistoricalDataSource_WorkerFieldResponse,
   HistoricalDataSource_WorkerRequest,
@@ -155,7 +156,7 @@ async function start(data: Uint8Array) {
       }
     );
   } catch (exception) {
-    console.error(exception);
+    reportOnce("WPILOG", exception, "failed to index the file");
     sendResponse({
       type: "failed"
     });
@@ -164,7 +165,7 @@ async function start(data: Uint8Array) {
 
   // Warn about short-lived fields
   if (shortLivedFieldNames.size > 0) {
-    console.warn("Ignoring short-lived WPILOG entries:", [...shortLivedFieldNames].toSorted());
+    reportOnce("WPILOG", [...shortLivedFieldNames].toSorted(), "ignoring short-lived entries");
   }
 
   // Load schemas and keys needed to decode struct-based enabled states
@@ -219,7 +220,7 @@ function parseField(key: string, skipMessage = false) {
       key = key.slice(1);
     }
     if (!(key in entryTypes)) {
-      console.warn("Unavailable key requested for parsing:", key);
+      reportOnce("WPILOG", "Unavailable key requested for parsing", key);
       return;
     }
   }
@@ -289,7 +290,7 @@ function parseField(key: string, skipMessage = false) {
                 try {
                   CustomSchemas.get(type)!(log, key, timestamp, record.getRaw());
                 } catch {
-                  console.error('Failed to decode custom schema "' + type + '"');
+                  reportOnce("WPILOG", "Failed to decode a custom schema", type);
                 }
                 log.setGeneratedParent(key);
               }
@@ -297,7 +298,7 @@ function parseField(key: string, skipMessage = false) {
             break;
         }
       } catch (error) {
-        console.error("Failed to decode WPILOG record:", error);
+        reportOnce("WPILOG", error, "failed to decode a record, " + String(error));
       }
     });
     delete dataRecordPositions[key]; // Clear memory
