@@ -15,7 +15,7 @@ The follow-up test checks the parsed single-limit result against tile alarm clas
 
 The real `editRange.html` was loaded in hub iframes at its 360 by 160 content size. Minimum, maximum, blank, and invalid ordering were checked in dark and light themes. Both signs of `Number.MIN_VALUE` and `Number.MAX_VALUE` round-trip exactly through the inputs and port replies. Invalid ordering keeps the prompt open and shows "Critical minimum must be lower than critical maximum."
 
-Captures and their full evaluation output are in `/Users/jasper/code/telemetry-dashboard/research/trackside/review-2026-11-11/`:
+Captures and their full evaluation output were kept outside the repository, in a local `research/trackside/review-2026-11-11/` folder, and are not committed:
 
 - `critical-prompts-dark.png` and `critical-prompts-light.png` show all prompt states beside stock Rename Tab and Line Graph Edit Range.
 - `critical-alarm-low-dark.png` and `critical-alarm-low-light.png` show a minimum of 1000 triggering Alarm.

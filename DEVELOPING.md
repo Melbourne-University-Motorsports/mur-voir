@@ -1,6 +1,6 @@
 # Developing mur-voir
 
-mur-voir uses Electron and TypeScript. Its Lite build runs in a browser.
+mur-voir uses Electron and TypeScript. Its Lite build runs in a browser. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the code fits together and [docs/GLOSSARY.md](docs/GLOSSARY.md) for terms.
 
 ## Install and run
 
@@ -49,11 +49,11 @@ High speeds mark every lap invalid. Stop the backend with Ctrl+C.
 
 ## Connect live sources
 
-File > Connect offers MUR Telemetry and MQTT direct (debug). The available sources come from `src/hub/dataSources/LiveSourceRegistry.ts`.
+File > Connect offers MUR Telemetry, 900 MHz radio and MQTT direct (debug). The available sources come from `src/hub/dataSources/LiveSourceRegistry.ts`.
 
 The window title shows `address (Searching)` while connecting, `address` while receiving data, `address (No car data)` when the backend is connected without fresh car data, and `address (Error)` after a connection error.
 
-MUR Telemetry uses HTTP and WebSocket endpoints. MQTT uses a `ws://` or `wss://` broker URL. The MQTT prompt accepts a topic filter, mapping, optional username and password, and a raw CAN timestamp option. Credentials last for the session. Mapping settings persist per broker.
+MUR Telemetry uses HTTP and WebSocket endpoints. 900 MHz radio reads the base radio over USB serial and needs no address. MQTT uses a `ws://` or `wss://` broker URL. The MQTT prompt accepts a topic filter, mapping, optional username and password, and a raw CAN timestamp option. Credentials last for the session. Mapping settings persist per broker.
 
 MQTT and the radio bridge remain available until `telemetry-api` carries real car data. See the [radio bridge instructions](tools/radio-bridge/README.md) and [MQTT debug publisher](tools/mqtt-mock/README.md).
 
@@ -65,7 +65,7 @@ CAN decoding uses bundled mur-msgs DBCs unless you select a DBC folder in Prefer
 
 ## Use tabs and laps
 
-The available tabs are Line Graph, Track and laps, Trackside, Table, Statistics, Console, Video, Points, Driver Inputs, Car Dynamics, Metadata and Documentation. Points plots data in 2D.
+The available tabs are Line Graph, Track and laps, Trackside, Cells, Table, Statistics, Console, Video, Points, Driver Inputs, Car Dynamics, Metadata and Documentation. Points plots data in 2D.
 
 Track and laps offers Map, Laps and adjustable Split views with shared lap setup. Use Laps to choose a reference lap and overlays. Line Graph offers log time, lap time and distance on its x axis. Missing stretches in numeric traces use a dotted bridge.
 
@@ -94,7 +94,7 @@ npm run lite-build
 npm run lite-serve -- --port 5808 --backend http://127.0.0.1:8090
 ```
 
-Open `http://localhost:5808/`. The Node server serves the Lite build and proxies HTTP and WebSocket requests under `/api/` to the backend. MUR Telemetry defaults to the page's origin. Use `wss://` for MQTT when the page uses HTTPS.
+Open `http://localhost:5808/`. See [lite/README.md](lite/README.md) for what is in `lite/`. The Node server serves the Lite build and proxies HTTP and WebSocket requests under `/api/` to the backend. MUR Telemetry defaults to the page's origin. Use `wss://` for MQTT when the page uses HTTPS.
 
 The browser file picker opens logs locally. Preferences and the current layout persist in browser local storage.
 
