@@ -8,6 +8,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LineGraphController_NumericConfig } from "../src/hub/controllers/LineGraphController_Config";
+import {
+  appMenu,
+  AppMenuContext,
+  AppMenuSection,
+  liteShortcutItem,
+  selectedLiveSourceId
+} from "../src/main/common/appMenu";
 import { EditRangeRequest, MainHost } from "../src/main/common/MainHost";
 import {
   MenuEntry,
@@ -163,4 +170,47 @@ test("the store merges type memory, keeps recent units and never changes the def
   prefs.mqttConnections["x"] = {} as any;
   assert.equal(prefs.theme, "dark");
   assert.equal(JSON.stringify(DEFAULT_PREFS), defaults);
+});
+
+test("both builds' application menus come from one model", () => {
+  const sent: string[] = [];
+  const commands: string[] = [];
+  const context = (platform: "desktop" | "lite"): AppMenuContext => ({
+    platform,
+    liveSources: [
+      { id: "mur", name: "MUR Telemetry", defaultAddress: "", liteCompatible: true },
+      { id: "mqtt", name: "MQTT", defaultAddress: "", liteCompatible: true }
+    ],
+    selectedLiveSource: selectedLiveSourceId(
+      [
+        { id: "mur", name: "MUR Telemetry", defaultAddress: "", liteCompatible: true },
+        { id: "mqtt", name: "MQTT", defaultAddress: "", liteCompatible: true }
+      ],
+      "unknown"
+    ),
+    newTabItems: [],
+    toHub: ((name: string) => void sent.push(name)) as AppMenuContext["toHub"],
+    run: (command) => void commands.push(command),
+    selectLiveSource: () => {},
+    openLink: () => {}
+  });
+  const labels = (sections: AppMenuSection[], id: string) =>
+    sections
+      .find((section) => section.id === id)!
+      .items.flatMap((entry) => (entry === "separator" ? [] : [entry.label]));
+  const desktop = appMenu(context("desktop"));
+  const lite = appMenu(context("lite"));
+  // Lite's items are all on desktop too, except Upload Asset and the About title
+  for (const id of ["file", "view", "tabs", "help"]) {
+    const desktopLabels = labels(desktop, id);
+    for (const label of labels(lite, id)) if (label !== "Upload Asset") assert.ok(desktopLabels.includes(label), label);
+  }
+  assert.equal(item(lite.find((s) => s.id === "file")!.items as MenuEntry[], "Live Source").submenu![0].checked, true);
+
+  const close = liteShortcutItem(lite, { key: "E", shiftKey: false, metaKey: true, ctrlKey: false });
+  close!.click!();
+  liteShortcutItem(lite, { key: "ArrowRight", shiftKey: false, metaKey: false, ctrlKey: true })!.click!();
+  assert.equal(liteShortcutItem(lite, { key: "o", shiftKey: false, metaKey: true, ctrlKey: false }), undefined);
+  assert.deepEqual(commands, ["close-tab"]);
+  assert.deepEqual(sent, ["move-tab"]);
 });
