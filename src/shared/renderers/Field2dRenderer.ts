@@ -5,10 +5,10 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import ScrollSensor, { ScrollSensorMouseControl } from "../../hub/ScrollSensor";
 import { prepareCanvas, setStyle } from "../domWrite";
 import { Field2dCameraMode } from "../Field2dCameraMode";
 import { AnnotatedPose2d, ModuleVelocity, Pose2d, Translation2d } from "../geometry";
+import ScrollSensor, { ScrollSensorMouseControl } from "../input/ScrollSensor";
 import { Units } from "../units";
 import { scaleValue, transformPx } from "../util";
 import { panMargin, scrollZoomPan } from "./FieldZoomPan";

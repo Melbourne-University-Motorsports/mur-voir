@@ -9,6 +9,7 @@ import { AdvantageScopeAssets } from "../shared/AdvantageScopeAssets";
 import { CONNECT_GRACE_MS, LiveLink, liveLink } from "../shared/ConnectionStatus";
 import { getDefaultLayout, isLayoutOpen } from "../shared/DefaultLayouts";
 import { HubState } from "../shared/HubState";
+import { LiveStatusProvider } from "../shared/LiveStatus";
 import NamedMessage from "../shared/NamedMessage";
 import Preferences from "../shared/Preferences";
 import { RenderGuard } from "../shared/RenderGuard";
@@ -44,7 +45,6 @@ import { LiveConnection } from "./dataSources/LiveConnection";
 import { LiveDataSource, LiveDataSourceStatus } from "./dataSources/LiveDataSource";
 import LiveDataTuner from "./dataSources/LiveDataTuner";
 import { getLiveSource, getLiveSourceInfo } from "./dataSources/LiveSourceRegistry";
-import { LiveStatusProvider } from "./dataSources/LiveStatus";
 
 // Constants
 const STATE_SAVE_PERIOD_MS = 250;

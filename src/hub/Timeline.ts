@@ -8,11 +8,11 @@ import { colorSchemeKey, isOutdoorScheme, themeColor } from "../shared/ColorSche
 import { SelectionMode } from "../shared/Selection";
 import { isDarkMode } from "../shared/ThemeMode";
 import { clientSize, prepareCanvas } from "../shared/domWrite";
+import ScrollSensor from "../shared/input/ScrollSensor";
+import TouchMomentum from "../shared/input/TouchMomentum";
 import { calcAxisStepSize, clampValue, cleanFloat, scaleValue } from "../shared/util";
 import { wakeFrames } from "./FrameScheduler";
 import { isMobileLayout } from "./MobileLayout";
-import ScrollSensor from "./ScrollSensor";
-import TouchMomentum from "./TouchMomentum";
 
 /** A colored range drawn behind the timeline (e.g. a lap). Times are in log seconds. */
 export type TimelineBand = {

@@ -10,6 +10,8 @@ import { formatDuration } from "../shared/ConnectionStatus";
 import { formatChannelValue, rawChannelValue } from "../shared/display/ChannelProfile";
 import { setInnerText } from "../shared/domWrite";
 import { SidebarState } from "../shared/HubState";
+import { attachResizeHandle } from "../shared/input/ResizeHandle";
+import { Freshness } from "../shared/LiveStatus";
 import {
   fieldAliases,
   FieldFilter,
@@ -25,12 +27,10 @@ import { RenderGuard } from "../shared/RenderGuard";
 import { SelectionMode } from "../shared/Selection";
 import { isDarkMode } from "../shared/ThemeMode";
 import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
-import { Freshness } from "./dataSources/LiveStatus";
 import CustomSchemas from "./dataSources/schema/CustomSchemas";
 import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
 import { openMobileAddField } from "./MobileAddField";
 import { isMobileLayout } from "./MobileLayout";
-import { attachResizeHandle } from "./ResizeHandle";
 
 export default class Sidebar {
   private DEFAULT_SIDEBAR_WIDTH = 300;

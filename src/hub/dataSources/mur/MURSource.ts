@@ -18,6 +18,7 @@
 //   resets the selection, so the new run never mixes with the old one.
 // - Reconnect: automatic with backoff; fresh snapshot, then the subscription is replayed by periodic().
 
+import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../../../shared/LiveStatus";
 import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
 import type {
@@ -29,7 +30,6 @@ import type {
   TelemetrySample
 } from "../../../shared/mur/contract";
 import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
-import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../LiveStatus";
 import { SampleDeduplicator } from "./MURDedup";
 import {
   createField,

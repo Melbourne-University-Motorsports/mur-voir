@@ -11,6 +11,8 @@ import LineGraphFilter from "../shared/LineGraphFilter";
 import { RenderGuard, inlineStatus } from "../shared/RenderGuard";
 import TabType, { filterRestorableTabs, getDefaultTabTitle, getTabIcon } from "../shared/TabType";
 import { dbcDefinition, diffTrackside } from "../shared/Trackside";
+import { attachResizeHandle } from "../shared/input/ResizeHandle";
+import ScrollSensor, { ScrollSensorMouseControl } from "../shared/input/ScrollSensor";
 import { getAutonomousKey, getEnabledKey, getUtilityKey } from "../shared/log/RobotState";
 import CarDynamicsRenderer from "../shared/renderers/CarDynamicsRenderer";
 import CellsRenderer from "../shared/renderers/CellsRenderer";
@@ -28,8 +30,6 @@ import TracksideRenderer, { TracksideRendererCommand } from "../shared/renderers
 import VideoRenderer from "../shared/renderers/VideoRenderer";
 import { Units } from "../shared/units";
 import { clampValue } from "../shared/util";
-import { attachResizeHandle } from "./ResizeHandle";
-import ScrollSensor, { ScrollSensorMouseControl } from "./ScrollSensor";
 import Timeline, { TimelineBand } from "./Timeline";
 import { updateTracksideAlerts } from "./TracksideAlerts";
 import CarDynamicsController from "./controllers/CarDynamicsController";

@@ -15,31 +15,18 @@ import {
   indexAt,
   interpolate,
   LapAnalysisCache,
-  LapConfig,
   LapResult,
   project,
   projectConfig,
   Sample
 } from "../shared/laps/LapEngine";
+import type { LapSettings } from "../shared/laps/LapSettings";
 import { slipRatio } from "../shared/laps/SlipRatio";
 import Log from "../shared/log/Log";
 import LoggableType from "../shared/log/LoggableType";
 import { fixedSampleCount } from "../shared/util";
 
-export type LapSettings = {
-  latitude: string;
-  longitude: string;
-  frontLeft: string;
-  frontRight: string;
-  speed: string;
-  rpm: string;
-  yaw: string;
-  counter: string;
-  beacon: string;
-  radius: number;
-  ratio: number;
-  config: LapConfig;
-};
+export type { LapSettings };
 export type LapSourceRole = Exclude<keyof LapSettings, "radius" | "ratio" | "config">;
 export const LAP_COLORS = ["#58a7ff", "#f4b860", "#72d6a0", "#d49bff", "#ff8c9c", "#70d6de"];
 const SOURCE_ROLES: LapSourceRole[] = [
