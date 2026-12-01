@@ -10,6 +10,7 @@
 import type { LapSettings } from "../../hub/LapService";
 import { attachResizeHandle } from "../../hub/ResizeHandle";
 import ScrollSensor, { ScrollSensorMouseControl } from "../../hub/ScrollSensor";
+import { colorSchemeKey, themeColor } from "../ColorScheme";
 import { prepareCanvas, setStyle } from "../domWrite";
 import {
   Coordinate,
@@ -871,6 +872,7 @@ export default class LapRenderer implements TabRenderer {
       dark = matchMedia("(prefers-color-scheme: dark)").matches;
     const traceKey = JSON.stringify([
       c.version,
+      colorSchemeKey(),
       this.colorMode,
       c.field,
       c.selected,
@@ -949,7 +951,7 @@ export default class LapRenderer implements TabRenderer {
     }
     ctx.drawImage(this.traceLayer, 0, 0, w, h);
 
-    const text = dark ? "#eee" : "#222";
+    const text = themeColor("--canvas-ink", dark ? "#eee" : "#222");
     ctx.font = "12px system-ui";
     if (this.colorMode === "field" && c.field) {
       const unit = Units.ALL_UNITS[c.unit]?.suffix ?? c.unit,
@@ -1070,7 +1072,7 @@ export default class LapRenderer implements TabRenderer {
         const p = this.sampleAt(time),
           q = this.transform(p);
         ctx.fillStyle = color;
-        ctx.strokeStyle = dark ? "#222" : "#fff";
+        ctx.strokeStyle = themeColor("--canvas-background", dark ? "#222" : "#fff");
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(q.x, q.y, 6, 0, Math.PI * 2);
@@ -1132,7 +1134,7 @@ export default class LapRenderer implements TabRenderer {
         });
       }
       // Replay dots compare laps. The cursor dot contrasts with either theme.
-      dot(c.time, dark ? "#fff" : "#222");
+      dot(c.time, themeColor("--canvas-ink", dark ? "#fff" : "#222"));
     }
     if (hint) {
       ctx.fillStyle = text;
@@ -1217,7 +1219,7 @@ export default class LapRenderer implements TabRenderer {
         );
       }
     }
-    const neutral = dark ? "#9a9a9a" : "#777";
+    const neutral = themeColor("--canvas-muted", dark ? "#9a9a9a" : "#777");
     const paths = new Map<string, { alpha: number; color: string; width: number; path: Path2D }>();
     const stride = Math.max(1, Math.floor(ss.length / 60000));
     const visible = this.visibleLaps();

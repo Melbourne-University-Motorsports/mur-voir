@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import { Chart, ChartDataset, LegendOptions, LinearScaleOptions, TooltipCallbacks, registerables } from "chart.js";
+import { colorSchemeKey, themeColor } from "../ColorScheme";
 import { ensureThemeContrast } from "../Colors";
 import { ChannelProfile, formatChannelValue, rawChannelValue } from "../display/ChannelProfile";
 import { cleanFloat } from "../util";
@@ -20,7 +21,7 @@ export default class StatisticsRenderer implements TabRenderer {
 
   private changeCounter = -1;
   private firstRender = true;
-  private lastIsLight: boolean | null = null;
+  private lastThemeKey = "";
   private histogram: Chart;
 
   /** Registers all Chart.js elements. */
@@ -92,17 +93,21 @@ export default class StatisticsRenderer implements TabRenderer {
 
     // Update histogram colors
     const isLight = !window.matchMedia("(prefers-color-scheme: dark)").matches;
-    if (isLight !== this.lastIsLight) {
-      this.lastIsLight = isLight;
-      (this.histogram.options.plugins!.legend as LegendOptions<"bar">).labels.color = isLight ? "#222" : "#eee";
+    const themeKey = `${isLight} ${colorSchemeKey()}`;
+    if (themeKey !== this.lastThemeKey) {
+      this.lastThemeKey = themeKey;
+      this.firstRender = true; // The table's trace colors follow the scheme too
+      const ink = themeColor("--canvas-ink", isLight ? "#222" : "#eee");
+      const grid = themeColor("--canvas-grid", isLight ? "#eee" : "#333");
+      (this.histogram.options.plugins!.legend as LegendOptions<"bar">).labels.color = ink;
       let xAxisOptions = this.histogram.options.scales!.x as LinearScaleOptions;
       let yAxisOptions = this.histogram.options.scales!.y as LinearScaleOptions;
-      xAxisOptions.ticks.color = isLight ? "#222" : "#eee";
-      yAxisOptions.ticks.color = isLight ? "#222" : "#eee";
-      xAxisOptions.border.color = isLight ? "#222" : "#eee";
-      yAxisOptions.border.color = isLight ? "#222" : "#eee";
-      xAxisOptions.grid.color = isLight ? "#eee" : "#333";
-      yAxisOptions.grid.color = isLight ? "#eee" : "#333";
+      xAxisOptions.ticks.color = ink;
+      yAxisOptions.ticks.color = ink;
+      xAxisOptions.border.color = ink;
+      yAxisOptions.border.color = ink;
+      xAxisOptions.grid.color = grid;
+      yAxisOptions.grid.color = grid;
       this.histogram.update();
     }
 

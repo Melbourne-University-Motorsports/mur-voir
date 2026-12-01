@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import ButtonRect from "../shared/ButtonRect";
+import { onColorSchemeChange } from "../shared/ColorScheme";
 import { ensureThemeContrast } from "../shared/Colors";
 import {
   SourceListConfig,
@@ -74,9 +75,9 @@ export default class SourceList {
       });
       // Icon colors depend on the theme
       SourceList.darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-      SourceList.darkQuery.addEventListener("change", () =>
-        SourceList.instances.forEach((instance) => instance.updateAllItems())
-      );
+      const recolor = () => SourceList.instances.forEach((instance) => instance.updateAllItems());
+      SourceList.darkQuery.addEventListener("change", recolor);
+      onColorSchemeChange(recolor);
     }
     SourceList.instances.add(list);
     SourceList.byRoot.set(list.ROOT, list);

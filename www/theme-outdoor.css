@@ -1,0 +1,498 @@
+/*
+  Copyright (c) 2026 Melbourne University Motorsports. Based on AdvantageScope (BSD-3-Clause, © Littleton Robotics).
+  https://github.com/Melbourne-University-Motorsports/mur-voir
+
+  Use of this source code is governed by a BSD
+  license that can be found in the LICENSE file
+  at the root directory of this project.
+*/
+
+/*
+  The opt-in "Outdoor" color scheme, for reading in sunlight: Daylight in light mode and Slate Dark in dark mode.
+  Everything here is scoped to :root[data-scheme="outdoor"], so the standard scheme is untouched.
+
+  Three layers, each only reading the one above it:
+    1. raw colors
+    2. named surfaces, text, status and traces, which light and dark mode swap
+    3. the app's own variables and the elements that have none
+  Canvases read the --canvas-* and --trace-* variables from here (src/shared/ColorScheme.ts).
+  test/theme.test.ts checks the contrast of every pair.
+*/
+
+/* 1. Raw colors */
+:root {
+  --daylight-sand: #f5f2ea;
+  --daylight-paper: #fffdf7;
+  --daylight-stone: #eae6dc;
+  --daylight-seam: #cbc5b8;
+  --daylight-edge: #75746a;
+  --daylight-navy: #182332;
+  --daylight-steel: #424e5f;
+  --daylight-purple: #640be4;
+  --daylight-lilac: #eee4ff;
+  --daylight-red: #9d2525;
+  --daylight-amber: #784400;
+  --daylight-green: #125c38;
+
+  --slate-900: #393444;
+  --slate-800: #433d50;
+  --slate-700: #4e4760;
+  --slate-seam: #716880;
+  --slate-edge: #a097ad;
+  --slate-white: #f8f5fc;
+  --slate-mist: #ded8e8;
+  --slate-purple: #d3b3ff;
+  --slate-plum: #473967;
+  --slate-night: #1f1830;
+  --slate-red: #ffb4ac;
+  --slate-amber: #ffd58a;
+  --slate-green: #a2e6b5;
+}
+
+/* 2. Named colors */
+:root[data-scheme="outdoor"] {
+  color-scheme: light;
+  --surface-workspace: var(--daylight-sand);
+  --surface-panel: var(--daylight-paper);
+  --surface-raised: var(--daylight-stone);
+  --border-seam: var(--daylight-seam);
+  --border-edge: var(--daylight-edge);
+  --text-primary: var(--daylight-navy);
+  --text-secondary: var(--daylight-steel);
+  --accent: var(--daylight-purple);
+  --accent-soft: var(--daylight-lilac);
+  --on-accent: var(--daylight-paper);
+  --status-critical: var(--daylight-red);
+  --status-warn: var(--daylight-amber);
+  --status-live: var(--daylight-green);
+
+  /* One for each stock graph color, far enough apart to tell traces apart */
+  --trace-blue: #1f5fbf;
+  --trace-gold: #8f7000;
+  --trace-red: #d0101f;
+  --trace-purple: #7b2fb5;
+  --trace-orange: #c45500;
+  --trace-tan: #8c7a5c;
+  --trace-gray: #57636f;
+  --trace-green: #117a3d;
+  --trace-pink: #c92f8c;
+  --trace-brown: #4f2d0c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-scheme="outdoor"] {
+    color-scheme: dark;
+    --surface-workspace: var(--slate-900);
+    --surface-panel: var(--slate-800);
+    --surface-raised: var(--slate-700);
+    --border-seam: var(--slate-seam);
+    --border-edge: var(--slate-edge);
+    --text-primary: var(--slate-white);
+    --text-secondary: var(--slate-mist);
+    --accent: var(--slate-purple);
+    --accent-soft: var(--slate-plum);
+    --on-accent: var(--slate-night);
+    --status-critical: var(--slate-red);
+    --status-warn: var(--slate-amber);
+    --status-live: var(--slate-green);
+
+    --trace-blue: #6fc0ff;
+    --trace-gold: #ffd21f;
+    --trace-red: #ff8577;
+    --trace-purple: #bea6ff;
+    --trace-orange: #ffa033;
+    --trace-tan: #d6c7a1;
+    --trace-gray: #b4bcc6;
+    --trace-green: #4fe08a;
+    --trace-pink: #ff9be8;
+    --trace-brown: #cf9460;
+  }
+}
+
+/* 3. The app's variables */
+:root[data-scheme="outdoor"],
+:root[data-scheme="outdoor"] body.mobile-layout {
+  --background-color: var(--surface-workspace);
+
+  --mv-control-bg: var(--surface-panel);
+  --mv-control-border: var(--border-edge);
+  --mv-control-fg: var(--text-primary);
+  --mv-control-accent: var(--accent);
+
+  --trackside-background: var(--surface-panel);
+  --trackside-border: var(--border-edge);
+  --trackside-muted: var(--text-secondary);
+  --trackside-critical: var(--status-critical);
+  --trackside-warn: var(--status-warn);
+
+  --tab-track: var(--surface-raised);
+  --tab-selected: var(--accent-soft);
+  --tab-hover: color-mix(in srgb, var(--text-primary) 8%, transparent);
+
+  --live-live: var(--status-live);
+  --live-stale: var(--status-warn);
+  --live-replay: var(--text-primary);
+  --live-connecting: var(--text-secondary);
+  --live-offline: var(--status-critical);
+  --live-replay-border: var(--border-edge);
+  --live-replay-fill: var(--surface-panel);
+  --live-replay-hover: var(--surface-raised);
+  --live-cursor: var(--text-secondary);
+
+  --field-muted: var(--text-secondary);
+  --field-caution: var(--status-warn);
+
+  --canvas-background: var(--surface-workspace);
+  --canvas-ink: var(--text-primary);
+  --canvas-muted: var(--text-secondary);
+  --canvas-edge: var(--border-edge);
+  --canvas-grid: var(--border-seam);
+  --canvas-cursor: var(--accent);
+  /* The surface a trace color has the least contrast on */
+  --trace-background: var(--surface-raised);
+}
+
+:root[data-scheme="outdoor"] body.mobile-layout {
+  color-scheme: inherit;
+  --phone-workspace: var(--surface-workspace);
+  --phone-panel: var(--surface-panel);
+  --phone-raised: var(--surface-raised);
+  --phone-ink: var(--text-primary);
+  --phone-muted: var(--text-secondary);
+  --phone-seam: var(--border-seam);
+  --phone-edge: var(--border-edge);
+  --phone-active: var(--accent);
+  --phone-active-fill: var(--accent-soft);
+}
+
+/* Elements with no variable of their own */
+:root[data-scheme="outdoor"] body {
+  color: var(--text-primary);
+  background-color: var(--surface-workspace);
+}
+
+:root[data-scheme="outdoor"] a {
+  color: var(--accent);
+}
+
+:root[data-scheme="outdoor"] :focus-visible:not(input):not([tabindex="-1"]) {
+  outline-color: var(--accent);
+}
+
+:root[data-scheme="outdoor"] button:not(:disabled):hover {
+  background-color: var(--surface-raised);
+}
+
+:root[data-scheme="outdoor"] input.mv-checkbox:checked::after {
+  border-color: var(--on-accent);
+}
+
+:root[data-scheme="outdoor"] input.mv-radio:checked::after {
+  background: var(--on-accent);
+}
+
+:root[data-scheme="outdoor"] .cells-view-switch button[aria-pressed="true"] {
+  color: var(--on-accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  /* The stock dark icon gray is too faint on the lighter slate panels */
+  :root[data-scheme="outdoor"] button:not(:disabled, .blurred, .active) > img {
+    filter: invert(1) opacity(0.9);
+  }
+
+  /* The phone's close confirmation is filled with the light critical color */
+  :root[data-scheme="outdoor"] body.mobile-layout.mobile-controls-open .mobile-close-confirm-button > img {
+    filter: brightness(0);
+  }
+}
+
+/* Hub: sidebar, viewer and controls */
+:root[data-scheme="outdoor"] div.side-bar-background {
+  background-color: var(--surface-panel);
+}
+
+/* The desktop's see-through sidebar goes solid, as the desktop behind it can be any color */
+:root[data-scheme="outdoor"]
+  body:is(.fancy-side-bar-mac, .fancy-side-bar-win):not(.mobile-layout)
+  div.side-bar-background {
+  display: block;
+  opacity: 1;
+}
+
+:root[data-scheme="outdoor"] body:not(.mobile-layout) div.viewer-background {
+  background-color: var(--surface-workspace);
+  box-shadow: -1px 0 var(--border-seam);
+}
+
+:root[data-scheme="outdoor"] div.side-bar-title,
+:root[data-scheme="outdoor"] div.side-bar-empty,
+:root[data-scheme="outdoor"] div.source-list div.value {
+  color: var(--text-secondary);
+}
+
+:root[data-scheme="outdoor"] input.side-bar-search,
+:root[data-scheme="outdoor"] select.side-bar-live-filter {
+  color: var(--text-primary);
+  background-color: var(--surface-workspace);
+  border: 1px solid var(--border-edge);
+}
+
+:root[data-scheme="outdoor"] input.side-bar-search::placeholder {
+  color: var(--text-secondary);
+}
+
+:root[data-scheme="outdoor"] svg.field-item-icon {
+  fill: var(--text-primary);
+}
+
+:root[data-scheme="outdoor"] span.field-item-type-label {
+  opacity: 1;
+  color: var(--text-secondary);
+}
+
+:root[data-scheme="outdoor"] div.field-item.generated {
+  opacity: 1;
+  color: var(--text-secondary);
+}
+
+:root[data-scheme="outdoor"] div.field-item-container:is(.filter-cursor, .highlight) {
+  background-color: var(--accent-soft);
+}
+
+:root[data-scheme="outdoor"] div.title-bar-menu button {
+  color: var(--text-primary);
+}
+
+:root[data-scheme="outdoor"] div.title-bar-menu button:is(:hover, :active) {
+  background-color: var(--surface-raised);
+}
+
+:root[data-scheme="outdoor"] div.tab.tab-selected {
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+:root[data-scheme="outdoor"] canvas.timeline-canvas {
+  border-color: var(--border-edge);
+  background-color: var(--surface-panel);
+}
+
+:root[data-scheme="outdoor"] div.controls-content {
+  background-color: var(--surface-panel);
+  box-shadow: 0 -1px var(--border-seam);
+}
+
+:root[data-scheme="outdoor"]
+  :is(
+    div.source-list div.item,
+    div.line-graph-discrete,
+    div.field-2d-settings,
+    div.stats-settings,
+    div.video-source,
+    div.car-dynamics-settings
+  ) {
+  border-color: var(--border-seam);
+}
+
+:root[data-scheme="outdoor"] div.setting-blocks div.split div {
+  background-color: var(--surface-raised);
+  border-color: var(--border-edge);
+}
+
+:root[data-scheme="outdoor"] div.setting-blocks div.split div.selected {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+:root[data-scheme="outdoor"] div.setting-blocks div.split div span {
+  color: var(--surface-panel);
+  background-color: var(--text-primary);
+}
+
+:root[data-scheme="outdoor"] div.setting-blocks div.split div:hover span {
+  color: var(--surface-raised);
+}
+
+:root[data-scheme="outdoor"] div.setting-blocks div.split div.selected span {
+  color: var(--accent-soft);
+}
+
+:root[data-scheme="outdoor"] div.connect-dialog {
+  background-color: var(--surface-panel);
+  border-color: var(--border-edge);
+}
+
+/* Tab renderers */
+:root[data-scheme="outdoor"] div.line-graph-help-row {
+  color: var(--text-primary);
+}
+
+:root[data-scheme="outdoor"]
+  :is(table.data-table th, table.data-table td:first-child, table.console-table th, table.metadata-table th),
+:root[data-scheme="outdoor"] table.console-table td:first-child,
+:root[data-scheme="outdoor"] :is(.lap-heading, .lap-hint) {
+  background-color: var(--surface-panel);
+}
+
+:root[data-scheme="outdoor"] :is(table.data-table, table.console-table, table.stats-values) :is(th, td) {
+  border-color: var(--border-seam);
+}
+
+:root[data-scheme="outdoor"] :is(table.data-table, table.console-table) th,
+:root[data-scheme="outdoor"] table.metadata-table :is(th, td:first-child) {
+  border-bottom-color: var(--border-edge);
+}
+
+:root[data-scheme="outdoor"]
+  :is(table.data-table, table.console-table)
+  tr:is(.hovered, .selected):not(.warning, .error)
+  td {
+  background-color: var(--accent-soft);
+}
+
+:root[data-scheme="outdoor"] .lap-best {
+  color: var(--accent);
+}
+
+:root[data-scheme="outdoor"] .lap-personal {
+  color: var(--status-live);
+}
+
+:root[data-scheme="outdoor"] :is(canvas.car-dynamics-canvas, div.points-background) {
+  background-color: var(--surface-panel);
+  border-color: var(--border-edge);
+}
+
+:root[data-scheme="outdoor"] body.mobile-layout div.car-dynamics-canvas-container {
+  background-color: var(--surface-panel);
+}
+
+:root[data-scheme="outdoor"] :is(.graph-inline-controls, .lap-axis-mode option) {
+  background-color: var(--surface-panel);
+}
+
+:root[data-scheme="outdoor"] .trackside-tile {
+  background-color: var(--surface-panel);
+}
+
+:root[data-scheme="outdoor"] .trackside-tile[data-severity="warn"] {
+  background-color: color-mix(in srgb, var(--status-warn) 11%, var(--surface-panel));
+}
+
+:root[data-scheme="outdoor"] .trackside-tile[data-severity="critical"] {
+  background-color: color-mix(in srgb, var(--status-critical) 11%, var(--surface-panel));
+}
+
+/* A faded reading is unreadable in sunlight, so stale shows as the muted color and its words */
+:root[data-scheme="outdoor"] .trackside-tile[data-freshness="stale"] :is(.trackside-reading, .trackside-details) {
+  opacity: 1;
+  color: var(--text-secondary);
+}
+
+:root[data-scheme="outdoor"] .cells-monitor {
+  --cells-normal: #527292;
+  --cells-limit: var(--status-critical);
+  --cells-stale: #a8a8a8;
+  --cells-muted: var(--text-secondary);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-scheme="outdoor"] .cells-monitor {
+    --cells-normal: #a9c8e6;
+    --cells-stale: #a097ad;
+  }
+}
+
+/* Download Runs popup */
+:root[data-scheme="outdoor"] {
+  --shutdown: var(--status-critical);
+  --warning: var(--status-warn);
+  --ok: var(--status-live);
+  --info: var(--text-primary);
+  --open: var(--accent);
+}
+
+:root[data-scheme="outdoor"] :is(div.file-list, div.day) {
+  background-color: var(--surface-workspace);
+}
+
+:root[data-scheme="outdoor"] div.file-list {
+  box-shadow: inset 0 -1px var(--border-seam);
+}
+
+:root[data-scheme="outdoor"] div.day,
+:root[data-scheme="outdoor"] div.run :is(.numbers, .length, .size, .no-summary, .status.incomplete, .fault-line .more),
+:root[data-scheme="outdoor"] div.run.parked .what,
+:root[data-scheme="outdoor"] :is(div.loading-older, p.dialog-text),
+:root[data-scheme="outdoor"] div.fault-list .fault-line :is(.more),
+:root[data-scheme="outdoor"] div.fault-list .fault-line + .fault-line::before {
+  color: var(--text-secondary);
+}
+
+:root[data-scheme="outdoor"] :is(div.run, div.filler).even {
+  background-color: var(--surface-panel);
+}
+
+:root[data-scheme="outdoor"] div.run:not(.selected, .dim):hover {
+  background-color: var(--surface-raised);
+}
+
+:root[data-scheme="outdoor"] div.run.selected {
+  background-color: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+:root[data-scheme="outdoor"] div.run.dim {
+  opacity: 1;
+  color: var(--text-secondary);
+}
+
+:root[data-scheme="outdoor"] div.dialog {
+  background-color: var(--surface-panel);
+}
+
+:root[data-scheme="outdoor"] div.dialog-buttons button {
+  border-color: var(--border-edge);
+}
+
+/* Lite's own page: menus, the popup frame, the loading shell and the safe areas around the hub */
+:root[data-scheme="outdoor"] .popup-menu :is(.popup-menu--container, .popup-menu--submenu-content) {
+  color: var(--text-primary);
+  background: var(--surface-panel);
+  border-color: var(--border-edge);
+}
+
+:root[data-scheme="outdoor"]
+  .popup-menu
+  .popup-menu--container
+  :is(.popup-menu--item, .popup-menu--submenu):is(:hover, :focus, :active) {
+  background: var(--surface-raised);
+}
+
+:root[data-scheme="outdoor"] .popup-menu .popup-menu--item-separator {
+  background-color: var(--border-seam);
+}
+
+:root[data-scheme="outdoor"] iframe.popup-frame {
+  background-color: var(--surface-workspace);
+  border-color: var(--border-edge);
+}
+
+:root[data-scheme="outdoor"] div.side-bar-loading-background {
+  background-color: var(--surface-panel);
+}
+
+:root[data-scheme="outdoor"] div.too-small {
+  background-color: var(--surface-workspace);
+}
+
+:root[data-scheme="outdoor"] body.phone-hub {
+  background-color: var(--surface-panel);
+}
+
+/* The strip behind the iOS status bar text, which is white in light mode */
+@media (prefers-color-scheme: light) {
+  :root[data-scheme="outdoor"] body::before {
+    background-color: var(--daylight-navy);
+  }
+}

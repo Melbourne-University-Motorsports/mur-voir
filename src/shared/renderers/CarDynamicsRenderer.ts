@@ -9,6 +9,7 @@
 // unchanged; the g circle and damper readouts are added at the end.
 
 import { NeonColors_RedStart } from "../Colors";
+import { colorSchemeKey, themeColor } from "../ColorScheme";
 import { clientSize, isDarkMode, prepareCanvas, setStyle } from "../domWrite";
 import { RobotVelocities, Rotation2d } from "../geometry";
 import { transformPx, wrapRadians } from "../util";
@@ -42,7 +43,7 @@ export default class CarDynamicsRenderer implements TabRenderer {
     // Exit if render state unchanged
     const dimensions = clientSize(this.CONTAINER);
     const isLight = !isDarkMode();
-    let renderState: any[] = [...dimensions, isLight, window.devicePixelRatio, command];
+    let renderState: any[] = [...dimensions, isLight, colorSchemeKey(), window.devicePixelRatio, command];
     let renderStateString = JSON.stringify(renderState);
     if (renderStateString === this.lastRenderState) {
       return;
@@ -61,7 +62,7 @@ export default class CarDynamicsRenderer implements TabRenderer {
     context.lineCap = "round";
     context.lineJoin = "round";
     let centerPx: [number, number] = [size / 2, size / 2];
-    let strokeColor = isLight ? this.BLACK_COLOR : this.WHITE_COLOR;
+    let strokeColor = themeColor("--canvas-ink", isLight ? this.BLACK_COLOR : this.WHITE_COLOR);
 
     // Calculate component dimensions
     let frameWidthPx = size * 0.3 * Math.min(command.frameAspectRatio, 1);

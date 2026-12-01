@@ -8,6 +8,7 @@
 import Preferences from "./shared/Preferences";
 
 const THEME = document.getElementById("theme") as HTMLInputElement;
+const COLOR_SCHEME = document.getElementById("colorScheme") as HTMLInputElement;
 const ROBOT_ADDRESS = document.getElementById("robotAddress") as HTMLInputElement;
 const DBC_FOLDER = document.getElementById("dbcFolder") as HTMLInputElement;
 const LIVE_SUBSCRIBE_MODE = document.getElementById("liveSubscribeMode") as HTMLInputElement;
@@ -49,6 +50,7 @@ window.addEventListener("message", (event) => {
           break;
       }
       THEME.value = oldPrefs.theme;
+      COLOR_SCHEME.value = oldPrefs.colorScheme;
       ROBOT_ADDRESS.value = oldPrefs.robotAddress;
       DBC_FOLDER.value = oldPrefs.dbcFolder;
       LIVE_SUBSCRIBE_MODE.value = oldPrefs.liveSubscribeMode;
@@ -73,6 +75,7 @@ window.addEventListener("message", (event) => {
 
           let newPrefs: Preferences = {
             theme: theme,
+            colorScheme: COLOR_SCHEME.value === "outdoor" ? "outdoor" : "standard",
             robotAddress: ROBOT_ADDRESS.value,
             liveMode: oldPrefs.liveMode,
             liveSubscribeMode: liveSubscribeMode,

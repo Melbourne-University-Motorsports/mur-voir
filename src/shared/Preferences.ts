@@ -6,10 +6,12 @@
 // at the root directory of this project.
 
 import { MQTTSettings, normaliseMQTTSettings } from "../hub/dataSources/mqtt/MQTTConfig";
+import { ColorScheme } from "./ColorScheme";
 
 /** A set of application preferences. */
 export default interface Preferences {
   theme: "light" | "dark" | "system";
+  colorScheme: ColorScheme;
   robotAddress: string;
   liveMode: string; // Live source ID (see LiveSourceRegistry), empty for the default source
   liveSubscribeMode: "low-bandwidth" | "logging";
@@ -25,6 +27,7 @@ export default interface Preferences {
 
 export const DEFAULT_PREFS: Preferences = {
   theme: "system",
+  colorScheme: "standard",
   robotAddress: "",
   liveMode: "",
   liveSubscribeMode: "low-bandwidth",
@@ -48,6 +51,9 @@ export function mergePreferences(basePrefs: Preferences, newPrefs: object) {
   }
   if ("theme" in newPrefs && (newPrefs.theme === "light" || newPrefs.theme === "dark" || newPrefs.theme === "system")) {
     basePrefs.theme = newPrefs.theme;
+  }
+  if ("colorScheme" in newPrefs && (newPrefs.colorScheme === "standard" || newPrefs.colorScheme === "outdoor")) {
+    basePrefs.colorScheme = newPrefs.colorScheme;
   }
   if ("address" in newPrefs && typeof newPrefs.address === "string") {
     // Migrate from v1

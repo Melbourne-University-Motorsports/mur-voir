@@ -5,7 +5,8 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { ensureChartContrast, ensureThemeContrast } from "../../shared/Colors";
+import { ensureThemeContrast } from "../../shared/Colors";
+import { colorSchemeKey } from "../../shared/ColorScheme";
 import { axisDisplayUnit, formatChannelValue } from "../../shared/display/ChannelProfile";
 import { isDarkMode } from "../../shared/domWrite";
 import { formatSignedSeconds, heldValueAt, sectorDeltaText } from "../../shared/laps/LapAnalysis";
@@ -513,7 +514,7 @@ export default class LineGraphController implements TabController {
       for (const item of sourceList.getState()) {
         if (!item.visible) continue;
         const label = tileLabel(log.getMetadataString(item.logKey), item.logKey, item.dbcSignal);
-        const color = ensureChartContrast(item.options.color, dark);
+        const color = ensureThemeContrast(item.options.color, dark);
         const value = Number.isFinite(time) ? this.getPreview(item.logKey, time, cache, unitCache, filter) ?? "—" : "—";
         items.push({ label, color, value, axis });
       }
@@ -523,7 +524,7 @@ export default class LineGraphController implements TabController {
     for (const item of this.discreteSourceList.getState()) {
       if (!item.visible || item.type === "alerts") continue;
       const label = tileLabel(log.getMetadataString(item.logKey), item.logKey, item.dbcSignal);
-      const color = ensureChartContrast(item.options.color, dark);
+      const color = ensureThemeContrast(item.options.color, dark);
       let value = "—";
       if (Number.isFinite(time)) {
         const range = log.getRange(item.logKey, time, time);
@@ -669,7 +670,6 @@ export default class LineGraphController implements TabController {
     const akitTimestampField = AKIT_TIMESTAMP_KEYS.find((key) => log.getField(key) !== null);
     const dark = isDarkMode();
     const mobile = isMobileLayout();
-    const contrast = mobile ? ensureChartContrast : ensureThemeContrast;
     const edge = Math.max(timeRange[1], logRange[1]);
     const gapsByKey = new Map<string, ReturnType<TraceGapCache["update"]>>();
     const gapState = [...leftSources, ...rightSources].map(({ logKey, type }) => {
@@ -711,6 +711,7 @@ export default class LineGraphController implements TabController {
         timeRange,
         log.getTimestampDisplayOffset(),
         dark,
+        colorSchemeKey(),
         mobile,
         log.getMetadataVersion(),
         revisions,
@@ -825,7 +826,7 @@ export default class LineGraphController implements TabController {
           return value < -max ? -max : value > max ? max : value;
         };
         const fieldStyle = {
-          color: contrast(fieldItem.options.color, dark),
+          color: ensureThemeContrast(fieldItem.options.color, dark),
           type: fieldItem.type as LineGraphRendererCommand_NumericField["type"],
           size: (fieldItem.options.size ?? "normal") as LineGraphRendererCommand_NumericField["size"],
           hasUnit
@@ -1179,7 +1180,7 @@ export default class LineGraphController implements TabController {
       discreteFieldsCommand.push({
         timestamps: data.timestamps,
         values: data.values,
-        color: contrast(fieldItem.options.color, dark),
+        color: ensureThemeContrast(fieldItem.options.color, dark),
         type: fieldItem.type as "stripes" | "graph",
         toggleReference: toggleReference
       });

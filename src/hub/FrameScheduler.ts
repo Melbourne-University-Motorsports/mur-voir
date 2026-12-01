@@ -23,6 +23,7 @@
  * compositing entirely.
  */
 
+import { onColorSchemeChange } from "../shared/ColorScheme";
 import { LAYOUT_SIZE_EVENT } from "../shared/domWrite";
 
 export type FramePace = "display" | "scroll" | "live" | "idle";
@@ -174,4 +175,8 @@ function listen() {
   window.addEventListener(LAYOUT_SIZE_EVENT, () => invalidateFrames());
   // Icon and canvas colours follow the theme
   window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", wake);
+  onColorSchemeChange(() => {
+    invalidateFrames();
+    wakeFrames();
+  });
 }

@@ -18,6 +18,7 @@ import {
   classifyCell,
   voltageColor
 } from "../Cells";
+import { onColorSchemeChange } from "../ColorScheme";
 import TabRenderer from "./TabRenderer";
 
 export default class CellsRenderer implements TabRenderer {
@@ -77,6 +78,9 @@ export default class CellsRenderer implements TabRenderer {
       { signal }
     );
     this.theme.addEventListener("change", () => this.draw(), { signal });
+    onColorSchemeChange(() => {
+      if (!signal.aborted) this.draw();
+    });
     this.resize = new ResizeObserver(() => this.draw());
     this.resize.observe(this.canvas);
   }

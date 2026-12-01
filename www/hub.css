@@ -18,6 +18,42 @@
   --loading-glow-progress: 1;
 }
 
+/* Standard colors of the title row, live status and stale values (mur-voir). theme-outdoor.css overrides them. */
+:root {
+  --tab-track: #e3e3e3;
+  --tab-selected: #fff;
+  --tab-hover: #0000000f;
+  --live-live: #1d7a2c;
+  --live-stale: #835600;
+  --live-replay: #555;
+  --live-connecting: #666;
+  --live-offline: #c4161c;
+  --live-replay-border: #9a9a9a;
+  --live-replay-fill: #fff;
+  --live-replay-hover: #eee;
+  --live-cursor: #777;
+  --field-muted: #777;
+  --field-caution: #835600;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tab-track: #3a3a3a;
+    --tab-selected: #68686a;
+    --tab-hover: #ffffff14;
+    --live-live: lightgreen;
+    --live-stale: #f5c242;
+    --live-replay: #ddd;
+    --live-connecting: #aaa;
+    --live-offline: #ff7b72;
+    --live-replay-border: #777;
+    --live-replay-fill: #333;
+    --live-replay-hover: #444;
+    --live-cursor: #999;
+    --field-muted: #999;
+    --field-caution: #f5c242;
+  }
+}
+
 /* Title bar layout */
 
 div.title-bar {
@@ -580,7 +616,7 @@ span.field-item-age {
     sans-serif;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: #777;
+  color: var(--field-muted);
   cursor: help;
 }
 span.field-item-freshness[hidden],
@@ -599,31 +635,19 @@ span.field-item-age {
   text-align: right;
 }
 div.field-value.stale {
-  color: #777;
+  color: var(--field-muted);
 }
 div.field-value.stale svg {
   opacity: 0.4;
 }
 div.field-value.stale span.field-item-freshness,
 span.field-item-unsync {
-  color: #835600;
+  color: var(--field-caution);
 }
 span.field-item-unsync {
   cursor: help;
   font-style: normal;
 }
-@media (prefers-color-scheme: dark) {
-  span.field-item-freshness,
-  span.field-item-age,
-  div.field-value.stale {
-    color: #999;
-  }
-  div.field-value.stale span.field-item-freshness,
-  span.field-item-unsync {
-    color: #f5c242;
-  }
-}
-
 /* Dragged items */
 
 #dragItem {
@@ -689,13 +713,11 @@ div.title-drag-gutter {
 }
 
 div.tab-segments {
-  --segment-track: #e3e3e3;
-  --segment-selected: #fff;
   position: relative;
   min-width: 0;
   padding: 2px;
   border-radius: 7px;
-  background-color: var(--segment-track);
+  background-color: var(--tab-track);
   -webkit-app-region: no-drag;
 }
 
@@ -727,13 +749,13 @@ div.tab-bar-shadow-right {
 div.tab-bar-shadow-left {
   left: 0px;
   border-radius: 7px 0 0 7px;
-  background-image: linear-gradient(to right, var(--segment-track) 15%, transparent);
+  background-image: linear-gradient(to right, var(--tab-track) 15%, transparent);
 }
 
 div.tab-bar-shadow-right {
   right: 0px;
   border-radius: 0 7px 7px 0;
-  background-image: linear-gradient(to left, var(--segment-track) 15%, transparent);
+  background-image: linear-gradient(to left, var(--tab-track) 15%, transparent);
 }
 
 div.tab-bar-drag-highlight {
@@ -793,11 +815,11 @@ div.setting-blocks div.split div:focus {
 }
 
 div.tab.tab-hovered {
-  background-color: #0000000f;
+  background-color: var(--tab-hover);
 }
 
 div.tab.tab-selected {
-  background-color: var(--segment-selected, #fff);
+  background-color: var(--tab-selected);
   box-shadow:
     0 1px 2px #0003,
     0 0 0 0.5px #00000014;
@@ -816,19 +838,6 @@ button.tab-overflow[hidden] {
 
 button.tab-overflow > img {
   width: 18px;
-}
-
-@media (prefers-color-scheme: dark) {
-  div.tab-segments {
-    --segment-track: #3a3a3a;
-    --segment-selected: #68686a;
-  }
-  div.tab.tab-hovered {
-    background-color: #ffffff14;
-  }
-  div.tab.tab-selected {
-    background-color: var(--segment-selected, #68686a);
-  }
 }
 
 /* Tab control buttons */
@@ -860,7 +869,7 @@ button.close img {
 /* Live status control: each state has its own shape and word, so colour is not the only cue (mur-voir) */
 
 div.live-control {
-  --live-colour: #1d7a2c;
+  --live-colour: var(--live-live);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -877,19 +886,19 @@ div.live-control [hidden] {
 }
 
 div.live-control[data-state="stale"] {
-  --live-colour: #835600;
+  --live-colour: var(--live-stale);
 }
 
 div.live-control[data-state="replay"] {
-  --live-colour: #555;
+  --live-colour: var(--live-replay);
 }
 
 div.live-control[data-state="connecting"] {
-  --live-colour: #666;
+  --live-colour: var(--live-connecting);
 }
 
 div.live-control[data-state="offline"] {
-  --live-colour: #c4161c;
+  --live-colour: var(--live-offline);
 }
 
 button.live-button {
@@ -921,12 +930,12 @@ div.live-control[data-state="live"] button.live-button {
 }
 
 div.live-control[data-state="replay"] button.live-button {
-  border-color: #9a9a9a;
-  background-color: #fff;
+  border-color: var(--live-replay-border);
+  background-color: var(--live-replay-fill);
 }
 
 div.live-control[data-state="replay"] button.live-button:hover {
-  background-color: #eee;
+  background-color: var(--live-replay-hover);
 }
 
 span.live-dot {
@@ -957,35 +966,7 @@ span.live-note {
 span.live-cursor {
   min-width: 5ch;
   font-weight: normal;
-  color: #777;
-}
-
-@media (prefers-color-scheme: dark) {
-  div.live-control {
-    --live-colour: lightgreen;
-  }
-  div.live-control[data-state="stale"] {
-    --live-colour: #f5c242;
-  }
-  div.live-control[data-state="replay"] {
-    --live-colour: #ddd;
-  }
-  div.live-control[data-state="connecting"] {
-    --live-colour: #aaa;
-  }
-  div.live-control[data-state="offline"] {
-    --live-colour: #ff7b72;
-  }
-  div.live-control[data-state="replay"] button.live-button {
-    border-color: #777;
-    background-color: #333;
-  }
-  div.live-control[data-state="replay"] button.live-button:hover {
-    background-color: #444;
-  }
-  span.live-cursor {
-    color: #999;
-  }
+  color: var(--live-cursor);
 }
 
 /* Timeline */
@@ -2137,24 +2118,23 @@ div.source-list button.mobile-add-field {
 
 body.mobile-layout {
   color-scheme: light;
-  --phone-workspace: #f5f2ea;
-  --phone-panel: #fffdf7;
-  --phone-raised: #eae6dc;
-  --phone-ink: #182332;
-  --phone-muted: #424e5f;
-  --phone-seam: #cbc5b8;
-  --phone-edge: #79786e;
-  --phone-active: #005d7c;
-  --phone-active-fill: #dcecf0;
-  --phone-live: #176b42;
+  --phone-workspace: #fff;
+  --phone-panel: #f4f4f4;
+  --phone-raised: #e9e9e9;
+  --phone-ink: #222;
+  --phone-muted: #5c5c5c;
+  --phone-seam: #ddd;
+  --phone-edge: #767676;
+  --phone-active: #3a5fd0;
+  --phone-active-fill: #dde5fb;
   --phone-tile-radius: 8px;
   --phone-transport-height: 44px;
 
   --trackside-background: var(--phone-panel);
   --trackside-border: var(--phone-seam);
   --trackside-muted: var(--phone-muted);
-  --trackside-critical: #9d2525;
-  --trackside-warn: #784400;
+  --trackside-critical: #b3261e;
+  --trackside-warn: #8a5a00;
   --mv-control-bg: var(--phone-panel);
   --mv-control-border: var(--phone-edge);
   --mv-control-fg: var(--phone-ink);
@@ -2439,7 +2419,7 @@ body.mobile-layout div.tab-strip {
 }
 
 body.mobile-layout div.tab-segments {
-  --segment-track: var(--trackside-background);
+  --tab-track: var(--trackside-background);
   flex: 1 1 0;
   padding: 0;
   border-radius: 0;
@@ -3439,19 +3419,18 @@ body.mobile-layout
 @media (prefers-color-scheme: dark) {
   body.mobile-layout {
     color-scheme: dark;
-    --phone-workspace: #343e49;
-    --phone-panel: #424e5b;
-    --phone-raised: #4d5b68;
-    --phone-ink: #f5f8fb;
-    --phone-muted: #d7e0e9;
-    --phone-seam: #627281;
-    --phone-edge: #8d9cab;
-    --phone-active: #9bdffc;
-    --phone-active-fill: #385a6d;
-    --phone-live: #a2e6b5;
-    --mv-control-accent: #376f8b;
-    --trackside-critical: #ffb4ac;
-    --trackside-warn: #ffd58a;
+    --phone-workspace: #222;
+    --phone-panel: #292929;
+    --phone-raised: #3a3a3a;
+    --phone-ink: #eee;
+    --phone-muted: #aaa;
+    --phone-seam: #444;
+    --phone-edge: #8a8a8a;
+    --phone-active: #8ea8f5;
+    --phone-active-fill: #333d5e;
+    --mv-control-accent: #446ce3;
+    --trackside-critical: #ff7b72;
+    --trackside-warn: #ffb938;
   }
 }
 

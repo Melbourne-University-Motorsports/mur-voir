@@ -24,7 +24,8 @@ import {
   shell,
   TitleBarOverlay,
   TouchBar,
-  TouchBarSlider
+  TouchBarSlider,
+  webContents
 } from "electron";
 import fs from "fs";
 import jsonfile from "jsonfile";
@@ -129,10 +130,30 @@ function sendMessage(window: BrowserWindow, name: string, data?: any): boolean {
   return true;
 }
 
+/**
+ * Marks a window's page with the color scheme. The stylesheets and canvases follow that attribute, so this covers
+ * the hub, satellites and every popup, and applies without a reload.
+ */
+function applyPageColorScheme(contents: Electron.WebContents) {
+  if (contents.isDestroyed() || !contents.getURL().startsWith("file:") || !fs.existsSync(PREFS_FILENAME)) return;
+  const outdoor = (jsonfile.readFileSync(PREFS_FILENAME) as Preferences).colorScheme === "outdoor";
+  contents
+    .executeJavaScript(
+      outdoor
+        ? 'document.documentElement.setAttribute("data-scheme", "outdoor")'
+        : 'document.documentElement.removeAttribute("data-scheme")'
+    )
+    .catch(() => {});
+}
+app.on("web-contents-created", (_, contents) => {
+  contents.on("dom-ready", () => applyPageColorScheme(contents));
+});
+
 /** Sends the current preferences to all windows (including USB menu bar setting) */
 function sendAllPreferences() {
   let data: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
   nativeTheme.themeSource = data.theme;
+  webContents.getAllWebContents().forEach(applyPageColorScheme);
   hubWindows.forEach((window) => {
     if (!window.isDestroyed()) {
       sendMessage(window, "set-preferences", data);
@@ -2702,7 +2723,7 @@ function openPreferences(parentWindow: Electron.BrowserWindow) {
   }
 
   const width = 400;
-  const optionRows = 12;
+  const optionRows = 13;
   const titleRows = 2;
   const height = optionRows * 27 + titleRows * 34 + 54;
   prefsWindow = new BrowserWindow({

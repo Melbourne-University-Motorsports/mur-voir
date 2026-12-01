@@ -176,18 +176,18 @@
           right: 0;
           top: 0;
           height: var(--safe-top);
-          background-color: #182332;
+          background-color: #222;
         }
       }
 
       /* Shows in the safe areas. Matches the hub's mobile title bar and tab bar (--phone-panel). */
       body.phone-hub {
-        background-color: #fffdf7;
+        background-color: #f4f4f4;
       }
 
       @media (prefers-color-scheme: dark) {
         body.phone-hub {
-          background-color: #424e5b;
+          background-color: #292929;
         }
       }
 
@@ -283,6 +283,12 @@
     </style>
     <script>
       const LOCAL_STORAGE_KEY = "AdvantageScopeLite/sidebar-width";
+      // The saved color scheme, before the first paint
+      try {
+        if (JSON.parse(window.localStorage.getItem("AdvantageScopeLite/prefs"))?.colorScheme === "outdoor") {
+          document.documentElement.setAttribute("data-scheme", "outdoor");
+        }
+      } catch {}
       // Update side bar width for loading background
       let width = window.localStorage.getItem(LOCAL_STORAGE_KEY);
       if (width !== null) {
