@@ -590,9 +590,9 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     if (received !== undefined) return Math.max(0, (Date.now() - received) / 1000);
     const lastSeen = this.availability.get(path)?.lastSeenNs;
     if (!lastSeen) return null;
-    const seconds = Number(BigInt(lastSeen)) / 1e9;
-    const now = Date.now() / 1000;
-    return Math.max(0, now - seconds);
+    // Subtract whole milliseconds. In float seconds, an age of exactly 60 s can come out just under 60
+    const seenMs = Number(BigInt(lastSeen) / 1000000n);
+    return Math.max(0, (Date.now() - seenMs) / 1000);
   }
 
   isFieldUnsynchronised(key: string): boolean {
