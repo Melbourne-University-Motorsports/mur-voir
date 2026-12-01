@@ -26,6 +26,7 @@ const HELP = `Usage: npm run screenshot -- [options]
   --size <WxH>         window content size in CSS pixels (default 1600x1000)
   --scale <n>          device pixel ratio (default: the display's, 2 on Retina)
   --theme <t>          light, dark or system (default dark)
+  --scheme <s>         standard or outdoor color scheme (default standard)
   --log <file>         open a log file
   --mock               start the mock backend (seed 1, lap counter) and connect live
   --mock-args=<args>   extra mock backend flags, e.g. --mock-args="--fault-demo --unsync"
@@ -36,6 +37,7 @@ const HELP = `Usage: npm run screenshot -- [options]
                        A returned value prints as [eval] <json>
   --wait <ms>          settle time before each capture (default 1500)
   --satellites         also capture satellite windows
+  --menu <label>       click the application menu item starting with this label, e.g. Settings
   --window <page>      also capture each popup window showing this page, e.g. download.html
                        (open it first, e.g. --eval "window.sendMainMessage('open-download-runs')")
   --window-eval <js>   run JavaScript in those popup windows before capturing (may await); repeatable
@@ -52,6 +54,7 @@ const { values: opts } = parseArgs({
     size: { type: "string", default: "1600x1000" },
     scale: { type: "string" },
     theme: { type: "string", default: "dark" },
+    scheme: { type: "string", default: "standard" },
     log: { type: "string" },
     mock: { type: "boolean", default: false },
     "mock-args": { type: "string", default: "" },
@@ -60,6 +63,7 @@ const { values: opts } = parseArgs({
     eval: { type: "string", multiple: true, default: [] },
     wait: { type: "string", default: "1500" },
     satellites: { type: "boolean", default: false },
+    menu: { type: "string" },
     window: { type: "string" },
     "window-eval": { type: "string", multiple: true, default: [] },
     "user-data": { type: "string" },
@@ -79,6 +83,7 @@ const fail = (message) => {
 const [width, height] = opts.size.split("x").map(Number);
 if (!(width >= 320 && height >= 400)) fail("--size must be WxH, at least 320x400");
 if (!["light", "dark", "system"].includes(opts.theme)) fail("--theme must be light, dark or system");
+if (!["standard", "outdoor"].includes(opts.scheme)) fail("--scheme must be standard or outdoor");
 if (opts.layout && opts.layout !== "trackside") fail("--layout only supports trackside");
 if (opts.log && !fs.existsSync(opts.log)) fail("no such log file: " + opts.log);
 const wait = Number(opts.wait);
@@ -98,7 +103,7 @@ const userData = opts["user-data"]
 fs.mkdirSync(userData, { recursive: true });
 const prefsFile = path.join(userData, "prefs.json");
 const prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : {};
-fs.writeFileSync(prefsFile, JSON.stringify({ ...prefs, theme: opts.theme }));
+fs.writeFileSync(prefsFile, JSON.stringify({ ...prefs, theme: opts.theme, colorScheme: opts.scheme }));
 
 async function freePort() {
   const server = net.createServer().listen(0, "127.0.0.1");
@@ -207,6 +212,24 @@ try {
   for (const script of opts.eval) {
     const result = await hub.evaluate(`(async () => { ${script} })()`);
     if (result !== undefined) console.log("[eval] " + JSON.stringify(result));
+  }
+
+  if (opts.menu) {
+    const clicked = await app.evaluate(({ BrowserWindow, Menu }, label) => {
+      const find = (items) => {
+        for (const item of items) {
+          if (item.label.startsWith(label)) return item;
+          const found = item.submenu && find(item.submenu.items);
+          if (found) return found;
+        }
+        return null;
+      };
+      const item = find(Menu.getApplicationMenu().items);
+      const hub = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().endsWith("/hub.html"));
+      item?.click(undefined, hub, hub.webContents);
+      return item !== null;
+    }, opts.menu);
+    if (!clicked) throw new Error(`no menu item starting with "${opts.menu}"`);
   }
 
   if (opts.window) {
