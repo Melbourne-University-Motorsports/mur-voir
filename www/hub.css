@@ -345,10 +345,7 @@ div.viewer {
 
 div.side-bar-title {
   position: relative;
-  margin-top: 5px;
-  margin-bottom: 5px;
-  margin-left: 18px;
-  margin-right: 18px;
+  padding: 5px 18px;
   height: 20px;
 
   font-size: 12px;
@@ -360,6 +357,12 @@ div.side-bar-title {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Drags the window like the title bar above it. Drag regions ignore scroll clipping and a zero width, so only
+   while the line sits there in full (mur-voir) */
+div.side-bar:not(.scrolled, .collapsed) div.side-bar-title {
+  -webkit-app-region: drag;
 }
 
 div.side-bar-search-container {
@@ -705,9 +708,10 @@ div.tab-strip {
   gap: 4px;
 }
 
-/* Title bar that stays free to drag the window by, however many tabs there are */
+/* Gap before the playback buttons. With the sidebar open its top drags the window, so the tabs run almost to
+   the buttons; closed, this stays 48px of title bar to drag by, however many tabs there are */
 div.title-drag-gutter {
-  flex: 0 0 48px;
+  flex: 0 0 calc(48px - var(--show-side-bar) * 38px);
   align-self: stretch;
   -webkit-app-region: drag;
 }
@@ -718,11 +722,10 @@ div.tab-segments {
   padding: 2px;
   border-radius: 7px;
   background-color: var(--tab-track);
-  -webkit-app-region: no-drag;
 }
 
 div.tab-bar {
-  height: 22px;
+  height: 26px;
   /* Room for the selected segment's shadow inside the scrolled area */
   margin: -1px;
   padding: 1px;
@@ -774,7 +777,9 @@ div.tab-bar-drag-highlight[hidden] {
   display: none;
 }
 
+/* Lies over the tabs and takes their clicks, so it is what opts out of window dragging */
 div.tab-bar-scroll {
+  -webkit-app-region: no-drag;
   position: absolute;
   inset: 2px;
   overflow: scroll;
@@ -792,14 +797,14 @@ div.tab-bar-scroll-content {
 
 div.tab {
   display: inline-block;
-  height: 22px;
-  padding: 0 10px;
+  height: 26px;
+  padding: 0 14px;
   border-radius: 5px;
   vertical-align: top;
 
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 22px;
+  line-height: 26px;
   text-align: center;
   white-space: nowrap;
 
@@ -827,7 +832,7 @@ div.tab.tab-selected {
 
 button.tab-overflow {
   flex: none;
-  width: 22px;
+  width: 24px;
   height: 26px;
   -webkit-app-region: no-drag;
 }
@@ -837,14 +842,14 @@ button.tab-overflow[hidden] {
 }
 
 button.tab-overflow > img {
-  width: 18px;
+  width: 20px;
 }
 
 /* Tab control buttons */
 
 div.title-controls {
   flex: none;
-  height: 28px;
+  height: 26px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -853,8 +858,8 @@ div.title-controls {
 
 button.tab-control {
   flex: none;
-  height: 28px;
-  width: 28px;
+  height: 26px;
+  width: 26px;
 }
 
 button.tab-control[hidden],
@@ -874,7 +879,7 @@ div.live-control {
   align-items: center;
   gap: 6px;
   margin-right: 5px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -905,8 +910,8 @@ button.live-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 22px;
-  padding: 0 9px;
+  height: 26px;
+  padding: 0 10px;
   border: 1px solid var(--live-colour);
   border-radius: 5px;
   font: inherit;
