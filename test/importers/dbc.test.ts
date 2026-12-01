@@ -8,8 +8,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BUNDLED_DBCS } from "../../src/hub/dataSources/can/BundledDBCs";
-import { getSignalKey } from "../../src/hub/dataSources/can/CANKeys";
 import { DBCSet, decodeSignal, extractRaw, parseDBC, sortDBCFiles } from "../../src/hub/dataSources/can/DBC";
+import { signalKey } from "../../src/hub/dataSources/can/SignalCatalogue";
 
 const TEST_DBC = `VERSION ""
 
@@ -138,10 +138,7 @@ test("bundled DBCs parse and merge by ID", () => {
   const position = pedal.signals.find((s) => s.name === "PEDAL_Position1")!;
   // 10 bits at 0, scale 0.1: 1000 → 100.0 %
   assert.equal(decodeSignal(position, Uint8Array.from([0xe8, 0x03, 0, 0, 0, 0, 0, 0])), 100);
-  assert.equal(
-    getSignalKey(pedal, position, () => false),
-    "PEDALBOX/PEDAL_Position1"
-  );
+  assert.equal(signalKey(0, pedal.name, position.name), "/vehicles/mur27/can0/pedal_status/pedal_position1");
   // ENNOID uses 29-bit IDs
   assert.ok(set.getAll().some((m) => m.extended && m.name.startsWith("ENNOID_")));
   // Telemetry IDs win over the dashboard DBC that mirrors them

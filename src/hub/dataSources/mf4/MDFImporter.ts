@@ -12,6 +12,7 @@ import { reportOnce } from "../../../shared/report";
 import { setMetadata } from "../ImporterUtil";
 import { CandumpIndex, DATA_STRIDE, FLAG_EXTENDED } from "../can/Candump";
 import { BusDBCs, createCandumpImporter } from "../can/CandumpImporter";
+import { bmsKey } from "../can/SignalCatalogue";
 import { Attachment, Channel, Group, MDF, rawValue, sample, timestamp } from "./MDF";
 
 /** `bus<id>_<name>.dbc`: a DBC snapshot for the bus whose CAN_DataFrame.BusChannel is <id>. */
@@ -102,9 +103,11 @@ export function createMDFImporter() {
       if (group.channels.some((c) => c.name.startsWith("CAN_"))) continue;
       for (const channel of group.channels) {
         if (channel.kind === 2 || channel.kind === 3) continue;
-        let key = group.name + "/" + channel.name;
+        // BMS values the car logged take their live key; other channels stay under their group
+        const base = /^lvb\d+\./.test(channel.name) ? bmsKey(channel.name) : group.name + "/" + channel.name;
+        let key = base;
         let suffix = 2;
-        while (fields.has(key)) key = group.name + "/" + channel.name + "_" + suffix++;
+        while (fields.has(key)) key = base + "_" + suffix++;
         fields.set(key, { group, channel });
         const type =
           channel.type === 10

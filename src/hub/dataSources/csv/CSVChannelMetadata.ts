@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import { DBCDatabase, DBCSignal } from "../can/DBC";
+import { ResolvedName, signalMetadata } from "../can/SignalCatalogue";
 
 /** Match qualified message/signal names, falling back to unambiguous signal names. */
 export function matchDBCChannel(name: string, databases: DBCDatabase[]): DBCSignal | undefined {
@@ -23,9 +24,10 @@ export function csvChannelMetadata(
   name: string,
   unit: string | null | undefined,
   databases: DBCDatabase[],
-  sidecar: Record<string, Record<string, string>> = {}
+  sidecar: Record<string, Record<string, string>> = {},
+  resolved?: ResolvedName
 ) {
-  const signal = matchDBCChannel(name, databases);
+  const signal = resolved?.field?.signal ?? matchDBCChannel(name, databases);
   const suffix = name.split(/[./]/).slice(-2).join(".");
   const leaf = name.split(/[./]/).at(-1)!;
   const enumLabels =
@@ -33,6 +35,19 @@ export function csvChannelMetadata(
     sidecar[suffix] ??
     sidecar[leaf] ??
     (signal?.valueTable ? Object.fromEntries(signal.valueTable) : undefined);
+  if (resolved?.field) {
+    const {
+      unit: dbcUnit,
+      min,
+      max,
+      scale,
+      ...metadata
+    } = signalMetadata(resolved.field.message, resolved.field.signal);
+    // A column named by its live path may hold the publisher's SI values (an exported live log), so the
+    // DBC's unit and range can't be assumed for it.
+    const dbc = resolved.isLivePath ? {} : { unit: dbcUnit, min, max, scale };
+    return { ...metadata, ...dbc, ...(unit ? { unit } : {}), enumLabels, column: name };
+  }
   return {
     dbcSignal: signal?.name,
     comment: signal?.comment,

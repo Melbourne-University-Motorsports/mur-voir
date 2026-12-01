@@ -1520,10 +1520,11 @@ try {
   await shot("lite_runs_live", true);
   await runsPopup.locator('[data-choice="replace"]').click();
   await page.locator(".popup-frame").waitFor({ state: "hidden" });
-  await frame.waitForFunction(() => window.log.getFieldKeys().some((key) => key.includes("INVERTER")));
+  await frame.waitForFunction(() => window.log.getFieldKeys().some((key) => key.includes("inv_motorposition")));
   // The run file carries bus 0's DBC snapshots; the inverter fields keep their keys and say which DBC decoded them.
   const inverterDbc = await frame.evaluate(
-    () => JSON.parse(window.log.getMetadataString("INVERTER/INV_MotorSpeedRPM") || "{}").dbc
+    () =>
+      JSON.parse(window.log.getMetadataString("/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm") || "{}").dbc
   );
   assert.equal(inverterDbc, "bus0_Cascadia_PM100DZ.dbc", "Decoded with the run's attached DBC");
   await page.waitForFunction((name) => new URL(location.href).searchParams.get("run") === name, runName);
@@ -1551,13 +1552,13 @@ try {
     .catch(() => {});
   const runFrame = () => runPage.frames().find((frame) => frame.url().endsWith("hub.html"));
   await runPage.waitForFunction(() => document.querySelector(".hub-frame").contentWindow.window.log !== undefined);
-  await runFrame().waitForFunction(() => window.log.getFieldKeys().some((key) => key.includes("INVERTER")));
+  await runFrame().waitForFunction(() => window.log.getFieldKeys().some((key) => key.includes("inv_motorposition")));
   assert.equal(new URL(runPage.url()).searchParams.get("run"), runName);
   assert.equal(new URL(runPage.url()).searchParams.get("vehicle"), "mur27");
   await runPage.frameLocator(".hub-frame").locator(".copy-run-link").waitFor({ state: "visible" });
   await runPage.waitForTimeout(1500); // time for a late live auto-start to show up
   assert.deepEqual(runSockets, [], "No live connection while a ?run= link opens");
-  await runFrame().waitForFunction(() => window.log.getFieldKeys().some((key) => key.includes("INVERTER")));
+  await runFrame().waitForFunction(() => window.log.getFieldKeys().some((key) => key.includes("inv_motorposition")));
   assert.equal(new URL(runPage.url()).searchParams.get("run"), runName, "The linked run is still open");
 
   // With no live data arriving, Open opens straight away without asking.

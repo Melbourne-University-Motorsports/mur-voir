@@ -36,8 +36,9 @@ beginning; incomplete trailing lines wait for a newline. A small trailing-conten
 check detects truncate-and-refill between polls, unless the checked bytes are
 identical. Polling cannot recover contents overwritten before a poll.
 
-Topics are `mur/signal/<NODE>/<Signal>` for bundled DBC matches, matching the JSONL
-importer regardless of CAN bus number. Other dotted names become slash paths.
+Topics are `mur/signal/` followed by the signal's key without its leading slash, as the
+JSONL importer names it: `vehicles/mur27/can<bus>/<message>/<signal>` for CAN signals and
+`vehicles/mur27/bms/<name>` for BMS values.
 Enums publish the DBC label and a numeric `/raw` child. MQTT direct attaches bundled
 DBC metadata (including units) to canonical signal paths. JSON payloads are
 `{"t":"<exact Unix nanoseconds>","v":<value>}`; integer JSONL timestamps are quoted

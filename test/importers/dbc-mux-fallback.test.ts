@@ -28,7 +28,8 @@ const OLD_ENNOID = BUNDLED_DBCS["vendor/ENNOID_BMS.dbc"].replace(
   (_, head: string, tail: string) => `${head}8${tail}${FLAT_VCELL.join("\n")}\n`
 );
 const VCELL_ID = 0x290a;
-const cellKey = (cell: number) => "ENNOID/ENNOID_CellV" + cell.toString().padStart(3, "0");
+const VCELL = "/vehicles/mur27/can0/ennoid_vcell/ennoid_cellv";
+const cellKey = (cell: number) => VCELL + cell.toString().padStart(3, "0");
 const cellMillivolts = (cell: number) => (cell === 108 ? -1 : 3300 + cell);
 
 /** The ENNOID DBC with ENNOID_VCell multiplexed by CellIndex, as mur-msgs will ship it. */
@@ -88,7 +89,7 @@ function burst(ifaces: string[]): CandumpIndex {
 function open(ifaces: string[], busDBCs: BusDBCs, folder: Uint8Array | null = MUX_FOLDER) {
   const importer = createCandumpImporter();
   const log = importer.start([null, null, null, folder], burst(ifaces), busDBCs);
-  const cells = log.getFieldKeys().filter((key) => key.startsWith("ENNOID/ENNOID_CellV"));
+  const cells = log.getFieldKeys().filter((key) => key.startsWith(VCELL));
   importer.decode(cells);
   const values = (key: string) => log.getNumber(key, -Infinity, Infinity)!.values.map((v) => Math.round(v * 1e4) / 1e4);
   const meta = JSON.parse(log.getString("Metadata/Import", -Infinity, Infinity)!.values[0]);
@@ -96,7 +97,7 @@ function open(ifaces: string[], busDBCs: BusDBCs, folder: Uint8Array | null = MU
 }
 
 const ALL_CELLS = Array.from({ length: 108 }, (_, i) => cellKey(i + 1)).sort();
-const OLD_CELLS = ["ENNOID/ENNOID_CellV0", "ENNOID/ENNOID_CellV1", "ENNOID/ENNOID_CellV2"];
+const OLD_CELLS = [VCELL + "0", VCELL + "1", VCELL + "2"];
 
 test("an old run's flat ENNOID_VCell snapshot decodes with the multiplexed default definition", () => {
   const { cells, values, meta, log } = open(["can0"], { can0: { "bus0_ENNOID_BMS.dbc": OLD_ENNOID } });
@@ -117,8 +118,8 @@ test("both definitions flat: the attached one decodes, as before", () => {
   const attached = OLD_ENNOID.replace(/\(0\.001,0\)/g, "(0.01,0)");
   const { cells, values, meta } = open(["can0"], { can0: { "bus0_ENNOID_BMS.dbc": attached } }, FLAT_FOLDER);
   assert.deepEqual(cells, OLD_CELLS);
-  assert.equal(values("ENNOID/ENNOID_CellV0").length, 36, "Every group lands in the same three fields");
-  assert.equal(values("ENNOID/ENNOID_CellV0")[0], 33.01, "Scaled by the snapshot");
+  assert.equal(values(VCELL + "0").length, 36, "Every group lands in the same three fields");
+  assert.equal(values(VCELL + "0")[0], 33.01, "Scaled by the snapshot");
   assert.deepEqual(meta.dbcsByBus.can0, { from: "attached", files: ["bus0_ENNOID_BMS.dbc"] });
 });
 

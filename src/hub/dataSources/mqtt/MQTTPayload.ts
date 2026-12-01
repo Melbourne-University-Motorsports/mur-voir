@@ -6,41 +6,10 @@
 // at the root directory of this project.
 
 import { reportOnce } from "../../../shared/report";
-import { BUNDLED_DBCS } from "../can/BundledDBCs";
-import { getSignalKey, getUnknownFrameKey } from "../can/CANKeys";
-import { DBCSet, DBCSignal, decodeSignal, extractRaw, parseDBC, sortDBCFiles } from "../can/DBC";
+import { decodeCANFrame, LiveValue } from "../can/CANFrame";
+import { resolveSignalName } from "../can/SignalCatalogue";
 import { MQTTSettings } from "./MQTTConfig";
 
-export interface MQTTValue {
-  path: string;
-  value: number | string | boolean | Uint8Array;
-  tNs: string | null;
-  metadata?: Record<string, unknown>;
-}
-export const mqttDBC = new DBCSet();
-sortDBCFiles(Object.keys(BUNDLED_DBCS)).forEach((name) => mqttDBC.add(parseDBC(BUNDLED_DBCS[name], name)));
-const keys = new Map<DBCSignal, string>();
-const metadata = new Map<string, Record<string, unknown>>();
-mqttDBC.getAll().forEach((message) =>
-  message.signals.forEach((signal) => {
-    const path = getSignalKey(message, signal, (key) => metadata.has(key));
-    keys.set(signal, path);
-    metadata.set(path, {
-      dbcSignal: signal.name,
-      unit: signal.unit,
-      message: message.name,
-      node: message.transmitter,
-      comment: signal.comment,
-      scale: signal.factor,
-      min: signal.min,
-      max: signal.max,
-      values: signal.valueTable ? Object.fromEntries(signal.valueTable) : undefined
-    });
-  })
-);
-export function mqttMetadata(path: string): Record<string, unknown> | undefined {
-  return metadata.get(path);
-}
 /** Integer strings preserve Unix nanoseconds exactly; numeric seconds may include a fraction. */
 export function mqttTimestamp(value: unknown): string | null {
   if (typeof value === "string" && /^\d{15,}$/.test(value)) return BigInt(value).toString();
@@ -56,8 +25,12 @@ export function mqttTimestamp(value: unknown): string | null {
 const scalar = (v: unknown): v is number | string | boolean =>
   typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v));
 const clean = (s: string) => s.replace(/^\/+|\/+$/g, "");
-export function parseMQTTPayload(topic: string, bytes: Uint8Array, settings: MQTTSettings): MQTTValue[] {
+export function parseMQTTPayload(topic: string, bytes: Uint8Array, settings: MQTTSettings): LiveValue[] {
   if (settings.mode === "raw-can") return decodeMQTTCAN(bytes, settings.timestampPrefix);
+  // A topic that names a CAN signal lands on the catalogue's field.
+  return parseTopic(topic, bytes, settings).map((v) => ({ ...v, path: resolveSignalName(v.path)?.key ?? v.path }));
+}
+function parseTopic(topic: string, bytes: Uint8Array, settings: MQTTSettings): LiveValue[] {
   const prefix = settings.topic
     .split("/")
     .slice(
@@ -106,7 +79,7 @@ export function parseMQTTPayload(topic: string, bytes: Uint8Array, settings: MQT
     name !== "t" && scalar(value) ? [{ path: clean(path + "/" + name), value, tNs: mqttTimestamp(obj.t) }] : []
   );
 }
-export function decodeMQTTCAN(bytes: Uint8Array, timestampPrefix: boolean): MQTTValue[] {
+export function decodeMQTTCAN(bytes: Uint8Array, timestampPrefix: boolean): LiveValue[] {
   const offset = timestampPrefix ? 8 : 0;
   if (bytes.length !== offset + 13) return [];
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -118,26 +91,4 @@ export function decodeMQTTCAN(bytes: Uint8Array, timestampPrefix: boolean): MQTT
   const dlc = bytes[offset + 4];
   if (dlc > 8) return [];
   return decodeCANFrame(id, extended, bytes.subarray(offset + 5, offset + 5 + dlc), tNs);
-}
-
-/** Decodes one CAN data frame with the bundled DBCs into `<NODE>/<Signal>` values (enums also at `/raw`). */
-export function decodeCANFrame(id: number, extended: boolean, data: Uint8Array, tNs: string | null): MQTTValue[] {
-  const message = mqttDBC.get(id, extended);
-  if (!message) return [{ path: getUnknownFrameKey(id, extended), value: data, tNs }];
-  const mux = message.signals.find((signal) => signal.isMultiplexor);
-  return message.signals.flatMap<MQTTValue>((signal) => {
-    if (signal.multiplexValue !== null && mux && extractRaw(mux, data) !== signal.multiplexValue) return [];
-    const value = decodeSignal(signal, data);
-    if (value === null) return [];
-    const path = keys.get(signal)!;
-    if (signal.valueTable) {
-      let raw = extractRaw(signal, data)!;
-      if (signal.signed && raw >= 2 ** (signal.length - 1)) raw -= 2 ** signal.length;
-      return [
-        { path, value: signal.valueTable.get(raw) ?? raw.toString(), tNs, metadata: metadata.get(path) },
-        { path: path + "/raw", value: raw, tNs }
-      ];
-    }
-    return [{ path, value, tNs, metadata: metadata.get(path) }];
-  });
 }
