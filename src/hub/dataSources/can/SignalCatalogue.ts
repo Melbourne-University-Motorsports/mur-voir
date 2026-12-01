@@ -292,11 +292,12 @@ export function resolveSignalName(name: string, catalogue = bundledCatalogue()):
   const parts = base.split(/[./]/);
   const signal = parts[parts.length - 1];
   const done = (key: string, field?: CatalogueSignal) => ({ key: key + raw, field, isLivePath: false });
-  const bus = parts[0].match(/^can([01])$/);
+  const bus = parts[0].match(/^can(\d+)$/);
   if (bus && parts.length === 3) {
-    const hint = Number(bus[1]) as Bus;
+    const hint = bus[1] === "0" ? 0 : bus[1] === "1" ? 1 : null;
     const field = catalogue.find(signal, hint, parts[1]);
-    return done(field?.key ?? signalKey(hint, parts[1], signal), field);
+    if (field !== undefined) return done(field.key, field);
+    return hint === null ? undefined : done(signalKey(hint, parts[1], signal));
   }
   const field = catalogue.find(signal, null, parts[parts.length - 2]);
   if (field === undefined || parts.length > 3) return undefined;
@@ -306,4 +307,13 @@ export function resolveSignalName(name: string, catalogue = bundledCatalogue()):
     (prefixes.length === 1 && (prefixes[0] === field.message.name || catalogue.isSender(signal, prefixes[0]))) ||
     (prefixes.length === 2 && prefixes[1] === field.message.name && catalogue.isSender(signal, prefixes[0]));
   return matches ? done(field.key, field) : undefined;
+}
+
+/**
+ * The key for a base-station sample name, as JSONL logs and the radio bridge give them:
+ * `can<bus>.<Message>.<Signal>`, or else a BMS value's name.
+ */
+export function resolveSampleName(name: string): { key: string; field?: CatalogueSignal } {
+  if (!/^can\d+\./.test(name)) return { key: bmsKey(name) };
+  return resolveSignalName(name) ?? { key: name.replace(/\./g, "/") };
 }

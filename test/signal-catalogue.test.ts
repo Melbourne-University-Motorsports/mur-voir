@@ -18,6 +18,7 @@ import {
   bundledCatalogue,
   dbcFileBus,
   inferBuses,
+  resolveSampleName,
   resolveSignalName
 } from "../src/hub/dataSources/can/SignalCatalogue";
 import { createMDFImporter } from "../src/hub/dataSources/mf4/MDFImporter";
@@ -219,6 +220,13 @@ test("an interface takes the bus whose own IDs it carries", () => {
   const swapped = inferBuses(catalogue, [...ids("can1", 0x100, 0x240), ...ids("can0", 0x240)]);
   assert.deepEqual([swapped.get("can1"), swapped.get("can0")], [0, 1]);
   assert.equal(inferBuses(catalogue, ids("vcan0", 0x240)).get("vcan0"), null);
+});
+
+test("a base-station bus the car doesn't have is neither BMS nor an invented live path", () => {
+  assert.equal(resolveSampleName("can2.ECU_DashData.ECU_AccuSOC").key, SOC);
+  assert.equal(resolveSampleName("can2.Other.Thing").key, "can2/Other/Thing");
+  assert.equal(resolveSampleName("can1.New.NEW_Signal").key, "/vehicles/mur27/can1/new/new_signal");
+  assert.equal(resolveSampleName("lvb0.voltage").key, "/vehicles/mur27/bms/lvb0/voltage");
 });
 
 test("names that aren't CAN signals are left alone", () => {
