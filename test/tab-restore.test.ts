@@ -9,7 +9,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import LayoutStore from "../src/hub/LayoutStore";
 import { HUB_TABS } from "../src/hub/TabRegistry";
+import { PhoneShell } from "../src/hub/PhoneShell";
 import Tabs from "../src/hub/Tabs";
+import type { TabsShellHost } from "../src/hub/TabsShell";
 import { SATELLITE_TABS } from "../src/shared/SatelliteTabs";
 import TabType, { filterRestorableTabs, getAllTabTypes, getTabDescriptor, NEW_TAB_TYPES } from "../src/shared/TabType";
 
@@ -160,14 +162,8 @@ test("a width change leaves the tab bar where it is unless it would hide the sel
 
 test("the phone's added Trackside tab brings the bundled limits", () => {
   const layout = new LayoutStore();
-  const tabs = Object.assign(Object.create(Tabs.prototype), {
-    layout,
-    tabList: [],
-    selectedTab: 0,
-    addTab() {},
-    restoreTab() {}
-  });
-  tabs.selectMobileDefault();
+  const host = { layout, tabList: [], getSelectedTab: () => 0, addTab() {}, restoreTab() {} };
+  PhoneShell.prototype.chooseTab(host as unknown as TabsShellHost);
   const key = "/vehicles/mur27/can1/ecu_dashdata/ecu_accutempmax";
   assert.deepEqual(layout.getLimits(key), { high: 60, highUnit: "celsius" });
 });
