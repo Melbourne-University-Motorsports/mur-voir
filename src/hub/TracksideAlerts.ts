@@ -19,6 +19,7 @@ import {
   tileState
 } from "../shared/Trackside";
 import { setHidden, setText } from "../shared/domWrite";
+import { liveClock } from "./FrameScheduler";
 import { isMobileLayout } from "./MobileLayout";
 
 export type TracksideAlertSource = { key: string; dbcSignal?: string; low?: number; high?: number };
@@ -97,7 +98,7 @@ function alertEntries(configs: TracksideAlertSource[][]) {
 }
 
 export function updateTracksideAlerts(element: HTMLElement, configs: TracksideAlertSource[][]) {
-  const liveTime = window.selection.getCurrentLiveTime();
+  const liveTime = liveClock.time();
   const time = liveTime ?? window.selection.getRenderTime() ?? window.log.getTimestampRange()[1];
   const provider = window.liveStatus;
   const summary = provider?.getLiveStatus();
