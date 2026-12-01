@@ -1,0 +1,967 @@
+/*
+  Copyright (c) 2021-2026 Littleton Robotics
+  http://github.com/Mechanical-Advantage
+
+  Use of this source code is governed by a BSD
+  license that can be found in the LICENSE file
+  at the root directory of this project.
+*/
+
+/* Tab content and controls: the renderer and controls panes, source lists, setting blocks and each tab type's
+  controls. */
+
+/* Tab layout */
+
+/* The tab bar hides unselected tabs with the hidden attribute. A tab's own display rule
+   must never undo that (0.5.0 showed the Cells controls on every tab this way). */
+div.renderer-content > [hidden],
+div.controls-content > [hidden] {
+  display: none !important;
+}
+
+div.renderer-content {
+  position: absolute;
+  left: 0%;
+  width: 100%;
+  top: calc(4px + var(--show-timeline) * 42px);
+  bottom: var(--tab-controls-height);
+  z-index: 1;
+}
+
+div.controls-content {
+  position: absolute;
+  left: 0%;
+  width: 100%;
+  bottom: 0%;
+  height: var(--tab-controls-height);
+  box-shadow: 0px 0px 3px 2px #00000022;
+  background-color: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.controls-content {
+    box-shadow: 0px 0px 0px 0.7px #000;
+    background-color: #222;
+  }
+}
+
+div.controls-handle {
+  position: absolute;
+  left: 0%;
+  width: 100%;
+  bottom: calc(var(--tab-controls-height) - 5px);
+  height: calc(20px - (var(--show-tab-controls) * 10px));
+
+  z-index: 9;
+  cursor: row-resize;
+}
+
+/* Source list */
+
+div.source-list {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 50%;
+  height: 50%;
+}
+
+div.source-list div.title {
+  position: absolute;
+  top: 0px;
+  height: 30px;
+  left: 0px;
+  right: 0px;
+
+  text-align: center;
+  font-size: 16px;
+  line-height: 30px;
+  font-weight: bold;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+div.source-list button.edit,
+div.source-list button.clear,
+div.source-list button.help {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  transform: translate(50%, -50%);
+
+  width: 25px;
+  height: 25px;
+}
+
+div.source-list button.clear img {
+  transform: translate(-50%, -50%) scale(85%);
+}
+
+div.source-list button.help {
+  right: 40px;
+}
+
+div.source-list div.list {
+  position: absolute;
+  top: 30px;
+  bottom: 0px;
+  left: 0px;
+  right: 0px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+div.source-list div.item {
+  position: relative;
+  width: 100%;
+  height: 30px;
+  border-top: 1px solid #eee;
+  box-sizing: border-box;
+}
+
+div.source-list div.item:first-child {
+  border-top: none;
+}
+
+div.source-list div.item:last-child {
+  border-bottom: 1px solid #eee;
+}
+
+#dragItem div.source-list div.item {
+  border: none;
+}
+
+div.source-list div.item.child {
+  border-top: none;
+}
+
+div.source-list div.item.parent-highlight {
+  box-shadow: -0.5px 0px 3px 2px #00ff00bb inset;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.source-list div.item {
+    border-top: 1px solid #333;
+  }
+
+  div.source-list div.item:last-child {
+    border-bottom: 1px solid #333;
+  }
+}
+
+div.source-list button {
+  position: absolute;
+  width: 25px;
+  height: 25px;
+}
+
+div.source-list button.type {
+  top: 15px;
+  left: 15px;
+  transform: translate(-50%, -50%);
+}
+
+div.source-list div.item.child button.type {
+  left: 40px;
+}
+
+/* A mask, not an <object>: each SVG <object> is a subframe that runs the full rendering lifecycle every frame */
+div.source-list button.type span.type-icon {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(75%);
+  -webkit-mask: var(--type-icon) center / contain no-repeat;
+  mask: var(--type-icon) center / contain no-repeat;
+}
+
+div.source-list div.hidden button.type,
+div.source-list div.hidden div.type-name,
+div.source-list div.hidden div.key-container,
+div.source-list div.hidden img.value-symbol,
+div.source-list div.hidden div.value {
+  opacity: 0.4;
+}
+
+div.source-list div.type-name {
+  position: absolute;
+  top: 0px;
+  height: 30px;
+  left: 30px;
+  max-width: calc(100% - 30px - 55px);
+
+  font-weight: bold;
+  font-size: 14px;
+  line-height: 30px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+div.source-list div.item.child div.type-name {
+  left: 55px;
+}
+
+div.source-list div.key-container {
+  position: absolute;
+  top: 0px;
+  height: 30px;
+  left: calc(30px + var(--type-width));
+  max-width: calc(100% - 31px - var(--type-width) - 55px);
+
+  text-align: right;
+  direction: rtl;
+  font-size: 14px;
+  line-height: 30px;
+
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+div.source-list div.item.child div.key-container {
+  left: calc(55px + var(--type-width));
+  max-width: calc(100% - 31px - 25px - var(--type-width) - 55px);
+}
+
+div.source-list div.key-container span {
+  unicode-bidi: plaintext;
+}
+
+div.source-list button.remove {
+  top: 15px;
+  right: 15px;
+  transform: translate(50%, -50%);
+}
+
+div.source-list button.hide {
+  top: 15px;
+  right: 40px;
+  transform: translate(50%, -50%);
+}
+
+div.source-list img.value-symbol {
+  position: absolute;
+  top: 32px;
+  left: 32px;
+  height: 11px;
+  width: 11px;
+
+  /* https://codepen.io/sosuke/pen/Pjoqqp */
+  filter: invert(43%) sepia(0%) saturate(2564%) hue-rotate(1deg) brightness(110%) contrast(107%);
+}
+
+div.source-list div.item.child img.value-symbol {
+  left: 57px;
+}
+
+div.source-list div.value {
+  contain: strict;
+  position: absolute;
+  top: 30px;
+  height: 15px;
+  left: 45px;
+  right: 0px;
+
+  color: #777;
+  user-select: text;
+  font-size: 14px;
+  line-height: 15px;
+  padding: 0px 4px 0px 2px;
+
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+div.source-list div.item.child div.value {
+  left: 70px;
+}
+
+div.source-list div.drag-highlight,
+.trackside-drag-highlight {
+  position: absolute;
+  z-index: 11;
+  background-color: lightgreen;
+  opacity: 25%;
+  user-select: none;
+  pointer-events: none;
+}
+
+div.source-list img.hand-icon {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 15px);
+  transform: translate(-50%, -50%);
+  width: 60px;
+  pointer-events: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.source-list img.hand-icon {
+    filter: invert(100%);
+  }
+}
+
+/* Setting blocks */
+
+div.setting-blocks div {
+  display: block;
+}
+
+div.setting-blocks div.title {
+  height: 20px;
+  width: 100%;
+  text-align: left;
+  font-size: 0px;
+  line-height: 20px;
+  font-weight: bold;
+
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+div.setting-blocks div.input {
+  width: 100%;
+  min-height: 40px;
+  text-align: center;
+  font-size: 0px;
+}
+
+div.setting-blocks.fix-first div.input:nth-child(2) {
+  height: 40px;
+}
+
+div.setting-blocks.fix-first div.input:nth-child(4),
+div.setting-blocks.fix-first div.input:nth-child(6) {
+  height: calc((100% - 105px) / 2);
+  max-height: 120px;
+}
+
+div.setting-blocks.fix-first div.input.tall {
+  height: calc(100% - 85px);
+  max-height: 100px;
+}
+
+div.setting-block.fix-second div.input:nth-child(2),
+div.setting-blocks.fix-second div.input:nth-child(4) {
+  height: 40px;
+}
+
+div.setting-blocks.fix-second div.input:nth-child(6) {
+  height: calc(100% - 145px);
+  max-height: 120px;
+}
+
+div.setting-block.fix-third div.input:nth-child(2),
+div.setting-blocks.fix-third div.input:nth-child(4),
+div.setting-blocks.fix-third div.input:nth-child(6) {
+  height: 40px;
+}
+
+div.setting-blocks div.full,
+div.setting-blocks div.half,
+div.setting-blocks div.percent-70,
+div.setting-blocks div.percent-30 {
+  display: inline-block;
+  height: 100%;
+  font-size: 16px;
+  text-align: center;
+
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+div.setting-blocks div.full {
+  width: 100%;
+}
+
+div.setting-blocks div.half {
+  width: 50%;
+}
+
+div.setting-blocks div.percent-70 {
+  width: 70%;
+}
+
+div.setting-blocks div.percent-30 {
+  width: 30%;
+}
+
+div.setting-blocks div.split {
+  position: relative;
+  left: 50%;
+  top: 8px;
+  height: 65%;
+  width: 80%;
+  transform: translateX(-50%);
+  font-size: 0px;
+}
+
+div.setting-blocks div.split div {
+  position: relative;
+  display: inline-block;
+  height: 100%;
+  box-sizing: border-box;
+  vertical-align: top;
+
+  transition:
+    background-color 0.2s ease-in-out,
+    border 0.2s ease-in-out;
+  background-color: #eee;
+  border: 1px solid #aaa;
+}
+
+div.setting-blocks div.split-3 div {
+  width: calc(100% / 3);
+}
+
+div.setting-blocks div.split-2 div {
+  width: calc(100% / 2);
+}
+
+div.setting-blocks div.split-1 div {
+  width: 60%;
+}
+
+div.setting-blocks div.split div img {
+  position: relative;
+  top: 50%;
+  width: 60%;
+  height: 60%;
+  object-fit: contain;
+  transform: translateY(-50%);
+}
+
+div.setting-blocks div.split div span {
+  position: relative;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 1;
+  background-color: #000;
+  color: #eee;
+  opacity: 0.85;
+  transform: translateY(-50%);
+
+  transition:
+    background-color 0.2s ease-in-out,
+    color 0.2s ease-in-out;
+}
+
+div.setting-blocks div.split div:first-child {
+  border-top-left-radius: 10px;
+  border-bottom-left-radius: 10px;
+}
+
+div.setting-blocks div.split div:last-child {
+  border-top-right-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+
+div.setting-blocks div.split div:hover {
+  background-color: #ddd;
+}
+
+div.setting-blocks div.split div:hover span {
+  color: #ddd;
+}
+
+div.setting-blocks div.split div.selected {
+  background-color: #aaa;
+  border: 1px solid #222;
+}
+
+div.setting-blocks div.split div.selected span {
+  color: #aaa;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.setting-blocks div.split div {
+    background-color: #444;
+    border: 1px solid #666;
+  }
+
+  div.setting-blocks div.split div:hover {
+    background-color: #555;
+  }
+
+  div.setting-blocks div.split div.selected {
+    background-color: #888;
+    border: 1px solid #eee;
+  }
+
+  div.setting-blocks div.split div img.invertable {
+    filter: invert(100%);
+  }
+
+  div.setting-blocks div.split div span {
+    background-color: #fff;
+    color: #444;
+  }
+
+  div.setting-blocks div.split div:hover span {
+    color: #555;
+  }
+
+  div.setting-blocks div.split div.selected span {
+    color: #888;
+  }
+}
+
+div.setting-blocks > div:first-child {
+  margin-top: 5px;
+}
+
+div.setting-blocks div.field > div {
+  position: relative;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+div.setting-blocks select.field-select {
+  height: 24px;
+}
+
+div.setting-blocks a.field-source {
+  padding: 5px;
+  font-size: 14px;
+}
+
+div.setting-blocks input {
+  margin: 5px;
+  width: 70%;
+  text-align: center;
+}
+
+div.setting-blocks select:not(.field-select) {
+  margin: 5px;
+  width: 70%;
+  height: 25px;
+}
+
+div.setting-blocks input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+div.setting-blocks input[type="number"]::-webkit-outer-spin-button,
+div.setting-blocks input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.setting-blocks div.split div img.lighten {
+    /* Lighten blue tone  */
+    filter: hue-rotate(-45deg) brightness(450%);
+  }
+}
+
+div.setting-blocks.frc .ftc-only {
+  display: none;
+}
+
+div.setting-blocks.ftc .frc-only {
+  display: none;
+}
+
+div.tab-centered {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+
+  text-align: center;
+  font-style: italic;
+}
+
+/* Line graph */
+
+div.line-graph-axis {
+  position: absolute;
+  top: 0%;
+  height: 100%;
+  width: calc(100% / 3);
+}
+
+div.line-graph-left {
+  left: 0%;
+}
+
+div.line-graph-right {
+  left: calc(100% / 3 * 2);
+}
+
+div.line-graph-discrete {
+  left: calc(100% / 3);
+  box-sizing: border-box;
+  border-left: 1px solid #ddd;
+  border-right: 1px solid #ddd;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.line-graph-discrete {
+    border-left: 1px solid black;
+    border-right: 1px solid black;
+  }
+}
+
+/* 2D Field */
+
+div.field-2d-sources {
+  position: absolute;
+  top: 0%;
+  height: 100%;
+  left: 0%;
+  width: 60%;
+  min-width: calc(100% - 250px);
+}
+
+div.field-2d-settings {
+  position: absolute;
+  top: 0%;
+  height: 100%;
+  right: 0%;
+  width: 40%;
+  max-width: 250px;
+  border-left: 1px solid #ddd;
+
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.field-2d-settings {
+    border-left: 1px solid black;
+  }
+}
+
+/* 3D Field */
+
+/* Statistics */
+
+div.stats-sources {
+  position: absolute;
+  top: 0%;
+  height: 100%;
+  left: 0%;
+  width: 60%;
+  min-width: calc(100% - 200px);
+}
+
+div.stats-settings {
+  position: absolute;
+  top: 0%;
+  height: 100%;
+  right: 0%;
+  width: 40%;
+  max-width: 200px;
+  border-left: 1px solid #ddd;
+
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.stats-settings {
+    border-left: 1px solid black;
+  }
+}
+
+/* Video */
+
+div.video-source {
+  position: absolute;
+  left: 0%;
+  top: 0%;
+  width: 30%;
+  height: 100%;
+  border-right: 1px solid #ddd;
+}
+
+div.video-synchronization {
+  position: absolute;
+  left: 30%;
+  top: 0%;
+  width: 70%;
+  height: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.video-source {
+    border-right: 1px solid black;
+  }
+}
+
+div.video-source > button {
+  position: absolute;
+  height: 70%;
+  width: 80%;
+  top: 15%;
+  left: 10%;
+  overflow: hidden;
+  background-color: #666666;
+}
+
+div.video-source > button > img {
+  max-height: 50%;
+  max-width: 50%;
+  transform: translate(-50%, -50%) scale(120%);
+  filter: brightness(0%) saturate(0%) invert(100%);
+}
+
+div.video-source > button:hover {
+  background-color: #565656;
+}
+
+div.video-source > button:active {
+  background-color: #464646;
+}
+
+div.video-timeline-section {
+  position: absolute;
+  left: 0%;
+  top: 0%;
+  width: 100%;
+  height: 50%;
+}
+
+div.video-timeline-section button {
+  height: 30px;
+  width: 30px;
+  left: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+div.video-timeline-container {
+  position: absolute;
+  right: 5px;
+  left: 40px;
+  top: 5px;
+  height: calc(100% - 10px);
+
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+input.video-timeline-slider {
+  position: absolute;
+  margin: 0px;
+  left: 0px;
+  width: 100%;
+  top: 0px;
+  height: 25px;
+
+  appearance: none;
+  background-color: #aaa;
+}
+
+/* Video tab is not used with Lite so Firefox support not required */
+
+input.video-timeline-slider::-webkit-slider-thumb {
+  appearance: none;
+  height: 25px;
+  width: 4px;
+  background: black;
+  cursor: pointer;
+}
+
+input.video-timeline-slider:disabled::-webkit-slider-thumb {
+  cursor: initial;
+}
+
+div.video-timeline-marker-container {
+  position: absolute;
+  bottom: 0px;
+  height: calc(100% - 25px);
+  left: 0px;
+  right: 0px;
+  background-color: #888;
+}
+
+div.video-timeline-marker-container div {
+  position: absolute;
+  height: 100%;
+  background-color: #00f;
+}
+
+div.video-timeline-controls {
+  position: absolute;
+  left: 0%;
+  top: 50%;
+  width: 100%;
+  height: 50%;
+  text-align: center;
+}
+
+div.video-timeline-controls button {
+  top: 50%;
+  height: 30px;
+  width: 30px;
+  transform: translateY(-50%);
+}
+
+/* Points, Driver Inputs and Car Dynamics */
+
+div.points-sources,
+div.driver-inputs-sources,
+div.car-dynamics-sources {
+  position: absolute;
+  top: 0%;
+  height: 100%;
+  left: 0%;
+  width: 60%;
+  min-width: calc(100% - 200px);
+}
+
+div.points-settings,
+div.driver-inputs-settings,
+div.car-dynamics-settings {
+  position: absolute;
+  top: 0%;
+  height: 100%;
+  right: 0%;
+  width: 40%;
+  max-width: 200px;
+  border-left: 1px solid #ddd;
+
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.points-settings,
+  div.driver-inputs-settings,
+  div.car-dynamics-settings {
+    border-left: 1px solid black;
+  }
+}
+
+/* Give the stock split buttons a definite height for their percentage-sized icons. */
+div.car-dynamics-settings div.input {
+  height: 40px;
+}
+
+/* A role's long path keeps its last part, as stock source lists do, and a role can't be hidden. */
+.line-graph-axis.lap-sources.source-list .key-container {
+  max-width: calc(100% - 31px - var(--type-width) - 30px);
+  height: 30px;
+  text-align: right;
+  direction: rtl;
+  line-height: 30px;
+}
+.line-graph-axis.lap-sources.source-list .key-container span {
+  display: inline;
+}
+.lap-sources.source-list button.hide {
+  display: none;
+}
+div.trackside-sources {
+  inset: 10px;
+  width: calc(100% - 20px);
+  height: calc(100% - 20px);
+}
+.trackside-alerts {
+  position: absolute;
+  top: 38px;
+  left: var(--side-bar-width);
+  right: 0;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 5px 12px;
+  font-size: 13px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--trackside-critical);
+  background: color-mix(in srgb, var(--trackside-critical) 14%, var(--trackside-background));
+}
+.trackside-alerts[data-severity="warn"] {
+  color: var(--trackside-warn);
+  background: color-mix(in srgb, var(--trackside-warn) 14%, var(--trackside-background));
+}
+body.has-trackside-alerts div.viewer {
+  top: 66px;
+}
+
+.trackside-alerts {
+  z-index: 6;
+}
+
+.trackside-drag-highlight {
+  width: 12px;
+}
+
+div.source-list button.show-in-graph {
+  top: 15px;
+  right: 65px;
+  transform: translate(50%, -50%);
+}
+div.source-list button.show-in-graph[aria-pressed="false"] {
+  opacity: 0.4;
+}
+div.source-list .has-graph-toggle div.key-container {
+  max-width: calc(100% - 31px - var(--type-width) - 80px);
+}
+
+.cells-controls {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  overflow: auto;
+}
+.cells-controls section {
+  display: flex;
+  flex-direction: column;
+  min-height: 100px;
+  min-width: 0;
+}
+.cells-controls div.source-list {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: auto;
+  min-height: 56px;
+  flex: 1;
+}
+.cells-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  font-size: 11px;
+}
+.cells-options label {
+  white-space: nowrap;
+}
+.cells-options input {
+  width: 4em;
+  color: var(--mv-control-fg);
+  background: var(--mv-control-bg);
+  border: 1px solid var(--mv-control-border);
+  border-radius: 3px;
+}
+/* Sized like the stock video timeline lock; the global button style centres the icon */
+.cells-options button {
+  width: 24px;
+  height: 24px;
+}
+@media (max-width: 750px) {
+  .cells-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
