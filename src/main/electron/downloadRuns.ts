@@ -14,8 +14,8 @@ import path from "path";
 import { DownloadToMain, MainToDownload, MainToHub, ViewSource } from "../../shared/MainMessages";
 import { MessageData, NamedMessage } from "../../shared/NamedMessage";
 import { archiveBase, ArchiveClient, DEFAULT_VEHICLE, runLink, RunRef } from "../../shared/mur/archive";
-import { ArchiveJob, JobKind, JobSink } from "../../shared/mur/archiveJob";
 import { reportOnce } from "../../shared/report";
+import { ArchivePopup, SinkFactory } from "../common/archivePopup";
 import { WINDOW_ICON } from "./ElectronConstants";
 import { availableRunPath, clearRunCache, fileSink, isInRunCache, runCacheFolder } from "./runFiles";
 
@@ -38,7 +38,24 @@ export class DownloadRuns {
   private port: MessagePortMain | null = null;
   private parent: BrowserWindow | null = null;
   private parentId: number | null = null;
-  private job: ArchiveJob | null = null;
+  private readonly controller = new ArchivePopup({
+    send: (name, ...data) => this.send(name, ...data),
+    client: () => this.client(),
+    runRef: (name, client) => ({ vehicle: client?.vehicle ?? DEFAULT_VEHICLE, name }),
+    clientFor: (_run, listed) => listed,
+    downloadSinks: (names) => this.downloadSinks(names),
+    openSinks: (run) => this.openSinks(run),
+    runLink: (run) => runLink(run),
+    copyText: async (text) => {
+      clipboard.writeText(text);
+      return true;
+    },
+    close: () => this.popup?.close(),
+    opened: () => {
+      this.popup?.close();
+      if (this.parent !== null && !this.parent.isDestroyed()) this.parent.focus();
+    }
+  });
 
   constructor(sendToHub: SendToHub) {
     this.sendToHub = sendToHub;
@@ -109,8 +126,7 @@ export class DownloadRuns {
     popup.setMenuBarVisibility(false);
     popup.once("ready-to-show", () => popup.show());
     popup.on("closed", () => {
-      this.job?.cancel();
-      this.job = null;
+      this.controller.closed();
       this.port = null;
       if (this.popup === popup) this.popup = null;
       if (this.parentId !== null && parent.isDestroyed()) this.viewSources.delete(this.parentId);
@@ -138,64 +154,19 @@ export class DownloadRuns {
     }
   }
 
+  private handle(message: NamedMessage<DownloadToMain>) {
+    return this.controller.handle(message);
+  }
+
   /** The archive lives on the server the hub's MUR source connected to; null before any MUR connection. */
   private client(): ArchiveClient | null {
     const address = this.parentId === null ? null : this.viewSources.get(this.parentId)?.archiveAddress;
     return address ? new ArchiveClient(archiveBase(address)) : null;
   }
 
-  private async handle(message: NamedMessage<DownloadToMain>) {
-    const client = this.client();
-    if (client === null && ["load", "download", "open"].includes(message.name)) {
-      this.send("need-connection");
-      return;
-    }
-    switch (message.name) {
-      case "load":
-        try {
-          const page = await client!.listRuns({ before: message.data.before });
-          this.send("set-runs", { ...page, append: message.data.before !== null });
-        } catch (error) {
-          this.send("list-error", error instanceof Error ? error.message : String(error));
-        }
-        break;
-
-      case "download":
-        await this.download(client!, message.data);
-        break;
-
-      case "open":
-        await this.openRun(client!, message.data.name);
-        break;
-
-      case "retry":
-        if (this.job !== null && !this.job.running) void this.runJob(this.job);
-        break;
-
-      case "cancel-job":
-        this.job?.cancel();
-        this.job = null;
-        this.send("set-job", null);
-        break;
-
-      case "copy-link": {
-        const link = runLink({ vehicle: client?.vehicle ?? DEFAULT_VEHICLE, name: message.data });
-        clipboard.writeText(link);
-        this.send("link-copied", { ok: true, link });
-        break;
-      }
-
-      case "close":
-        this.popup?.close();
-        break;
-    }
-  }
-
   /** Asks where to save, like the old download window: a file for one run, a folder for several. */
-  private async download(client: ArchiveClient, names: string[]) {
-    if (this.popup === null || this.job?.running || names.length === 0) return;
-    let target: (name: string) => string | Promise<string>;
-    let destination: string;
+  private async downloadSinks(names: string[]): Promise<{ makeSink: SinkFactory; destination: string } | null> {
+    if (this.popup === null) return null;
     if (names.length === 1) {
       const result = await dialog.showSaveDialog(this.popup, {
         title: "Save run",
@@ -203,70 +174,37 @@ export class DownloadRuns {
         properties: ["createDirectory", "showOverwriteConfirmation", "dontAddToRecent"],
         filters: [{ name: "MF4 log", extensions: ["mf4"] }]
       });
-      if (result.canceled || !result.filePath) return;
+      if (result.canceled || !result.filePath) return null;
       const filePath = result.filePath;
-      target = () => filePath;
-      destination = path.basename(path.dirname(filePath));
-    } else {
-      const result = await dialog.showOpenDialog(this.popup, {
-        title: "Select save location for runs",
-        buttonLabel: "Save",
-        properties: ["openDirectory", "createDirectory", "dontAddToRecent"]
-      });
-      if (result.canceled || result.filePaths.length === 0) return;
-      const folder = result.filePaths[0];
-      // Several runs: never replace a file already there, use "<name> (1).mf4" instead.
-      target = (name) => availableRunPath(folder, name);
-      destination = path.basename(folder);
+      return { makeSink: () => fileSink(filePath), destination: path.basename(path.dirname(filePath)) };
     }
-    this.startJob(client, "download", names, async (name) => fileSink(await target(name)), destination);
+    const result = await dialog.showOpenDialog(this.popup, {
+      title: "Select save location for runs",
+      buttonLabel: "Save",
+      properties: ["openDirectory", "createDirectory", "dontAddToRecent"]
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    const folder = result.filePaths[0];
+    // Several runs: never replace a file already there, use "<name> (1).mf4" instead.
+    return {
+      makeSink: async (name) => fileSink(await availableRunPath(folder, name)),
+      destination: path.basename(folder)
+    };
   }
 
   /**
    * Fetches the run to a cache file and opens it in the parent hub, replacing what it shows. The main
    * process deletes the file once the hub has read it (see isCachedRun).
    */
-  private async openRun(client: ArchiveClient, name: string) {
-    if (this.job?.running) return;
+  private async openSinks(run: RunRef): Promise<SinkFactory> {
     await fs.promises.mkdir(this.cacheFolder, { recursive: true });
     const parent = this.parent;
-    const run: RunRef = { vehicle: client.vehicle, name };
-    this.startJob(client, "open", [name], () => {
+    return (name) => {
       const file = path.join(this.cacheFolder, name + ".mf4");
       return fileSink(file, async () => {
         if (parent === null || parent.isDestroyed()) return void (await fs.promises.rm(file, { force: true }));
         this.sendToHub(parent, "open-files", { files: [file], merge: false, run });
       });
-    });
-  }
-
-  private startJob(
-    client: ArchiveClient,
-    kind: JobKind,
-    names: string[],
-    makeSink: (name: string) => JobSink | Promise<JobSink>,
-    destination: string | null = null
-  ) {
-    this.job?.cancel();
-    const job = new ArchiveJob(
-      client,
-      kind,
-      names,
-      makeSink,
-      (state) => {
-        if (this.job === job) this.send("set-job", state);
-      },
-      destination
-    );
-    this.job = job;
-    void this.runJob(job);
-  }
-
-  private async runJob(job: ArchiveJob) {
-    const done = await job.run();
-    if (!done || this.job !== job || job.state.kind !== "open") return;
-    this.job = null;
-    this.popup?.close();
-    if (this.parent !== null && !this.parent.isDestroyed()) this.parent.focus();
+    };
   }
 }

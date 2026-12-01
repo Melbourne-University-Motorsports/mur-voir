@@ -27,12 +27,13 @@ import {
   withRunParam
 } from "../../shared/mur/archive";
 import type { CsvTableSetup } from "../../shared/mur/archiveCsv";
-import { ArchiveJob, JobKind, JobSink } from "../../shared/mur/archiveJob";
+import { JobKind, JobSink } from "../../shared/mur/archiveJob";
 import { MessageData, NamedMessage } from "../../shared/NamedMessage";
 import { SourceListConfig } from "../../shared/SourceListConfig";
 import { getNewTabDescriptors, getTabMenuLabel } from "../../shared/TabType";
 import { applyThemeMode, isDarkMode } from "../../shared/ThemeMode";
 import { formatDate, htmlEncode } from "../../shared/util";
+import { ArchivePopup } from "../common/archivePopup";
 import { EditRangeRequest, MainHost } from "../common/MainHost";
 import {
   cameraMenu,
@@ -74,7 +75,6 @@ const archiveClient = new ArchiveClient(archiveBase(window.location.origin));
 const clientFor = (vehicle: string) =>
   vehicle === archiveClient.vehicle ? archiveClient : new ArchiveClient(archiveClient.base, undefined, vehicle);
 let archivePort: MessagePort | null = null;
-let archiveJob: ArchiveJob | null = null;
 /** What the hub shows: live telemetry arriving, and the run open from the archive. */
 let viewSource: { live: boolean; run: RunRef | null } = { live: false, run: null };
 /** A run named by ?run= on load that hasn't opened yet; the URL keeps it until it opens or is abandoned. */
@@ -597,102 +597,35 @@ function memorySink(run: RunRef, kind: JobKind): JobSink {
   };
 }
 
-function startArchiveJob(kind: JobKind, names: string[], vehicle = archiveClient.vehicle) {
-  if (archiveJob?.running) return;
-  archiveJob?.cancel();
-  const job = new ArchiveJob(
-    clientFor(vehicle),
-    kind,
-    names,
-    (name) => memorySink({ vehicle, name }, kind),
-    (state) => {
-      if (archiveJob === job) sendToArchive(archivePort, "set-job", state);
-    },
-    kind === "download" ? "Downloads" : null
-  );
-  archiveJob = job;
-  popupRequiresForceClose = true;
-  void runArchiveJob(job);
-}
-
-async function runArchiveJob(job: ArchiveJob) {
-  const done = await job.run();
-  if (archiveJob !== job) return;
-  popupRequiresForceClose = job.running;
-  if (done && job.state.kind === "open") {
-    archiveJob = null;
-    closePopupWindow(true);
-  }
-}
+/** The Download runs popup's requests. Runs arrive in memory: a download saves them, an open hands them to the hub. */
+const archivePopup = new ArchivePopup({
+  send: (name, ...data) => sendToArchive(archivePort, name, ...data),
+  client: () => archiveClient,
+  runRef: (name) => runRefFor(name),
+  clientFor: (run) => clientFor(run.vehicle),
+  downloadSinks: async () => ({
+    makeSink: (name) => memorySink({ vehicle: archiveClient.vehicle, name }, "download"),
+    destination: "Downloads"
+  }),
+  openSinks: async (run) => () => memorySink(run, "open"),
+  openInNewTab: (run) => void window.open(liteRunLink(run), "_blank"),
+  runLink: liteRunLink,
+  copyText,
+  close: () => closePopupWindow(true),
+  busyChanged: (busy) => (popupRequiresForceClose = busy),
+  opened: () => closePopupWindow(true)
+});
 
 /** File > Download runs…: the MUR run archive. `openOnStart` opens that run at once (a ?run= link). */
 function openDownloadRuns(openOnStart: RunRef | null = null) {
   const width = Math.min(720, window.innerWidth - 40);
   const height = Math.min(500, window.innerHeight - 40);
-  openPopupWindow(
-    "www/download.html",
-    [width, height],
-    "pixels",
-    async (message: NamedMessage<DownloadToMain>, port) => {
-      switch (message.name) {
-        case "load":
-          try {
-            const page = await archiveClient.listRuns({ before: message.data.before });
-            sendToArchive(port, "set-runs", { ...page, append: message.data.before !== null });
-          } catch (error) {
-            sendToArchive(port, "list-error", error instanceof Error ? error.message : String(error));
-          }
-          break;
-
-        case "download":
-          startArchiveJob("download", message.data);
-          break;
-
-        case "export-csv":
-        case "export-csv-table":
-          startArchiveJob(message.name, [message.data]);
-          break;
-
-        case "open":
-          if (message.data.how === "newTab") {
-            window.open(liteRunLink(runRefFor(message.data.name)), "_blank");
-            closePopupWindow(true);
-          } else {
-            const run = runRefFor(message.data.name);
-            startArchiveJob("open", [run.name], run.vehicle);
-          }
-          break;
-
-        case "retry":
-          if (archiveJob !== null && !archiveJob.running) {
-            popupRequiresForceClose = true;
-            void runArchiveJob(archiveJob);
-          }
-          break;
-
-        case "cancel-job":
-          archiveJob?.cancel();
-          archiveJob = null;
-          popupRequiresForceClose = false;
-          sendToArchive(port, "set-job", null);
-          break;
-
-        case "copy-link": {
-          const link = liteRunLink(runRefFor(message.data));
-          sendToArchive(port, "link-copied", { ok: await copyText(link), link });
-          break;
-        }
-
-        case "close":
-          closePopupWindow(true);
-          break;
-      }
-    }
+  openPopupWindow("www/download.html", [width, height], "pixels", (message: NamedMessage<DownloadToMain>) =>
+    archivePopup.handle(message)
   ).then((port) => {
     archivePort = port;
     popupCloseCallback = () => {
-      archiveJob?.cancel();
-      archiveJob = null;
+      archivePopup.closed();
       archivePort = null;
       if (pendingLinkRun !== null && !sameRun(viewSource.run, pendingLinkRun)) {
         settlePendingLinkRun();
