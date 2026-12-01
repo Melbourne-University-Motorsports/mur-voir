@@ -25,6 +25,8 @@ export interface MenuItemEntry {
   checked?: boolean;
   /** False greys the item out. */
   enabled?: boolean;
+  /** False hides the item; desktop uses hidden items for extra keyboard shortcuts. */
+  visible?: boolean;
   /** A colour swatch ("#rrggbb"), for options that pick a trace colour. */
   color?: string;
   /** Electron accelerator syntax, e.g. "CmdOrCtrl+K". Lite shows its own shortcuts. */

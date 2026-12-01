@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 import { hex } from "color-convert";
-import { BrowserWindow, Menu, MenuItemConstructorOptions, nativeImage, nativeTheme } from "electron";
+import { BaseWindow, BrowserWindow, Menu, MenuItemConstructorOptions, nativeImage, nativeTheme } from "electron";
 import { ensureThemeContrast } from "../../shared/Colors";
 import { MenuAnchor, MenuEntry } from "../common/menus";
 
@@ -25,8 +25,14 @@ function colorIcon(value: string): Electron.NativeImage {
   return nativeImage.createFromBitmap(buf, { height: size, width: size });
 }
 
-/** Native menu items for a shared menu. */
-export function electronMenuTemplate(items: MenuEntry[]): MenuItemConstructorOptions[] {
+/**
+ * Native menu items for a shared menu. `beforeClick` gets the window a click came from; the application menu uses
+ * it to pick the window to act on.
+ */
+export function electronMenuTemplate(
+  items: MenuEntry[],
+  beforeClick?: (window: BaseWindow | undefined) => void
+): MenuItemConstructorOptions[] {
   return items.map((item): MenuItemConstructorOptions => {
     if (item === "separator") return { type: "separator" };
     return {
@@ -35,10 +41,16 @@ export function electronMenuTemplate(items: MenuEntry[]): MenuItemConstructorOpt
       type: item.submenu ? "submenu" : item.checked !== undefined ? "checkbox" : "normal",
       checked: item.checked,
       enabled: item.enabled,
+      visible: item.visible,
       icon: item.color ? colorIcon(item.color) : undefined,
       accelerator: item.accelerator,
-      click: item.click ? () => item.click!() : undefined,
-      submenu: item.submenu ? electronMenuTemplate(item.submenu) : undefined
+      click: item.click
+        ? (_menuItem, window) => {
+            beforeClick?.(window);
+            item.click!();
+          }
+        : undefined,
+      submenu: item.submenu ? electronMenuTemplate(item.submenu, beforeClick) : undefined
     };
   });
 }

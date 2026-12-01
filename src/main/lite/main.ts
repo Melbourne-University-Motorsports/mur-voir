@@ -11,7 +11,7 @@ import { BUILD_DATE, COPYRIGHT, LITE_VERSION } from "../../shared/buildConstants
 import ButtonRect from "../../shared/ButtonRect";
 import { ensureThemeContrast } from "../../shared/Colors";
 import { applyColorScheme } from "../../shared/ColorScheme";
-import { DEFAULT_LAYOUTS, getDefaultLayout } from "../../shared/DefaultLayouts";
+import { getDefaultLayout } from "../../shared/DefaultLayouts";
 import { HubState } from "../../shared/HubState";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
 import { DownloadToMain, HubToMain, MainToDownload, MainToHub, MainToSourceListHelp } from "../../shared/MainMessages";
@@ -33,6 +33,14 @@ import { SourceListConfig } from "../../shared/SourceListConfig";
 import { getNewTabDescriptors, getTabMenuLabel } from "../../shared/TabType";
 import { applyThemeMode, isDarkMode } from "../../shared/ThemeMode";
 import { formatDate, htmlEncode } from "../../shared/util";
+import {
+  AppCommand,
+  appMenu,
+  AppMenuItem,
+  AppMenuSection,
+  liteShortcutItem,
+  selectedLiveSourceId
+} from "../common/appMenu";
 import { ArchivePopup } from "../common/archivePopup";
 import { parseLayoutFile, singleHubLayout, startHub } from "../common/layouts";
 import { EditRangeRequest, MainHost } from "../common/MainHost";
@@ -382,6 +390,92 @@ const liteHost: MainHost = {
     sendMessage(hubPort, "set-preferences", prefs);
   }
 };
+
+/** The application menu, as Lite's title bar and keyboard shortcuts use it. */
+function liteAppMenu(): AppMenuSection[] {
+  const prefs = readPreferences(liteStore);
+  return appMenu({
+    platform: "lite",
+    liveSources,
+    selectedLiveSource: selectedLiveSourceId(liveSources, prefs.liveMode),
+    newTabItems: NEW_TAB_TYPES.filter((type) => LITE_COMPATIBLE_TABS.includes(type)).map((type) => ({
+      label: menuLabel(
+        `${getTabIcon(type)} ${getDefaultTabTitle(type)}`,
+        getTabAccelerator(type).replace("Alt+", "\u2325 ")
+      ),
+      click: () => sendMessage(hubPort, "new-tab", type)
+    })),
+    toHub: (name, ...data) => sendMessage(hubPort, name, ...data),
+    run: runAppCommand,
+    selectLiveSource: (id) => {
+      liteHost.preferencesChanged(updatePreferences(liteStore, { liveMode: id }));
+      sendMessage(hubPort, "start-live", "robot");
+    },
+    openLink: (url) => void window.open(url, "_blank")
+  });
+}
+
+/** Application menu items with their Lite shortcuts in the label, as menu entries. */
+function liteAppMenuItems(items: AppMenuItem[]): MenuEntry[] {
+  const modifier = navigator.userAgent.includes("Macintosh") ? "\u2318" : "Ctrl";
+  return items.flatMap((item): MenuEntry[] => {
+    if (item === "separator") return [item];
+    if (item.visible === false) return [];
+    const shortcut = item.liteShortcut;
+    return [
+      {
+        ...item,
+        label: shortcut
+          ? menuLabel(item.label, `${shortcut.shift ? "\u21e7 " : ""}${modifier} ${shortcut.label}`)
+          : item.label,
+        submenu: item.submenu ? liteAppMenuItems(item.submenu) : undefined
+      }
+    ];
+  });
+}
+
+/** The application menu commands Lite does its own way. */
+function runAppCommand(command: AppCommand) {
+  switch (command) {
+    case "about": {
+      const detail = ["Version: " + LITE_VERSION, "Build Date: " + BUILD_DATE, "User Agent: " + navigator.userAgent];
+      window.alert("======= mur-voir Lite =======\n" + COPYRIGHT + "\n\n" + detail.join("\n"));
+      break;
+    }
+    case "preferences":
+      openPreferences();
+      break;
+    case "licenses":
+      openPopupWindow("www/licenses.html", [50, 75], "percent");
+      break;
+    case "open-log":
+      openLocalLog();
+      break;
+    case "download-runs":
+      openDownloadRuns();
+      break;
+    case "export-layout":
+      requestLayoutExport();
+      break;
+    case "import-layout":
+      importLayout();
+      break;
+    case "upload-asset":
+      openUploadAsset();
+      break;
+    case "close-tab":
+      sendMessage(hubPort, "close-tab");
+      break;
+    // Desktop only
+    case "add-logs":
+    case "show-assets-folder":
+    case "toggle-custom-assets-folder":
+    case "new-tab-popup":
+    case "new-window":
+    case "close-window":
+      break;
+  }
+}
 
 /** Opens a popup window for source list help. */
 function openSourceListHelp(config: SourceListConfig) {
@@ -876,173 +970,16 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
       // Sidebar context menu is currently not implemented in the Lite version since the only current options require HTTPS APIs (navigator.clipboard APIs).
       break;
 
-    case "open-app-menu":
-      {
-        let menuItems: (MenuItem | Submenu | "-")[] = [];
-        const modifier = navigator.userAgent.includes("Macintosh") ? "\u2318" : "Ctrl";
-        switch (message.data.index) {
-          case 0:
-            // App menu
-            menuItems = [
-              {
-                content: "About mur-voir Lite",
-                callback() {
-                  let detailLines: string[] = [];
-                  detailLines.push("Version: " + LITE_VERSION);
-                  detailLines.push("Build Date: " + BUILD_DATE);
-                  detailLines.push("User Agent: " + navigator.userAgent);
-                  let detail = detailLines.join("\n");
-                  window.alert("======= mur-voir Lite =======\n" + COPYRIGHT + "\n\n" + detail);
-                }
-              },
-              {
-                content: menuLabel("Show Preferences", `\u21e7 ${modifier} ,`),
-                callback() {
-                  openPreferences();
-                }
-              },
-              {
-                content: `Show Licenses`,
-                callback() {
-                  openPopupWindow("www/licenses.html", [50, 75], "percent");
-                }
-              }
-            ];
-            break;
-
-          case 1:
-            // File menu
-            const prefs = readPreferences(liteStore);
-            menuItems = [
-              {
-                content: menuLabel("Open Log", `\u21e7 ${modifier} O`),
-                callback() {
-                  openLocalLog();
-                }
-              },
-              { content: "Download Runs…", callback: () => openDownloadRuns() },
-              { content: "Export Layout…", callback: requestLayoutExport },
-              { content: "Import Layout…", callback: importLayout },
-              ...DEFAULT_LAYOUTS.map((layout) => ({
-                content: `Add ${layout.title} Layout`,
-                callback() {
-                  sendMessage(hubPort, "add-default-layout", layout.id);
-                }
-              })),
-              {
-                content: menuLabel("Connect…", `${modifier} K`),
-                callback() {
-                  sendMessage(hubPort, "show-connect-dialog");
-                }
-              },
-              {
-                content: "Live Source",
-                items: liveSources.map((source) => {
-                  const selectedId = liveSources.find((other) => other.id === prefs.liveMode)?.id ?? liveSources[0]?.id;
-                  return {
-                    content: (selectedId === source.id ? "\u2714 " : "") + source.name,
-                    callback() {
-                      prefs.liveMode = source.id;
-                      localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(prefs));
-                      applyLiteLook();
-                      sendMessage(hubPort, "set-preferences", prefs);
-                      sendMessage(hubPort, "start-live");
-                    }
-                  };
-                })
-              }
-            ];
-            break;
-
-          case 2:
-            // View menu
-            menuItems = [
-              {
-                content: menuLabel("Toggle Sidebar", `${modifier} .`),
-                callback() {
-                  sendMessage(hubPort, "toggle-sidebar");
-                }
-              },
-              {
-                content: menuLabel("Toggle Controls", `${modifier} /`),
-                callback() {
-                  sendMessage(hubPort, "toggle-controls");
-                }
-              }
-            ];
-            break;
-
-          case 3:
-            // Tabs menu
-            menuItems = [
-              {
-                content: "New Tab",
-                items: newTabMenuItems()
-              },
-              "-",
-              {
-                content: menuLabel("Previous Tab", `${modifier} \u2190`),
-                callback() {
-                  sendMessage(hubPort, "move-tab", -1);
-                }
-              },
-              {
-                content: menuLabel("Next Tab", `${modifier} \u2192`),
-                callback() {
-                  sendMessage(hubPort, "move-tab", 1);
-                }
-              },
-              "-",
-              {
-                content: menuLabel("Shift Left", `${modifier} [`),
-                callback() {
-                  sendMessage(hubPort, "shift-tab", -1);
-                }
-              },
-              {
-                content: menuLabel("Shift Right", `${modifier} ]`),
-                callback() {
-                  sendMessage(hubPort, "shift-tab", 1);
-                }
-              },
-              "-",
-              {
-                content: menuLabel("Close Tab", `${modifier} E`),
-                callback() {
-                  sendMessage(hubPort, "close-tab");
-                }
-              }
-            ];
-            break;
-
-          case 5:
-            // Help menu
-            menuItems = [
-              {
-                content: "Report a Problem",
-                callback() {
-                  window.open("https://github.com/" + GITHUB_REPOSITORY + "/issues", "_blank");
-                }
-              },
-              {
-                content: "GitHub Repository",
-                callback() {
-                  window.open("https://github.com/" + GITHUB_REPOSITORY, "_blank");
-                }
-              },
-              {
-                content: "Based on AdvantageScope",
-                callback() {
-                  window.open("https://github.com/Mechanical-Advantage/AdvantageScope", "_blank");
-                }
-              }
-            ];
-            break;
-        }
-        const rect: ButtonRect = message.data.rect;
-        openMenu(rect, menuItems);
-      }
+    case "ask-open-tuning-context-menu":
       break;
+
+    case "open-app-menu": {
+      // The title bar buttons are App, File, View, Tabs, Window (desktop only) and Help
+      const id = (["app", "file", "view", "tabs", null, "help"] as const)[message.data.index];
+      const section = liteAppMenu().find((section) => section.id === id);
+      if (section !== undefined) openMenu(message.data.rect, liteMenuItems(liteAppMenuItems(section.items)));
+      break;
+    }
 
     case "close-app-menu":
       popupMenu.close();
@@ -1127,27 +1064,9 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
 function processKeydown(event: KeyboardEvent): boolean {
   let triggered = true;
   let modifier = event.metaKey || event.ctrlKey;
-  let lowerKey = event.key.toLowerCase();
-  if (event.shiftKey && modifier && lowerKey === "o") {
-    openLocalLog();
-  } else if (!event.shiftKey && modifier && lowerKey === "k") {
-    sendMessage(hubPort, "show-connect-dialog");
-  } else if (!event.shiftKey && modifier && lowerKey === ".") {
-    sendMessage(hubPort, "toggle-sidebar");
-  } else if (!event.shiftKey && modifier && lowerKey === "/") {
-    sendMessage(hubPort, "toggle-controls");
-  } else if (!event.shiftKey && modifier && lowerKey === "arrowleft") {
-    sendMessage(hubPort, "move-tab", -1);
-  } else if (!event.shiftKey && modifier && lowerKey === "arrowright") {
-    sendMessage(hubPort, "move-tab", 1);
-  } else if (!event.shiftKey && modifier && lowerKey === "[") {
-    sendMessage(hubPort, "shift-tab", -1);
-  } else if (!event.shiftKey && modifier && lowerKey === "]") {
-    sendMessage(hubPort, "shift-tab", 1);
-  } else if (!event.shiftKey && modifier && lowerKey === "e") {
-    sendMessage(hubPort, "close-tab");
-  } else if (event.shiftKey && modifier && lowerKey === ",") {
-    openPreferences();
+  const shortcut = liteShortcutItem(liteAppMenu(), event);
+  if (shortcut !== undefined) {
+    shortcut.click?.();
   } else if (!event.shiftKey && !modifier && event.altKey && !event.code.startsWith("Alt")) {
     triggered = false;
     getNewTabDescriptors(true).forEach(({ type, accelerator }) => {

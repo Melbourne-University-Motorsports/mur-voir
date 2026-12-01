@@ -32,7 +32,6 @@ import os from "os";
 import path from "path";
 import { Readable } from "stream";
 import ButtonRect from "../../shared/ButtonRect";
-import { DEFAULT_LAYOUTS } from "../../shared/DefaultLayouts";
 import ExportOptions from "../../shared/ExportOptions";
 import { HubState } from "../../shared/HubState";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
@@ -59,6 +58,7 @@ import type { TracksideRendererCommand } from "../../shared/renderers/TracksideR
 import { Units } from "../../shared/units";
 import { createUUID, formatDate } from "../../shared/util";
 import { MainHost } from "../common/MainHost";
+import { AppCommand, appMenu, AppMenuSection, selectedLiveSourceId } from "../common/appMenu";
 import {
   LayoutHub,
   LayoutSatellite,
@@ -84,7 +84,6 @@ import {
   StoreKey,
   updatePreferences
 } from "../common/store";
-import { GITHUB_REPOSITORY } from "../github";
 import {
   APP_VERSION,
   HUB_DEFAULT_HEIGHT,
@@ -99,7 +98,7 @@ import {
 import StateTracker, { ApplicationState, SatelliteWindowState, WindowState } from "./StateTracker";
 import { VideoProcessor } from "./VideoProcessor";
 import { DownloadRuns } from "./downloadRuns";
-import { popupElectronMenu } from "./electronMenus";
+import { electronMenuTemplate, popupElectronMenu } from "./electronMenus";
 import { readCandumpExtras } from "./importerFiles";
 
 // Dynamically load lzma-native to handle platforms without prebuilt binaries
@@ -125,7 +124,6 @@ const satelliteTabs = new WeakMap<BrowserWindow, Map<string, SatelliteTab>>();
 let windowPorts: { [id: number]: MessagePortMain } = {};
 let hubTouchBarSliders: { [id: number]: TouchBarSlider } = {};
 let hubExportingIds: Set<number> = new Set();
-let menuTemplate: (Electron.MenuItemConstructorOptions | Electron.MenuItem)[] | null = null;
 
 let stateTracker = new StateTracker();
 let firstOpenPath: string | null = null; // Cache path to open immediately
@@ -207,18 +205,8 @@ function sendAllPreferences() {
   satelliteWindows.forEach((satellite) => {
     if (!satellite.isDestroyed()) sendToSatellite(satellite, "set-preferences", data);
   });
-  if (menuTemplate !== null) {
-    const selectedLiveSource = getSelectedLiveSourceId(data);
-    liveSources.forEach((source) => {
-      const item = findMenuTemplateItem(menuTemplate!, "live-source-" + source.id);
-      if (item !== undefined) item.checked = source.id === selectedLiveSource;
-    });
-    let menu = Menu.buildFromTemplate(menuTemplate);
-    Menu.setApplicationMenu(menu);
-    BrowserWindow.getAllWindows().forEach((w) => {
-      if (!hubWindows.includes(w)) w.setMenu(null);
-    });
-  }
+  // The menu shows the live source and the assets folder setting
+  if (Menu.getApplicationMenu() !== null) setupMenu();
 }
 
 const deliveredSatelliteRevisions = new WeakMap<BrowserWindow, string>();
@@ -533,11 +521,9 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage<Hub
       downloadRuns.copyLink(window, message.data);
       break;
 
-    case "show-open-log": {
-      const item = Menu.getApplicationMenu()?.getMenuItemById("open-log");
-      item?.click(undefined, window, undefined);
+    case "show-open-log":
+      openLogDialog(window);
       break;
-    }
 
     case "open-files-request":
       openFilesSmart(message.data.files, window);
@@ -865,246 +851,201 @@ function newTabPopup(window: BrowserWindow, rect: ButtonRect) {
 
 // CREATE WINDOWS
 
-/** Returns the ID of the selected live source, falling back to the first registered source. */
-function getSelectedLiveSourceId(prefs: Preferences): string | undefined {
-  return (
-    liveSources.find((source) => source.id === prefs.liveMode)?.id ??
-    liveSources.find((source) => source.id === "mur")?.id
-  );
+/** The window the application menu acts on: the one a click came from, else the focused one. */
+let menuWindow: BrowserWindow | null = null;
+
+/** The hub window the application menu acts on, if that window is a hub. */
+function menuHub(): BrowserWindow | null {
+  const window = menuWindow ?? BrowserWindow.getFocusedWindow();
+  return window !== null && !window.isDestroyed() && hubWindows.includes(window) ? window : null;
 }
 
-/** Finds a menu template item by ID (searching submenus recursively). */
-function findMenuTemplateItem(
-  items: (Electron.MenuItemConstructorOptions | Electron.MenuItem)[],
-  id: string
-): Electron.MenuItemConstructorOptions | undefined {
-  for (const item of items) {
-    if (item.id === id) return item as Electron.MenuItemConstructorOptions;
-    if (Array.isArray(item.submenu)) {
-      const result = findMenuTemplateItem(item.submenu, id);
-      if (result !== undefined) return result;
-    }
+const LOG_FILTERS: FileFilter[] = [
+  { name: "Logs", extensions: ["rlog", "wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"] }
+];
+
+/** File > Open Log: replaces what the hub shows with the chosen logs. */
+function openLogDialog(window: BrowserWindow) {
+  dialog
+    .showOpenDialog(window, {
+      title: "Select the robot log file(s) to open",
+      message: "If multiple files are selected, timestamps will be aligned automatically",
+      properties: ["openFile", "multiSelections"],
+      filters: LOG_FILTERS
+    })
+    .then((files) => {
+      if (files.filePaths.length > 0) openFilesSmart(files.filePaths, window);
+    });
+}
+
+/** The application menu commands only desktop has, or does its own way. */
+function runAppCommand(command: AppCommand) {
+  const target = menuWindow ?? BrowserWindow.getFocusedWindow();
+  const hub = menuHub();
+  switch (command) {
+    case "about":
+      createAboutWindow();
+      break;
+    case "preferences":
+      if (target !== null) openPreferences(target);
+      break;
+    case "licenses":
+      if (target !== null) openLicenses(target);
+      break;
+    case "open-log":
+      if (hub !== null) openLogDialog(hub);
+      break;
+    case "add-logs":
+      if (hub === null) break;
+      dialog
+        .showOpenDialog(hub, {
+          title: "Select the robot log file(s) to add to the current log",
+          properties: ["openFile", "multiSelections"],
+          filters: LOG_FILTERS
+        })
+        .then((files) => {
+          if (files.filePaths.length > 0) sendMessage(hub, "open-files", { files: files.filePaths, merge: true });
+        });
+      break;
+    case "download-runs":
+      if (hub !== null) downloadRuns.open(hub);
+      break;
+    case "export-layout":
+      dialog
+        .showSaveDialog({
+          title: "Select export location for layout file",
+          defaultPath: "mur-voir " + formatDate() + ".json",
+          properties: ["createDirectory", "showOverwriteConfirmation", "dontAddToRecent"],
+          filters: [{ name: "JSON files", extensions: ["json"] }]
+        })
+        .then((response) => {
+          if (!response.canceled) {
+            let state = stateTracker.getCurrentApplicationState() as ApplicationState & { version: string };
+            state.version = APP_VERSION;
+            jsonfile.writeFile(response.filePath!, state, { spaces: 2 });
+          }
+        });
+      break;
+    case "import-layout":
+      dialog
+        .showOpenDialog({
+          title: "Select one or more layout files to import",
+          properties: ["openFile", "multiSelections"],
+          filters: [{ name: "JSON files", extensions: ["json"] }]
+        })
+        .then((files) => {
+          if (files.filePaths.length > 0) importLayoutFiles(files.filePaths);
+        });
+      break;
+    case "show-assets-folder":
+      shell.openPath(getUserAssetsPath());
+      break;
+    case "toggle-custom-assets-folder":
+      void toggleCustomAssetsFolder();
+      break;
+    case "new-tab-popup":
+      if (hub !== null)
+        newTabPopup(hub, {
+          x: hub.getBounds().width - 12,
+          y: process.platform === "win32" ? 48 : 10,
+          width: 0,
+          height: 0
+        });
+      break;
+    case "new-window":
+      createHubWindow();
+      break;
+    case "close-window":
+      target?.close();
+      break;
+    case "close-tab":
+      if (hub !== null) sendMessage(hub, "close-tab");
+      else target?.destroy();
+      break;
+    case "upload-asset":
+      // Lite only: desktop reads assets from the assets folder
+      break;
   }
-  return undefined;
 }
 
-/** Create the app menu. */
+/** App > Use Custom Assets Folder: picks a folder, or goes back to the default one. */
+async function toggleCustomAssetsFolder() {
+  let prefs = readPreferences(electronStore);
+  if (prefs.userAssetsFolder === null) {
+    let result = await dialog.showOpenDialog({
+      title: "Select folder containing custom mur-voir assets",
+      buttonLabel: "Open",
+      properties: ["openDirectory", "createDirectory", "dontAddToRecent"]
+    });
+    if (result.filePaths.length >= 1) prefs.userAssetsFolder = result.filePaths[0];
+  } else {
+    prefs.userAssetsFolder = null;
+  }
+  electronStore.write("prefs", prefs);
+  advantageScopeAssets = await loadAssets();
+  sendAllPreferences();
+  sendAssets();
+  watchUserAssets();
+}
+
+/** Builds the application menu from the shared model, with the system items Electron provides. */
 function setupMenu() {
   const isMac = process.platform === "darwin";
-  const prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
-
-  menuTemplate = [
-    {
-      role: isMac ? "appMenu" : undefined,
-      label: isMac ? "" : "App",
-      submenu: [
-        {
-          label: "About mur-voir",
-          click() {
-            createAboutWindow();
-          }
-        },
-        ...(isMac ? [{ type: "separator" as const }] : []),
-        {
-          label: isMac ? "Settings..." : "Show Preferences...",
-          accelerator: "CmdOrCtrl+,",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined) return;
-            openPreferences(window);
-          }
-        },
-        {
-          label: "Show Licenses...",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined) return;
-            openLicenses(window);
-          }
-        },
-        ...(isMac
-          ? ([
-              { type: "separator" },
-              { role: "services" },
-              { type: "separator" },
-              { role: "hide" },
-              { role: "hideOthers" },
-              { role: "unhide" },
-              { type: "separator" },
-              { role: "quit" }
-            ] as const)
-          : [])
-      ]
+  const prefs = readPreferences(electronStore);
+  const sections = appMenu({
+    platform: "desktop",
+    liveSources,
+    selectedLiveSource: selectedLiveSourceId(liveSources, prefs.liveMode),
+    customAssetsFolder: prefs.userAssetsFolder !== null,
+    newTabItems: NEW_TAB_TYPES.map((tabType) => ({
+      label: getTabIcon(tabType) + " " + getDefaultTabTitle(tabType),
+      accelerator: getTabAccelerator(tabType),
+      click: () => {
+        const hub = menuHub();
+        if (hub !== null) sendMessage(hub, "new-tab", tabType);
+      }
+    })),
+    toHub: (name, ...data) => {
+      const hub = menuHub();
+      if (hub !== null) sendMessage(hub, name, ...data);
     },
-    {
-      label: "File",
-      submenu: [
-        {
-          id: "open-log",
-          label: "Open Log(s)...",
-          accelerator: "CmdOrCtrl+O",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            dialog
-              .showOpenDialog(window, {
-                title: "Select the log file(s) to open",
-                properties: ["openFile", "multiSelections"],
-                filters: [
-                  {
-                    name: "Logs",
-                    extensions: ["wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
-                  }
-                ]
-              })
-              .then((files) => {
-                if (files.filePaths.length > 0) {
-                  openFilesSmart(files.filePaths, window!);
-                }
-              });
-          }
-        },
-        {
-          label: "Add New Log(s)...",
-          accelerator: "CmdOrCtrl+Shift+O",
-          async click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            dialog
-              .showOpenDialog(window, {
-                title: "Select the log file(s) to add to the current log",
-                properties: ["openFile", "multiSelections"],
-                filters: [
-                  {
-                    name: "Logs",
-                    extensions: ["wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
-                  }
-                ]
-              })
-              .then((files) => {
-                if (files.filePaths.length > 0) {
-                  sendMessage(window!, "open-files", { files: files.filePaths, merge: true });
-                }
-              });
-          }
-        },
-        {
-          label: "Download Runs\u2026",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            downloadRuns.open(window);
-          }
-        },
-        {
-          label: "Connect\u2026",
-          accelerator: "CmdOrCtrl+K",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "show-connect-dialog");
-          }
-        },
-        {
-          label: "Reconnect to Live Source",
-          accelerator: "CmdOrCtrl+Alt+K",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "start-live");
-          }
-        },
-        {
-          label: "Live Source",
-          type: "submenu",
-          submenu: liveSources.map((source) => {
-            let item: Electron.MenuItemConstructorOptions = {
-              id: "live-source-" + source.id,
-              label: source.name,
-              type: "radio",
-              checked: source.id === getSelectedLiveSourceId(prefs),
-              click() {
-                let prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
-                prefs.liveMode = source.id;
-                jsonfile.writeFileSync(PREFS_FILENAME, prefs);
-                sendAllPreferences();
-              }
-            };
-            return item;
-          })
-        },
-        {
-          label: "Export Data...",
-          accelerator: "CmdOrCtrl+E",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "start-export");
-          }
-        },
-        { type: "separator" },
-        {
-          label: "Export Layout...",
-          click() {
-            dialog
-              .showSaveDialog({
-                title: "Select export location for layout file",
-                defaultPath: "mur-voir " + formatDate() + ".json",
-                properties: ["createDirectory", "showOverwriteConfirmation", "dontAddToRecent"],
-                filters: [{ name: "JSON files", extensions: ["json"] }]
-              })
-              .then((response) => {
-                if (!response.canceled) {
-                  let state = stateTracker.getCurrentApplicationState() as ApplicationState & { version: string };
-                  state.version = APP_VERSION;
-                  jsonfile.writeFile(response.filePath!, state, { spaces: 2 });
-                }
-              });
-          }
-        },
-        ...DEFAULT_LAYOUTS.map(
-          (layout): Electron.MenuItemConstructorOptions => ({
-            label: `Add ${layout.title} Layout`,
-            click(_, baseWindow) {
-              const window = baseWindow as BrowserWindow | undefined;
-              if (window === undefined || !hubWindows.includes(window)) return;
-              sendMessage(window, "add-default-layout", layout.id);
-            }
-          })
-        ),
-        {
-          label: "Import Layout...",
-          click() {
-            dialog
-              .showOpenDialog({
-                title: "Select one or more layout files to import",
-                properties: ["openFile", "multiSelections"],
-                filters: [{ name: "JSON files", extensions: ["json"] }]
-              })
-              .then((files) => {
-                if (files.filePaths.length > 0) importLayoutFiles(files.filePaths);
-              });
-          }
-        },
-        { type: "separator" },
-        {
-          label: "New Window",
-          accelerator: "CommandOrControl+N",
-          click() {
-            createHubWindow();
-          }
-        },
-        {
-          label: "Close Window",
-          accelerator: "Shift+CmdOrCtrl+W",
-          click(_, window) {
-            window?.close();
-          }
+    run: runAppCommand,
+    selectLiveSource: (id) => {
+      updatePreferences(electronStore, { liveMode: id });
+      sendAllPreferences();
+      const hub = menuHub();
+      if (hub !== null) sendMessage(hub, "start-live", "robot");
+    },
+    openLink: (url) => void shell.openExternal(url)
+  });
+  const section = (id: AppMenuSection["id"]) =>
+    electronMenuTemplate(sections.find((section) => section.id === id)!.items, (window) => {
+      menuWindow = window instanceof BrowserWindow ? window : null;
+    });
+
+  const appSection = section("app");
+  const template: Electron.MenuItemConstructorOptions[] = [
+    isMac
+      ? {
+          role: "appMenu",
+          label: "",
+          submenu: [
+            appSection[0],
+            { type: "separator" },
+            ...appSection.slice(1),
+            { type: "separator" },
+            { role: "services" },
+            { type: "separator" },
+            { role: "hide" },
+            { role: "hideOthers" },
+            { role: "unhide" },
+            { type: "separator" },
+            { role: "quit" }
+          ]
         }
-      ]
-    },
+      : { label: "App", submenu: appSection },
+    { label: "File", submenu: section("file") },
     { role: "editMenu" },
-
     {
       role: "viewMenu",
       submenu: [
@@ -1115,122 +1056,11 @@ function setupMenu() {
         { role: "zoomIn" },
         { role: "zoomOut" },
         { type: "separator" },
-        {
-          label: "Toggle Sidebar",
-          accelerator: "CmdOrCtrl+.",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "toggle-sidebar");
-          }
-        },
-        {
-          label: "Toggle Controls",
-          accelerator: "CmdOrCtrl+/",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "toggle-controls");
-          }
-        },
+        ...section("view"),
         { role: "togglefullscreen" }
       ]
     },
-    {
-      label: "Tabs",
-      submenu: [
-        {
-          label: "New Tab",
-          submenu: getNewTabDescriptors().map(({ type: tabType }) => {
-            return {
-              label: getTabMenuLabel(tabType),
-              accelerator: getTabAccelerator(tabType) || undefined,
-              click(_, baseWindow) {
-                const window = baseWindow as BrowserWindow | undefined;
-                if (window === undefined || !hubWindows.includes(window)) return;
-                sendMessage(window, "new-tab", tabType);
-              }
-            };
-          })
-        },
-        {
-          label: "New Tab (Shortcut)", // Hidden item to add keyboard shortcut
-          visible: false,
-          accelerator: "CmdOrCtrl+T",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window)
-              newTabPopup(window, {
-                x: window.getBounds().width - 12,
-                y: process.platform === "win32" ? 48 : 10,
-                width: 0,
-                height: 0
-              });
-          }
-        },
-        {
-          label: "New Pop-Out",
-          accelerator: "CmdOrCtrl+Shift+T",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "new-satellite");
-          }
-        },
-        { type: "separator" },
-        {
-          label: "Previous Tab",
-          accelerator: "CmdOrCtrl+Left",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "move-tab", -1);
-          }
-        },
-        {
-          label: "Next Tab",
-          accelerator: "CmdOrCtrl+Right",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "move-tab", 1);
-          }
-        },
-        { type: "separator" },
-        {
-          label: "Shift Left",
-          accelerator: "CmdOrCtrl+[",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "shift-tab", -1);
-          }
-        },
-        {
-          label: "Shift Right",
-          accelerator: "CmdOrCtrl+]",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "shift-tab", 1);
-          }
-        },
-        { type: "separator" },
-        {
-          label: "Close Tab",
-          accelerator: "CmdOrCtrl+W",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined) return;
-            if (hubWindows.includes(window)) {
-              sendMessage(window, "close-tab");
-            } else {
-              window.destroy();
-            }
-          }
-        }
-      ]
-    },
+    { label: "Tabs", submenu: section("tabs") },
     isMac
       ? { role: "windowMenu" }
       : {
@@ -1257,33 +1087,10 @@ function setupMenu() {
             { type: "separator" }
           ]
         },
-    {
-      role: "help",
-      submenu: [
-        {
-          label: "Report a Problem",
-          click() {
-            shell.openExternal("https://github.com/" + GITHUB_REPOSITORY + "/issues");
-          }
-        },
-        {
-          label: "GitHub Repository",
-          click() {
-            shell.openExternal("https://github.com/" + GITHUB_REPOSITORY);
-          }
-        },
-        {
-          label: "Based on AdvantageScope",
-          click() {
-            shell.openExternal("https://github.com/Mechanical-Advantage/AdvantageScope");
-          }
-        }
-      ]
-    }
+    { role: "help", submenu: section("help") }
   ];
 
-  const menu = Menu.buildFromTemplate(menuTemplate);
-  Menu.setApplicationMenu(menu);
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   BrowserWindow.getAllWindows().forEach((w) => {
     if (!hubWindows.includes(w)) w.setMenu(null);
   });
