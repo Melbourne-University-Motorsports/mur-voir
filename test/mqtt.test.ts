@@ -8,8 +8,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bundledCatalogue } from "../src/hub/dataSources/can/SignalCatalogue";
-import { DEFAULT_MQTT_SETTINGS, validateTopicFilter } from "../src/hub/dataSources/mqtt/MQTTConfig";
+import { validateTopicFilter } from "../src/hub/dataSources/mqtt/MQTTConfig";
 import { decodeMQTTCAN, mqttTimestamp, parseMQTTPayload } from "../src/hub/dataSources/mqtt/MQTTPayload";
+import { DEFAULT_MQTT_SETTINGS } from "../src/shared/MQTTSettings";
 const parse = (mode: typeof DEFAULT_MQTT_SETTINGS.mode, text: string) =>
   parseMQTTPayload("mur/INVERTER/RPM", new TextEncoder().encode(text), { ...DEFAULT_MQTT_SETTINGS, mode });
 test("MQTT scalar, object, ASCII and malformed payloads", () => {

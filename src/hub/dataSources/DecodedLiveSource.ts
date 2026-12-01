@@ -10,7 +10,7 @@ import { liveClock } from "../FrameScheduler";
 import { LiveValue } from "./can/CANFrame";
 import { bundledCatalogue } from "./can/SignalCatalogue";
 import { LiveDataSource, LiveDataSourceStatus } from "./LiveDataSource";
-import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "./LiveStatus";
+import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../../shared/LiveStatus";
 import { LiveClock, SessionTimeBase } from "./SessionTime";
 
 /**

@@ -25,11 +25,11 @@ import { RenderGuard } from "../shared/RenderGuard";
 import { SelectionMode } from "../shared/Selection";
 import { isDarkMode } from "../shared/ThemeMode";
 import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
-import { Freshness } from "./dataSources/LiveStatus";
+import { Freshness } from "../shared/LiveStatus";
 import { invalidateFrames, isTextFrame, liveClock, requestFrame } from "./FrameScheduler";
 import { openMobileAddField } from "./MobileAddField";
 import { isMobileLayout } from "./MobileLayout";
-import { attachResizeHandle } from "./ResizeHandle";
+import { attachResizeHandle } from "../shared/input/ResizeHandle";
 import type Session from "./Session";
 
 export default class Sidebar {

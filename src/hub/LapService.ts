@@ -15,33 +15,20 @@ import {
   indexAt,
   interpolate,
   LapAnalysisCache,
-  LapConfig,
   LapResult,
   project,
   projectConfig,
   Sample
 } from "../shared/laps/LapEngine";
+import type { LapSettings, LapSetup } from "../shared/laps/LapSettings";
 import { slipRatio } from "../shared/laps/SlipRatio";
 import { CarProfile, DEFAULT_CAR_PROFILE, LapLayoutState } from "../shared/LayoutState";
 import Log from "../shared/log/Log";
 import LoggableType from "../shared/log/LoggableType";
 import { fixedSampleCount } from "../shared/util";
 
-export type LapSettings = {
-  latitude: string;
-  longitude: string;
-  frontLeft: string;
-  frontRight: string;
-  speed: string;
-  rpm: string;
-  yaw: string;
-  counter: string;
-  beacon: string;
-  config: LapConfig;
-};
+export type { LapSettings, LapSetup };
 export type LapSourceRole = Exclude<keyof LapSettings, "config">;
-/** Lap settings with the car constants they convert speeds with. */
-export type LapSetup = LapSettings & { radius: number; ratio: number };
 export const LAP_COLORS = ["#58a7ff", "#f4b860", "#72d6a0", "#d49bff", "#ff8c9c", "#70d6de"];
 const SOURCE_ROLES: LapSourceRole[] = [
   "latitude",

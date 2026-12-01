@@ -8,7 +8,7 @@
 import { reportOnce } from "../../../shared/report";
 import { decodeCANFrame, LiveValue } from "../can/CANFrame";
 import { enumLabel, RAW_SUFFIX, resolveSignalName, signalMetadata, signalValue } from "../can/SignalCatalogue";
-import { MQTTSettings } from "./MQTTConfig";
+import { MQTTSettings } from "../../../shared/MQTTSettings";
 
 /** Integer strings preserve Unix nanoseconds exactly; numeric seconds may include a fraction. */
 export function mqttTimestamp(value: unknown): string | null {

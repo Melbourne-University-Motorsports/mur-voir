@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import type { Freshness, LiveStatusSummary } from "../hub/dataSources/LiveStatus";
+import type { Freshness, LiveStatusSummary } from "./LiveStatus";
 import { classifyDBCFault, DBCFaultDefinition, Severity } from "./DBCFault";
 import { ChannelProfile, convertChannelValue, formatChannelValue } from "./display/ChannelProfile";
 import { brokenLimit, ChannelSettings } from "./LayoutState";

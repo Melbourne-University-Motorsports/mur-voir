@@ -12,7 +12,7 @@ import { LiveLink, liveLink } from "../shared/ConnectionStatus";
 import { RunRef } from "../shared/mur/archive";
 import { LiveConnection } from "./dataSources/LiveConnection";
 import { LiveDataSource, LiveDataSourceStatus } from "./dataSources/LiveDataSource";
-import { LiveStatusProvider } from "./dataSources/LiveStatus";
+import { LiveStatusProvider } from "../shared/LiveStatus";
 
 /** The live source whose server also keeps the run archive. */
 export const ARCHIVE_SOURCE_ID = "mur";
