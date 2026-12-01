@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 import { AdvantageScopeAssets } from "../shared/AdvantageScopeAssets";
-import { LiveLink } from "../shared/ConnectionStatus";
+import { CONNECT_GRACE_MS, LiveLink, liveLink } from "../shared/ConnectionStatus";
 import { getDefaultLayout, isLayoutOpen } from "../shared/DefaultLayouts";
 import { HubState } from "../shared/HubState";
 import NamedMessage from "../shared/NamedMessage";
@@ -122,8 +122,13 @@ let isExporting = false;
 let logFriendlyName: string | null = null;
 let liveActive = false;
 let liveConnected = false;
-/** Set from connecting until a log replaces the session, so a lost or ended connection still shows. */
+/**
+ * Set from connecting until a log replaces the session or the user cancels it, so a lost or failed
+ * connection still shows.
+ */
 let liveSession = false;
+/** When the current attempt began or the link was lost, or null while connected. */
+let liveLostAt: number | null = null;
 let liveAutoStartComplete = false;
 /** Lite holds the live auto-start while a ?run= link opens, so live data can't replace the run. */
 let liveAutoStartHeld = false;
@@ -193,10 +198,19 @@ afterFrames(() => {
 
 window.getLiveLink = () => {
   if (!liveSession) return null;
-  if (liveConnection === null || liveStatus !== LiveDataSourceStatus.Active) return "disconnected";
   const backend = window.liveStatus?.getLiveStatus().backend;
-  return backend === undefined || backend === "connected" ? "connected" : "disconnected";
+  const connected =
+    liveConnection !== null &&
+    liveStatus === LiveDataSourceStatus.Active &&
+    (backend === undefined || backend === "connected");
+  return liveLink(connected, liveConnection !== null, performance.now() - (liveLostAt ?? performance.now()));
 };
+
+/** Starts the grace period of an attempt, with a frame at its end to show the outcome. */
+function awaitLiveLink() {
+  liveLostAt = performance.now();
+  setTimeout(invalidateFrames, CONNECT_GRACE_MS + 50);
+}
 const liveControl = new LiveControl(() => liveAddress);
 const playbackButtons = ["Play", "Pause"].map(
   (label) => [document.querySelector<HTMLElement>("button." + label.toLowerCase())!, label] as const
@@ -205,14 +219,18 @@ afterFrames(() => {
   window.sidebar.updateHeader();
   liveControl.update();
   // The title bar has no room for a log's name, so the playback button carries it
-  const file = liveSession ? null : logFriendlyName;
+  const file = historicalSources.length > 0 ? logFriendlyName : null;
   playbackButtons.forEach(([button, label]) => {
     const title = file === null ? label : label + "\n" + file;
     if (button.title !== title) button.title = title;
   });
 }, 250);
 
-window.addEventListener("cancel-live-connect", () => stopLive());
+window.addEventListener("cancel-live-connect", () => {
+  stopLive();
+  liveSession = false; // The user gave up on it, so there is no connection to report
+  invalidateFrames();
+});
 
 let dragActive = false;
 let dragOffsetX = 0;
@@ -639,6 +657,7 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
   if (sourceDefinition.id === "mur") murConnectionAddress = address;
   liveStatus = LiveDataSourceStatus.Connecting;
   window.liveStatus = null;
+  awaitLiveLink();
   source.newSegmentCallback = () => {
     // Time jumped backwards: restart the timeline at the new live edge
     window.selection.resetLiveSegment();
@@ -660,6 +679,7 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
         case LiveDataSourceStatus.Active:
           liveSource = source;
           liveActive = true;
+          liveLostAt = null;
           window.liveStatus = source.getStatusProvider();
           window.tuner = source.getTuner();
           setWindowTitle(address);
@@ -670,6 +690,7 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
       }
 
       if (status !== LiveDataSourceStatus.Active) {
+        if (liveLostAt === null) awaitLiveLink();
         window.selection.setLiveDisconnected();
       }
     },

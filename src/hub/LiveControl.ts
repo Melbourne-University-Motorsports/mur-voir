@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 // The title bar's live status control. It takes the place of stock's jump-to-live button: pressed while
-// following the live edge, "Go live" in history, and plain text when the source is lost.
+// following the live edge, "Go live" in history, and plain text while connecting or offline.
 
 import { connectionState, formatDuration } from "../shared/ConnectionStatus";
 import { setHidden, setText } from "../shared/domWrite";
@@ -16,7 +16,7 @@ export default class LiveControl {
   private CONTAINER = document.getElementsByClassName("live-control")[0] as HTMLElement;
   private BUTTON = document.getElementsByClassName("live-button")[0] as HTMLButtonElement;
   private LABEL = document.getElementsByClassName("live-label")[0] as HTMLElement;
-  private OFFLINE = document.getElementsByClassName("live-offline")[0] as HTMLElement;
+  private NOTE = document.getElementsByClassName("live-note")[0] as HTMLElement;
   private CURSOR = document.getElementsByClassName("live-cursor")[0] as HTMLElement;
 
   constructor(private getAddress: () => string) {
@@ -47,11 +47,13 @@ export default class LiveControl {
     if (state === null) return;
     if (this.CONTAINER.dataset.state !== state) this.CONTAINER.dataset.state = state;
 
-    setHidden(this.BUTTON, state === "offline");
-    setHidden(this.OFFLINE, state !== "offline");
+    const note = state === "offline" ? "✕ OFFLINE" : state === "connecting" ? "Connecting…" : null;
+    setHidden(this.BUTTON, note !== null);
+    setHidden(this.NOTE, note === null);
     const source = [this.getAddress(), summary?.backendDetail].filter((line) => line).join("\n");
-    if (state === "offline") {
-      this.setTitle(this.OFFLINE, source);
+    if (note !== null) {
+      setText(this.NOTE, note);
+      this.setTitle(this.NOTE, source);
     } else {
       let label = "LIVE";
       if (state === "replay") {

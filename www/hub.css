@@ -592,8 +592,11 @@ span.field-item-freshness {
   margin-right: 3px;
   font-size: 11px;
 }
+/* A column as wide as the longest age in seconds, so stale values line up whatever their age */
 span.field-item-age {
+  min-width: 26px;
   margin-left: 5px;
+  text-align: right;
 }
 div.field-value.stale {
   color: #777;
@@ -652,7 +655,6 @@ div.title-row {
   height: 38px;
   display: flex;
   align-items: center;
-  gap: 10px;
   user-select: none;
 }
 
@@ -677,6 +679,13 @@ div.tab-strip {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* Title bar that stays free to drag the window by, however many tabs there are */
+div.title-drag-gutter {
+  flex: 0 0 48px;
+  align-self: stretch;
+  -webkit-app-region: drag;
 }
 
 div.tab-segments {
@@ -875,6 +884,10 @@ div.live-control[data-state="replay"] {
   --live-colour: #555;
 }
 
+div.live-control[data-state="connecting"] {
+  --live-colour: #666;
+}
+
 div.live-control[data-state="offline"] {
   --live-colour: #c4161c;
 }
@@ -936,7 +949,7 @@ div.live-control[data-state="replay"] span.live-dot {
   background-color: transparent;
 }
 
-span.live-offline {
+span.live-note {
   color: var(--live-colour);
   letter-spacing: 0.03em;
 }
@@ -956,6 +969,9 @@ span.live-cursor {
   }
   div.live-control[data-state="replay"] {
     --live-colour: #ddd;
+  }
+  div.live-control[data-state="connecting"] {
+    --live-colour: #aaa;
   }
   div.live-control[data-state="offline"] {
     --live-colour: #ff7b72;

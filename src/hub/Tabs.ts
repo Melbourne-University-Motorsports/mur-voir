@@ -55,6 +55,9 @@ export default class Tabs {
   private TAB_DRAG_THRESHOLD_PX = 5;
   /** The width of the fades at the ends of a scrolled tab bar, which the selected tab stays clear of. */
   private TAB_FADE_PX = 44;
+  /** The selected tab last scrolled into view, and whether all of it still shows. */
+  private revealedTab: HTMLElement | null = null;
+  private selectedShown = false;
   private DEFAULT_CONTROLS_HEIGHT = 200;
 
   private TIMELINE_CONTAINER = document.getElementsByClassName("timeline")[0] as HTMLElement;
@@ -349,7 +352,14 @@ export default class Tabs {
       ScrollSensorMouseControl.None
     );
 
-    this.TAB_BAR.addEventListener("scroll", () => this.updateTabBarShadows(), { passive: true });
+    this.TAB_BAR.addEventListener(
+      "scroll",
+      () => {
+        this.selectedShown = this.isSelectedShown();
+        this.updateTabBarShadows();
+      },
+      { passive: true }
+    );
     const resized = new ResizeObserver(() => this.layoutTabBar());
     resized.observe(this.TAB_BAR);
     resized.observe(this.TAB_STRIP);
@@ -446,14 +456,20 @@ export default class Tabs {
     requestFrame(periodic);
   }
 
-  /** Shows the overflow button when the tabs do not fit, and keeps the selected tab in view. */
+  /**
+   * Shows the overflow button when the tabs do not fit. A newly selected tab is scrolled clear of the
+   * fades. Otherwise the bar only moves when the selected tab showed and a change would hide some of it,
+   * so a resize never undoes the user's own scrolling.
+   */
   private layoutTabBar() {
     const bar = this.TAB_BAR as HTMLElement;
     // Measured against the whole strip, so showing the button cannot change the answer
     const padding = bar.parentElement!.offsetWidth - bar.clientWidth;
     setHidden(this.OVERFLOW_BUTTON, bar.scrollWidth + padding <= this.TAB_STRIP.clientWidth);
-    const selected = this.tabList[this.selectedTab]?.titleElement.getBoundingClientRect();
-    if (selected) {
+    const tab = this.tabList[this.selectedTab]?.titleElement;
+    if (tab && (tab !== this.revealedTab || (this.selectedShown && !this.isSelectedShown()))) {
+      this.revealedTab = tab;
+      const selected = tab.getBoundingClientRect();
       const visible = bar.getBoundingClientRect();
       if (selected.left < visible.left + this.TAB_FADE_PX) {
         bar.scrollLeft -= visible.left + this.TAB_FADE_PX - selected.left;
@@ -461,7 +477,16 @@ export default class Tabs {
         bar.scrollLeft += selected.right - (visible.right - this.TAB_FADE_PX);
       }
     }
+    this.selectedShown = this.isSelectedShown();
     this.updateTabBarShadows();
+  }
+
+  private isSelectedShown(): boolean {
+    const selected = this.tabList[this.selectedTab]?.titleElement.getBoundingClientRect();
+    if (!selected) return false;
+    const visible = (this.TAB_BAR as HTMLElement).getBoundingClientRect();
+    // Half a pixel of rounding is not hidden
+    return selected.left >= visible.left - 0.5 && selected.right <= visible.right + 0.5;
   }
 
   private updateTabBarShadows() {
@@ -950,6 +975,7 @@ export default class Tabs {
   setSelected(index: number) {
     if (index < 0 || index > this.tabList.length - 1) return;
     this.selectedTab = index;
+    this.revealedTab = null; // Choosing a tab shows it, even the one already selected
     this.updateElements();
   }
 

@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { connectionState, formatDuration } from "../src/shared/ConnectionStatus";
+import { CONNECT_GRACE_MS, connectionState, formatDuration, liveLink } from "../src/shared/ConnectionStatus";
 
 test("a connected source is live or stale by its own fresh data verdict", () => {
   assert.equal(connectionState("connected", true, true, true), "live");
@@ -23,6 +23,19 @@ test("a live view off the live edge is a replay", () => {
 test("a disconnected source is offline whatever else is true", () => {
   assert.equal(connectionState("disconnected", true, false, true), "offline");
   assert.equal(connectionState("disconnected", false, false, false), "offline");
+});
+
+test("an attempt in progress is connecting, with or without data on screen", () => {
+  assert.equal(connectionState("connecting", false, false, false), "connecting");
+  assert.equal(connectionState("connecting", true, false, true), "connecting");
+});
+
+test("an attempt reads as connecting until the grace period ends or the connection is given up", () => {
+  assert.equal(liveLink(true, true, 60000), "connected");
+  assert.equal(liveLink(false, true, 0), "connecting");
+  assert.equal(liveLink(false, true, CONNECT_GRACE_MS - 1), "connecting");
+  assert.equal(liveLink(false, true, CONNECT_GRACE_MS), "disconnected");
+  assert.equal(liveLink(false, false, 0), "disconnected");
 });
 
 test("a log, or nothing open, has no state", () => {
