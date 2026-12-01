@@ -114,11 +114,8 @@ function tab(type, title, controller, renderer = null) {
   return { type, title, controller, controllerUUID: "defaultview" + uuid++, renderer, controlsHeight: 260 };
 }
 
-function trackside(title, tiles, limits = {}) {
-  return tab(15, title, {
-    sources: tiles.map((s) => item(s, "tile")),
-    limits: Object.fromEntries(Object.entries(limits).map(([signal, range]) => [SIGNALS[signal], range]))
-  });
+function trackside(title, tiles) {
+  return tab(15, title, { sources: tiles.map((s) => item(s, "tile")) });
 }
 
 function lineGraph(title, { left = [], right = [], discrete = [], leftUnit = null, rightUnit = null }) {
@@ -149,35 +146,31 @@ const ACCU_LIMITS = {
 const TABS = [
   // Tab 0 is always Documentation; the hub never closes it.
   { ...tab(0, "", null, ""), controlsHeight: 0 },
-  trackside(
-    "Track day",
-    [
-      "ECU_ECUState",
-      "ECU_StartStage",
-      "ECU_TSActive",
-      "INV_VSMState",
-      "ECU_DashMode",
-      "ECU_TorqueSet",
-      "ECU_AccuSOC",
-      "ECU_AccuTempMax",
-      "ENNOID_CellVoltageMin",
-      "ENNOID_CellVoltageMax",
-      "ENNOID_PackVoltage",
-      "TTCS_DCL",
-      "ECU_MotorTemp",
-      "ECU_InverterTemp",
-      "TELEM_LVBatteryVoltage",
-      "DASH_SpeedCar",
-      "DASH_SpeedRear",
-      "DASH_CurrentLap",
-      "DASH_LastLap",
-      "DASH_BestLap",
-      "TTCS_IMDState",
-      "ECU_ABPCActive",
-      "ECU_DashInputsStale"
-    ],
-    ACCU_LIMITS
-  ),
+  trackside("Track day", [
+    "ECU_ECUState",
+    "ECU_StartStage",
+    "ECU_TSActive",
+    "INV_VSMState",
+    "ECU_DashMode",
+    "ECU_TorqueSet",
+    "ECU_AccuSOC",
+    "ECU_AccuTempMax",
+    "ENNOID_CellVoltageMin",
+    "ENNOID_CellVoltageMax",
+    "ENNOID_PackVoltage",
+    "TTCS_DCL",
+    "ECU_MotorTemp",
+    "ECU_InverterTemp",
+    "TELEM_LVBatteryVoltage",
+    "DASH_SpeedCar",
+    "DASH_SpeedRear",
+    "DASH_CurrentLap",
+    "DASH_LastLap",
+    "DASH_BestLap",
+    "TTCS_IMDState",
+    "ECU_ABPCActive",
+    "ECU_DashInputsStale"
+  ]),
   trackside("Faults", [
     "TTCS_SDCStatus1",
     "TTCS_SDCStatus2",
@@ -276,11 +269,8 @@ TABS.splice(2, 0, {
   type: 18,
   title: "Cells",
   controller: {
-    voltages: {
-      sources: CELL_SIGNALS.map((signal) => item(signal, "number")),
-      options: { segmentSize: 18 }
-    },
-    temperatures: { sources: [], options: { segmentSize: 18 } }
+    voltages: { sources: CELL_SIGNALS.map((signal) => item(signal, "number")), options: {} },
+    temperatures: { sources: [], options: {} }
   },
   controllerUUID: "defaultview-cells",
   renderer: "voltages",
@@ -288,7 +278,12 @@ TABS.splice(2, 0, {
 });
 
 fs.mkdirSync(OUT, { recursive: true });
-const state = { sidebar: { width: 300, expanded: [] }, tabs: { selected: 1, tabs: TABS } };
+// Limits belong to the layout, keyed by field, so every tab and the alert strip share them. The car
+// profile is left out, so the layout uses the app's defaults.
+const layout = {
+  channels: Object.fromEntries(Object.entries(ACCU_LIMITS).map(([signal, range]) => [SIGNALS[signal], range]))
+};
+const state = { sidebar: { width: 300, expanded: [] }, tabs: { selected: 1, tabs: TABS }, layout };
 const file = path.join(OUT, "default.json");
 fs.writeFileSync(file, JSON.stringify({ version: VERSION, hubs: [state], satellites: [] }, null, 2) + "\n");
 console.log(file);

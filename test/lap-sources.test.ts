@@ -7,10 +7,13 @@
 
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { LapService, lapService } from "../src/hub/LapService";
+import { LapService } from "../src/hub/LapService";
+import LayoutStore from "../src/hub/LayoutStore";
 import SourceList from "../src/hub/SourceList";
 import LapController from "../src/hub/controllers/LapController";
 import { LapSourceConfigs } from "../src/hub/controllers/LapController_Config";
+import { migrateLayoutState } from "../src/shared/LayoutState";
+import TabType from "../src/shared/TabType";
 import { geographicGate } from "../src/shared/laps/LapEngine";
 import Log from "../src/shared/log/Log";
 
@@ -100,13 +103,43 @@ test("cleared auto-detected roles stay empty until a new log, missing paths surv
   assert.equal(service.settings.latitude, "latitude");
 });
 
+/** A lap controller with stub source lists, reading a layout's laps. */
+function lapController(layout: LayoutStore) {
+  const controller: any = Object.create(LapController.prototype);
+  controller.layout = layout;
+  controller.laps = layout.laps;
+  controller.sources = LapSourceConfigs.map(() => ({ getState: () => [], setState() {} }));
+  controller.sourceStates = [];
+  return controller;
+}
+
+/** Restores a layout from before layout-level state, whose lap tab kept these settings. */
+function restoreOldLapTab(layout: LayoutStore, settings: unknown) {
+  layout.restore(
+    migrateLayoutState(undefined, [
+      {
+        type: TabType.TrackMap,
+        title: "",
+        controller: { settings },
+        controllerUUID: "",
+        renderer: null,
+        controlsHeight: 0
+      }
+    ])
+  );
+}
+
 test("old layout strings and empty roles restore into both tabs' source lists", () => {
   const log = new Log();
   log.putNumber("latitude", 0, -37);
   log.putNumber("old/gps", 0, -37);
   (globalThis as any).window = { log };
+  const layout = new LayoutStore();
+  const lapService = layout.laps;
   const make = () => {
     const controller: any = Object.create(LapController.prototype);
+    controller.layout = layout;
+    controller.laps = layout.laps;
     controller.sources = LapSourceConfigs.map(() => {
       let state: any[] = [];
       return {
@@ -121,7 +154,8 @@ test("old layout strings and empty roles restore into both tabs' source lists", 
   };
   const first = make(),
     second = make();
-  first.restoreState({ settings: { latitude: "old/gps", longitude: "" } });
+  restoreOldLapTab(layout, { latitude: "old/gps", longitude: "" });
+  first.syncSources(false);
   second.syncSources();
   assert.equal(second.sources[0].getState()[0].logKey, "old/gps");
   assert.equal(lapService.settings.longitude, "");
@@ -197,13 +231,13 @@ test("a layout's empty or malformed roles leave auto-detection on", () => {
   const log = new Log();
   log.putNumber("gps/latitude", 0, -37);
   (globalThis as any).window = { log };
-  const controller: any = Object.create(LapController.prototype);
-  controller.sources = LapSourceConfigs.map(() => ({ getState: () => [], setState() {} }));
-  controller.sourceStates = [];
+  const layout = new LayoutStore();
+  const lapService = layout.laps;
+
   lapService.setSource("latitude", "");
   (globalThis as any).window.log = new Log();
   (globalThis as any).window.log.putNumber("gps/latitude", 0, -37);
-  controller.restoreState({ settings: { latitude: "", longitude: 5 } });
+  restoreOldLapTab(layout, { latitude: "", longitude: 5 });
   lapService.fields();
   assert.equal(lapService.settings.latitude, "gps/latitude");
   assert.equal(lapService.settings.longitude, "");
@@ -213,11 +247,10 @@ test("a layout's paths that aren't in the open log give way to auto-detection", 
   const log = new Log();
   log.putNumber("gps/latitude", 0, -37);
   (globalThis as any).window = { log };
-  const controller: any = Object.create(LapController.prototype);
-  controller.sources = LapSourceConfigs.map(() => ({ getState: () => [], setState() {} }));
-  controller.sourceStates = [];
+  const layout = new LayoutStore();
+  const lapService = layout.laps;
   lapService.fields();
-  controller.restoreState({ settings: { latitude: "other/car/latitude" } });
+  restoreOldLapTab(layout, { latitude: "other/car/latitude" });
   lapService.fields();
   assert.equal(lapService.settings.latitude, "gps/latitude");
 });
@@ -250,13 +283,13 @@ for (const kind of ["wheel", "rpm"] as const) {
       } else log.putNumber("MotorSpeedRPM", t, 6000);
     }
     (globalThis as any).window = { log };
-    const service = new LapService();
-    service.settings.radius = 0.2;
+    const car = { wheelRadius: 0.2, finalDrive: 39 / 9 };
+    const service = new LapService(() => car);
     service.update();
     const distance = service.result.samples.at(-1)!.distance;
-    const expected = kind === "wheel" ? 600 : ((((6000 * Math.PI) / 30) * 0.2) / service.settings.ratio) * 300;
+    const expected = kind === "wheel" ? 600 : ((((6000 * Math.PI) / 30) * 0.2) / car.finalDrive) * 300;
     assert.ok(Math.abs(distance - expected) < 1e-6, `${distance} should equal ${expected}`);
-    service.settings.radius = 0.4;
+    car.wheelRadius = 0.4;
     service.invalidate();
     service.update();
     assert.ok(Math.abs(service.result.samples.at(-1)!.distance - 2 * distance) < 1e-6);
@@ -274,8 +307,7 @@ test("a constant wheel speed advances distance when only the log end advances", 
   write(0);
   write(10);
   (globalThis as any).window = { log };
-  const service = new LapService();
-  service.settings.radius = 0.2;
+  const service = new LapService(() => ({ wheelRadius: 0.2, finalDrive: 39 / 9 }));
   service.update();
   assert.equal(service.result.samples.at(-1)!.distance, 20);
   write(20);
@@ -297,7 +329,8 @@ test("changing the event does not rewrite live slip history", () => {
     }
   }
   (globalThis as any).window = { log, selection: { getCurrentLiveTime: () => 10 } };
-  const service = new LapService();
+  const car = { wheelRadius: 0.203, finalDrive: 39 / 9 };
+  const service = new LapService(() => car);
   service.update();
   const before = log.getNumber("Laps/SlipRatio", -Infinity, Infinity);
   const putNumber = log.putNumber.bind(log);
@@ -313,7 +346,7 @@ test("changing the event does not rewrite live slip history", () => {
     assert.deepEqual(log.getNumber("Laps/SlipRatio", -Infinity, Infinity), before);
   }
   assert.equal(writes, 0);
-  service.settings.radius *= 2;
+  car.wheelRadius *= 2;
   service.invalidate();
   service.update();
   assert.ok(writes > 0, "wheel calibration still rebuilds slip history");
@@ -408,14 +441,15 @@ test("cached lap samples refresh after data, units and wheel settings change", (
   }
   for (const key of ["WheelSpeedFL", "WheelSpeedFR"]) log.setMetadataString(key, JSON.stringify({ unit: "rad/s" }));
   (globalThis as any).window = { log, selection: { getCurrentLiveTime: () => 4 } };
-  const service = new LapService();
+  const car = { wheelRadius: 0.203, finalDrive: 39 / 9 };
+  const service = new LapService(() => car);
   service.update();
   const before = service.result.samples;
   service.settings.config.mode = "skidpad";
   service.invalidate();
   service.update();
   assert.deepEqual(service.result.samples, before);
-  service.settings.radius *= 2;
+  car.wheelRadius *= 2;
   service.invalidate();
   service.update();
   assert.equal(service.result.samples[0].speed, before[0].speed! * 2);

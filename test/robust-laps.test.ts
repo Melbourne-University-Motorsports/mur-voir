@@ -7,7 +7,7 @@
 
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { lapService } from "../src/hub/LapService";
+import { LapService } from "../src/hub/LapService";
 import { analyze, resample } from "../src/shared/laps/LapEngine";
 import Log from "../src/shared/log/Log";
 import { RenderGuard } from "../src/shared/RenderGuard";
@@ -53,6 +53,7 @@ test("GPS jump is excluded, next good fix recovers, unknown wheel units cannot i
     log.putNumber("WheelSpeedFR", i * 0.1, 1e100);
   }
   (globalThis as any).window = { log };
+  const lapService = new LapService();
   lapService.settings.latitude = "latitude";
   lapService.settings.longitude = "longitude";
   lapService.invalidate();

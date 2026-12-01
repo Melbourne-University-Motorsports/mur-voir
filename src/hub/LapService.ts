@@ -22,6 +22,7 @@ import {
   Sample
 } from "../shared/laps/LapEngine";
 import { slipRatio } from "../shared/laps/SlipRatio";
+import { CarProfile, DEFAULT_CAR_PROFILE, LapLayoutState } from "../shared/LayoutState";
 import Log from "../shared/log/Log";
 import LoggableType from "../shared/log/LoggableType";
 import { fixedSampleCount } from "../shared/util";
@@ -36,11 +37,11 @@ export type LapSettings = {
   yaw: string;
   counter: string;
   beacon: string;
-  radius: number;
-  ratio: number;
   config: LapConfig;
 };
-export type LapSourceRole = Exclude<keyof LapSettings, "radius" | "ratio" | "config">;
+export type LapSourceRole = Exclude<keyof LapSettings, "config">;
+/** Lap settings with the car constants they convert speeds with. */
+export type LapSetup = LapSettings & { radius: number; ratio: number };
 export const LAP_COLORS = ["#58a7ff", "#f4b860", "#72d6a0", "#d49bff", "#ff8c9c", "#70d6de"];
 const SOURCE_ROLES: LapSourceRole[] = [
   "latitude",
@@ -67,8 +68,8 @@ function storedAs(key: string, times: number[], values: number[]): boolean {
   }
   return n === stored.timestamps.length;
 }
-export class LapService {
-  settings: LapSettings = {
+function emptySettings(): LapSettings {
+  return {
     latitude: "",
     longitude: "",
     frontLeft: "",
@@ -78,10 +79,40 @@ export class LapService {
     yaw: "",
     counter: "",
     beacon: "",
-    radius: 0.203,
-    ratio: 39 / 9,
     config: {}
   };
+}
+export class LapService {
+  /** Shared by tabs that subscribe to lap inputs. Hosts call each supplier once per query. */
+  readonly inputFields = () => this.fields();
+
+  /** Reads the car's wheel radius and final drive from the layout's car profile. */
+  constructor(private car: () => Pick<CarProfile, "wheelRadius" | "finalDrive"> = () => DEFAULT_CAR_PROFILE) {}
+  settings: LapSettings = emptySettings();
+  /** The settings with the car's wheel radius (`radius`) and final drive (`ratio`). */
+  setup(): LapSetup {
+    const car = this.car();
+    return { ...this.settings, radius: car.wheelRadius, ratio: car.finalDrive };
+  }
+  /** Replaces the lap setup with a saved layout's, or with an empty one. */
+  restore(saved?: LapLayoutState) {
+    this.settings = { ...emptySettings(), config: structuredClone(saved?.config ?? {}) };
+    this.cleared.clear();
+    // Roles saved empty, as an old layout with no log has them, are left to auto-detection.
+    for (const role of SOURCE_ROLES) {
+      const key = saved?.sources[role];
+      if (typeof key === "string" && key) this.setSource(role, key);
+    }
+    this.recheckSources();
+    this.reference = saved?.reference ?? null;
+    this.selected = null;
+    if (saved?.overlays) this.setOverlays(saved.overlays);
+    else {
+      this.overlays = [];
+      this.autoOverlays = true;
+    }
+    this.invalidate();
+  }
   result: LapResult = { laps: [], samples: [], theoretical: [] };
   origin?: Coordinate;
   localConfig() {
@@ -238,8 +269,9 @@ export class LapService {
     this.nextUpdate = performance.now() + 500;
     const fields = this.fields();
     const live = window.selection?.getCurrentLiveTime() != null;
+    const s = this.setup();
     const sourceSignature = JSON.stringify([
-      { ...this.settings, config: undefined },
+      { ...s, config: undefined },
       fields.map((key) => [key, window.log.getUnit(key)])
     ]);
     const start = window.log.getTimestampRange()[0];
@@ -292,10 +324,9 @@ export class LapService {
         data.get(k)?.values.at(-1)
       ])
     ]);
-    const signature = JSON.stringify([this.settings, inputs]);
+    const signature = JSON.stringify([s, inputs]);
     if (signature === this.signature) return;
     this.signature = signature;
-    const s = this.settings;
     // Samples depend on the data and sources but not on the lap settings, so an Event change reuses them.
     const sampleSignature = JSON.stringify([{ ...s, config: undefined }, inputs]);
     const reuse = sampleSignature === this.sampleSignature;
@@ -650,7 +681,3 @@ export class LapService {
     return at(l) - at(r);
   }
 }
-export const lapService = new LapService();
-
-/** Shared by tabs that subscribe to lap inputs. Hosts call each supplier once per query. */
-export const getLapInputFields = () => lapService.fields();

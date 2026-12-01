@@ -128,6 +128,8 @@ export default class CellsRenderer implements TabRenderer {
         return (
           cell.number === next.number &&
           cell.value === next.value &&
+          cell.low === next.low &&
+          cell.high === next.high &&
           (cell.staleAge === undefined) === (next.staleAge === undefined)
         );
       })
@@ -245,7 +247,8 @@ export default class CellsRenderer implements TabRenderer {
       this.legend.append(range);
     } else {
       legendItem("Normal", "normal");
-      if (options.low !== undefined || options.high !== undefined) legendItem("Outside limits", "limit");
+      if (cells.some((cell) => cell.low !== undefined || cell.high !== undefined))
+        legendItem("Outside limits", "limit");
     }
     legendItem("Stale", "stale");
 
@@ -312,7 +315,7 @@ export default class CellsRenderer implements TabRenderer {
         const x = left + slot.x;
         const center = x + slot.width / 2;
         const showLabel = !compact || cell.number % 5 === 0;
-        const kind = classifyCell(cell, options);
+        const kind = classifyCell(cell);
         const barTop = cell.value === undefined ? base : Math.min(base - 1, mapY(cell.value));
         if (kind !== "missing" && cell.value !== undefined) {
           context.fillStyle = voltage && kind !== "stale" ? voltageColor(cell.value) : colors[kind];

@@ -21,6 +21,7 @@ import TabRenderer from "../shared/renderers/TabRenderer";
 import TableRenderer from "../shared/renderers/TableRenderer";
 import TracksideRenderer from "../shared/renderers/TracksideRenderer";
 import VideoRenderer from "../shared/renderers/VideoRenderer";
+import LayoutStore from "./LayoutStore";
 import CarDynamicsController from "./controllers/CarDynamicsController";
 import CellsController from "./controllers/CellsController";
 import ConsoleController from "./controllers/ConsoleController";
@@ -42,7 +43,7 @@ export interface HubTab {
 
 export interface HubTabEntry {
   /** Builds the tab from copies of its controls and renderer templates. */
-  create(controls: HTMLElement, root: HTMLElement, invalidateVisibleFields: () => void): HubTab;
+  create(controls: HTMLElement, root: HTMLElement, layout: LayoutStore, invalidateVisibleFields: () => void): HubTab;
   /** Whether a saved layout's controls height predates the current controls and is replaced by the default. */
   ignoreSavedControlsHeight?(saved: TabState): boolean;
 }
@@ -57,8 +58,8 @@ export const HUB_TABS: Record<TabType, HubTabEntry> = {
     create: (_, root) => ({ controller: new NoopController(), renderer: new DocumentationRenderer(root) })
   },
   [TabType.LineGraph]: {
-    create: (controls, root, invalidateVisibleFields) => ({
-      controller: new LineGraphController(controls, invalidateVisibleFields),
+    create: (controls, root, layout, invalidateVisibleFields) => ({
+      controller: new LineGraphController(controls, layout.laps, invalidateVisibleFields),
       renderer: new LineGraphRenderer(root, true)
     })
   },
@@ -84,39 +85,42 @@ export const HUB_TABS: Record<TabType, HubTabEntry> = {
     create: (_, root) => ({ controller: new MetadataController(), renderer: new MetadataRenderer(root) })
   },
   [TabType.TrackMap]: {
-    create: (controls, root) => ({
-      controller: new LapController(root, true, controls),
+    create: (controls, root, layout) => ({
+      controller: new LapController(root, true, controls, layout),
       renderer: new LapRenderer(root)
     }),
     ignoreSavedControlsHeight: oldLapControls
   },
   [TabType.Laps]: {
-    create: (controls, root) => ({
-      controller: new LapController(root, false, controls),
+    create: (controls, root, layout) => ({
+      controller: new LapController(root, false, controls, layout),
       renderer: new LapRenderer(root)
     }),
     ignoreSavedControlsHeight: oldLapControls
   },
   [TabType.Trackside]: {
-    create: (controls, root) => {
-      const controller = new TracksideController(controls);
+    create: (controls, root, layout) => {
+      const controller = new TracksideController(controls, layout);
       const renderer = new TracksideRenderer(root, (from, to) => controller.reorderTiles(from, to));
       return { controller, renderer };
     }
   },
   [TabType.DriverInputs]: {
-    create: (controls, root) => ({
-      controller: new DriverInputsController(controls),
+    create: (controls, root, layout) => ({
+      controller: new DriverInputsController(controls, layout),
       renderer: new DriverInputsRenderer(root)
     })
   },
   [TabType.CarDynamics]: {
-    create: (controls, root) => ({
-      controller: new CarDynamicsController(controls),
+    create: (controls, root, layout) => ({
+      controller: new CarDynamicsController(controls, layout),
       renderer: new CarDynamicsRenderer(root)
     })
   },
   [TabType.Cells]: {
-    create: (controls, root) => ({ controller: new CellsController(controls), renderer: new CellsRenderer(root) })
+    create: (controls, root, layout) => ({
+      controller: new CellsController(controls, layout),
+      renderer: new CellsRenderer(root)
+    })
   }
 };

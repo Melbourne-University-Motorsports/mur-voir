@@ -28,7 +28,6 @@ import {
   setFramePaceSupplier,
   wakeFrames
 } from "./FrameScheduler";
-import { lapService } from "./LapService";
 import { ConnectDialog } from "./LiveConnectionUI";
 import LiveControl from "./LiveControl";
 import { handleMobileNewTab } from "./MobileAddField";
@@ -104,7 +103,7 @@ window.sidebar = new Sidebar(() =>
   })
 );
 initMobileLayout();
-window.tabs = new Tabs(() => lapService.update());
+window.tabs = new Tabs();
 window.liveStatus = null;
 window.messagePort = null;
 
@@ -320,7 +319,8 @@ function setExporting(exporting: boolean) {
 function saveState(): HubState {
   return {
     sidebar: window.sidebar.saveState(),
-    tabs: window.tabs.saveState()
+    tabs: window.tabs.saveState(),
+    layout: window.tabs.layout.save()
   };
 }
 
@@ -328,7 +328,7 @@ function saveState(): HubState {
 function restoreState(state: HubState) {
   const current = migrateSignalKeys(state);
   window.sidebar.restoreState(current.sidebar);
-  window.tabs.restoreState(current.tabs);
+  window.tabs.restoreState(current.tabs, current.layout);
 }
 
 // Input and catalogue remaps can both change the saved layout.
@@ -829,7 +829,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
       const layout = getDefaultLayout(request.id);
       if (layout === undefined) break;
       if (request.ifMissing && isLayoutOpen(layout, window.tabs.saveState().tabs)) break;
-      window.tabs.appendState(layout.state.tabs);
+      window.tabs.appendState(layout.state.tabs, layout.state.layout);
       break;
     }
 
@@ -1075,7 +1075,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
       break;
 
     case "edit-trackside-limits":
-      window.tabs.editTracksideLimits(message.data.uuid, message.data.key, message.data.limits);
+      window.tabs.editChannelLimits(message.data.key, message.data.limits);
       break;
 
     case "edit-axis":
