@@ -105,7 +105,7 @@ export function isTextFrame(): boolean {
 }
 
 /** Whether someone interacted with the window in the last second (or a message from main arrived). */
-export function isInteractive(): boolean {
+function isInteractive(): boolean {
   return performance.now() < interactiveUntil;
 }
 
