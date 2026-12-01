@@ -7,7 +7,7 @@
 
 import Log from "../../shared/log/Log";
 import { createUUID } from "../../shared/util";
-import { LiveStatusProvider } from "./LiveStatus";
+import { LiveStatusProvider } from "../../shared/LiveStatus";
 
 /** A provider of live log data (i.e. the data is updated as it is received). */
 export abstract class LiveDataSource {

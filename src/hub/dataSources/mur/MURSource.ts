@@ -34,7 +34,7 @@ import { logInfo, reportOnce } from "../../../shared/report";
 import { SelectionMode } from "../../../shared/Selection";
 import { liveClock } from "../../FrameScheduler";
 import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
-import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../LiveStatus";
+import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../../../shared/LiveStatus";
 import { LiveClock, parseNs, sessionSecondsToNs, SessionTimeBase } from "../SessionTime";
 import { SampleDeduplicator } from "./MURDedup";
 import { LoadedRanges, planDiscard, planRequest, requestResolution, type RangeRequest } from "./MURLoadedRanges";

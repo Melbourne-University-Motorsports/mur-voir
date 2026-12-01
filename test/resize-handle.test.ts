@@ -7,7 +7,7 @@
 
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { attachResizeHandle } from "../src/hub/ResizeHandle";
+import { attachResizeHandle } from "../src/shared/input/ResizeHandle";
 
 test("resize handles stop on blur or a move without the primary button", () => {
   const window = new EventTarget();

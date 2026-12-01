@@ -30,6 +30,7 @@
 
 import { onColorSchemeChange } from "../shared/ColorScheme";
 import { LAYOUT_SIZE_EVENT } from "../shared/domWrite";
+import { setFrameWake } from "../shared/FrameWake";
 import { onDarkModeChange } from "../shared/ThemeMode";
 
 export type FramePace = "display" | "scroll" | "live" | "idle";
@@ -93,6 +94,7 @@ export function wakeFrames(durationMs = INTERACTIVE_MS) {
   invalidated = true;
   arm();
 }
+setFrameWake(wakeFrames); // Shared renderers wake frames through this hook
 
 /**
  * Whether live text (values next to fields, previews) should update in this frame. Numbers that change

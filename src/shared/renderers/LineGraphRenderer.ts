@@ -5,15 +5,15 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { wakeFrames } from "../../hub/FrameScheduler";
-import ScrollSensor from "../../hub/ScrollSensor";
-import TouchMomentum from "../../hub/TouchMomentum";
 import { themeColor } from "../ColorScheme";
 import { ensureThemeContrast } from "../Colors";
+import { wakeFrames } from "../FrameWake";
 import LineGraphFilter from "../LineGraphFilter";
 import { inlineStatus } from "../RenderGuard";
 import { SelectionMode } from "../Selection";
 import { isDarkMode } from "../ThemeMode";
+import ScrollSensor from "../input/ScrollSensor";
+import TouchMomentum from "../input/TouchMomentum";
 import { Units } from "../units";
 import { calcAxisStepSize, clampValue, cleanFloat, scaleValue, shiftColor, ValueScaler } from "../util";
 import { DESKTOP_RENDER_CONTEXT, RenderContext } from "./RenderContext";

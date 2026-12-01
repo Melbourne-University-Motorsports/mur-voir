@@ -6,16 +6,11 @@
 // at the root directory of this project.
 
 import { IS_LITE } from "../shared/buildConstants";
+import { DEFAULT_MQTT_SETTINGS, MQTTSettings, normaliseMQTTSettings } from "../shared/MQTTSettings";
 import { sessionAddresses, validateLiveAddress } from "./dataSources/LiveAddress";
 import { LiveDataSourceStatus } from "./dataSources/LiveDataSource";
 import { getAvailableLiveSources } from "./dataSources/LiveSourceRegistry";
-import {
-  DEFAULT_MQTT_SETTINGS,
-  MQTTSettings,
-  mqttCredentials,
-  normaliseMQTTSettings,
-  validateTopicFilter
-} from "./dataSources/mqtt/MQTTConfig";
+import { mqttCredentials, validateTopicFilter } from "./dataSources/mqtt/MQTTConfig";
 
 // ------------------------------------------------------------------------------------------------
 // Connect dialog
