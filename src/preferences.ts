@@ -10,9 +10,7 @@ import Preferences from "./shared/Preferences";
 
 const THEME = document.getElementById("theme") as HTMLInputElement;
 const COLOR_SCHEME = document.getElementById("colorScheme") as HTMLInputElement;
-const ROBOT_ADDRESS = document.getElementById("robotAddress") as HTMLInputElement;
 const DBC_FOLDER = document.getElementById("dbcFolder") as HTMLInputElement;
-const LIVE_SUBSCRIBE_MODE = document.getElementById("liveSubscribeMode") as HTMLInputElement;
 const LIVE_DISCARD = document.getElementById("liveDiscard") as HTMLInputElement;
 const TIMESTAMPS = document.getElementById("timestamps") as HTMLInputElement;
 
@@ -32,9 +30,7 @@ connectPopup<{ platform: string; prefs: Preferences }>((data, messagePort) => {
   }
   THEME.value = oldPrefs.theme;
   COLOR_SCHEME.value = oldPrefs.colorScheme;
-  ROBOT_ADDRESS.value = oldPrefs.robotAddress;
   DBC_FOLDER.value = oldPrefs.dbcFolder;
-  LIVE_SUBSCRIBE_MODE.value = oldPrefs.liveSubscribeMode;
   LIVE_DISCARD.value = oldPrefs.liveDiscard.toString();
   TIMESTAMPS.value = oldPrefs.timestamps;
 
@@ -46,10 +42,6 @@ connectPopup<{ platform: string; prefs: Preferences }>((data, messagePort) => {
       if (THEME.value === "dark") theme = "dark";
       if (THEME.value === "system") theme = "system";
 
-      let liveSubscribeMode: "low-bandwidth" | "logging" = "low-bandwidth";
-      if (LIVE_SUBSCRIBE_MODE.value === "low-bandwidth") liveSubscribeMode = "low-bandwidth";
-      if (LIVE_SUBSCRIBE_MODE.value === "logging") liveSubscribeMode = "logging";
-
       let timestamps: "start-zero" | "original" = "start-zero";
       if (TIMESTAMPS.value === "start-zero") timestamps = "start-zero";
       if (TIMESTAMPS.value === "original") timestamps = "original";
@@ -57,9 +49,7 @@ connectPopup<{ platform: string; prefs: Preferences }>((data, messagePort) => {
       let newPrefs: Preferences = {
         theme: theme,
         colorScheme: COLOR_SCHEME.value === "outdoor" ? "outdoor" : "standard",
-        robotAddress: ROBOT_ADDRESS.value,
         liveMode: oldPrefs.liveMode,
-        liveSubscribeMode: liveSubscribeMode,
         liveDiscard: Number(LIVE_DISCARD.value),
         mqttConnections: oldPrefs.mqttConnections ?? {},
         userAssetsFolder: oldPrefs.userAssetsFolder,

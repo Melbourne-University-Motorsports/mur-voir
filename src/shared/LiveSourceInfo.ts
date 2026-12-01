@@ -17,7 +17,7 @@ export interface LiveSourceInfo {
   /** Display name for menus. */
   name: string;
 
-  /** Address used when the "Live Address" preference is empty. */
+  /** Address used when the user has not entered one this session. */
   defaultAddress: string;
 
   /** Whether the source can run in the browser (Lite) build. */

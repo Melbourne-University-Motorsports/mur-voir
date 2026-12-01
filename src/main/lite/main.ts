@@ -869,9 +869,6 @@ async function handleHubMessage(message: NamedMessage) {
       // Sidebar context menu is currently not implemented in the Lite version since the only current options require HTTPS APIs (navigator.clipboard APIs).
       break;
 
-    case "ask-open-tuning-context-menu":
-      break;
-
     case "open-app-menu":
       {
         let menuItems: (MenuItem | Submenu | "-")[] = [];
@@ -944,7 +941,7 @@ async function handleHubMessage(message: NamedMessage) {
                       localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(prefs));
                       applyLiteLook();
                       sendMessage(hubPort, "set-preferences", prefs);
-                      sendMessage(hubPort, "start-live", "robot");
+                      sendMessage(hubPort, "start-live");
                     }
                   };
                 })

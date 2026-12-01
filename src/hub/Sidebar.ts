@@ -42,7 +42,6 @@ export default class Sidebar {
   private SIDEBAR_TITLE = document.getElementsByClassName("side-bar-title")[0] as HTMLElement;
   private SEARCH_INPUT = document.getElementsByClassName("side-bar-search")[0] as HTMLInputElement;
   private LIVE_FILTER = document.getElementsByClassName("side-bar-live-filter")[0] as HTMLSelectElement;
-  private TUNING_BUTTON = document.getElementsByClassName("side-bar-tuning-button")[0] as HTMLButtonElement;
   private FIELD_LIST = document.getElementById("fieldList") as HTMLElement;
   private ICON_TEMPLATES = document.getElementById("fieldItemIconTemplates") as HTMLElement;
   private DRAG_ITEM = document.getElementById("dragItem") as HTMLElement;
@@ -80,7 +79,6 @@ export default class Sidebar {
   private fieldCount = 0;
   /** No field of the live source is fresh, so rows leave their ages to the title bar. */
   private sourceStale = false;
-  private isTuningMode = false;
   private fieldKeysLog: unknown;
   private fieldKeysVersion = -1;
   private lastFieldKeys: string[] = [];
@@ -108,9 +106,6 @@ export default class Sidebar {
   private filterCursorKey: string | null = null;
   private unfilteredScroll = 0;
   private aliasCache = new Map<string, { metadata: string; aliases: string[] }>();
-  private setTuningModeActiveCallbacks: ((active: boolean) => void)[] = [];
-  private tuningModePublishCallbacks: (() => void)[] = [];
-  private tuningValueCache: { [key: string]: string } = {};
   private updateMetadataCallbacks: (() => void)[] = [];
   private updateLoadingCallbacks: ((loadingFields: Set<string>) => void)[] = [];
 
@@ -208,40 +203,17 @@ export default class Sidebar {
     window.addEventListener("mousemove", (event) => this.fieldMouseMove?.(event));
     window.addEventListener("mouseup", () => (this.fieldMouseMove = null));
 
-    // Tuning button
-    this.TUNING_BUTTON.addEventListener("click", () => {
-      this.setTuningModeActive(!this.isTuningMode);
-    });
-    this.TUNING_BUTTON.addEventListener("contextmenu", (event) => {
-      event.preventDefault();
-      let values = Object.keys(this.tuningValueCache)
-        .sort()
-        .map((key) => key + " = " + this.tuningValueCache[key])
-        .join("\n");
-      window.sendMainMessage("ask-open-tuning-context-menu", {
-        isTuningMode: this.isTuningMode,
-        values: values,
-        position: [event.clientX, event.clientY]
-      });
-    });
-
     // Periodic functions, run in paced frames so an idle window does none of this
     const guard = new RenderGuard();
     const liveFilterGuard = new RenderGuard();
-    let lastTuningPublish = -Infinity;
     let lastLiveFilter = -Infinity;
     let periodic = () => {
       requestFrame(periodic);
       guard.run(() => {
         this.updateLiveFilterControl();
         if (isTextFrame()) this.updateValues();
-        this.updateTuningButton();
       });
       const now = performance.now();
-      if (this.isTuningMode && now - lastTuningPublish >= 250) {
-        lastTuningPublish = now;
-        this.tuningModePublishCallbacks.forEach((callback) => callback());
-      }
       // Fields go live or stale continuously; follow them at most once per period, never per sample
       if (now - lastLiveFilter >= this.LIVE_FILTER_PERIOD_MS) {
         lastLiveFilter = now;
@@ -465,31 +437,6 @@ export default class Sidebar {
     this.updateValueCallbacks.forEach((callback) => callback(time));
   }
 
-  /** Show or hide tuning button based on tuner availability. */
-  private updateTuningButton() {
-    let tuningButtonVisible = !this.TUNING_BUTTON.hidden;
-    let tunerAvailable = window.tuner !== null && window.tuner.hasTunableFields();
-    if (tuningButtonVisible !== tunerAvailable) {
-      this.TUNING_BUTTON.hidden = !tunerAvailable;
-      document.documentElement.style.setProperty("--show-tuning-button", tunerAvailable ? "1" : "0");
-      if (!tunerAvailable) {
-        this.setTuningModeActive(false);
-      }
-    }
-  }
-
-  private setTuningModeActive(active: boolean) {
-    this.isTuningMode = active;
-    this.setTuningModeActiveCallbacks.forEach((callback) => {
-      callback(active);
-    });
-    if (active) {
-      this.TUNING_BUTTON.classList.add("active");
-    } else {
-      this.TUNING_BUTTON.classList.remove("active");
-    }
-  }
-
   /** The field tree as the sidebar shows it, rooted at a lone table when there is one. */
   private getDisplayTree(): { [id: string]: LogFieldTree } {
     let tree = window.log.getFieldTree();
@@ -537,8 +484,6 @@ export default class Sidebar {
       this.updateTypeWarningCallbacks = [];
       this.updateValueCallbacks = [];
       this.selectGroupClearCallbacks = [];
-      this.setTuningModeActiveCallbacks = [];
-      this.tuningModePublishCallbacks = [];
       this.updateMetadataCallbacks = [];
 
       this.revealCallbacks = [];
@@ -909,7 +854,6 @@ export default class Sidebar {
 
       // Update value callback
       let type = window.log.getType(field.fullKey);
-      let numValueInput: HTMLInputElement | null = null;
       let numValueSpan: HTMLElement | null = null;
       if (type === LoggableType.Boolean) {
         let svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -961,37 +905,8 @@ export default class Sidebar {
             this.updateValueWidth(fieldElementContainer, valueElement);
           }
         });
-
-        // Tuning mode controls
-        svg.addEventListener("click", () => {
-          if (!svg.classList.contains("tunable")) return;
-          let oldValue = circle.getAttributeNS(null, "fill") !== "red";
-          let value = !oldValue;
-          let liveTime = window.selection.getCurrentLiveTime();
-          if (liveTime !== null) {
-            this.tuningValueCache[field.fullKey!] = value.toString();
-            window.tuner?.publish(field.fullKey!, value);
-            window.log.putBoolean(field.fullKey!, liveTime, value);
-          }
-        });
-        let setTuningModeActive = (active: boolean) => {
-          active = active && window.tuner !== null && window.tuner.isTunable(field.fullKey!);
-          if (active) {
-            svg.classList.add("tunable");
-          } else {
-            svg.classList.remove("tunable");
-            delete this.tuningValueCache[field.fullKey!];
-          }
-        };
-        this.setTuningModeActiveCallbacks.push(setTuningModeActive);
-        setTuningModeActive(this.isTuningMode);
       } else if (type === LoggableType.Number) {
         // Create wrapper elements
-        numValueInput = document.createElement("input");
-        numValueInput.hidden = true;
-        numValueInput.type = "number";
-        numValueInput.title = "Set value";
-        valueElement.appendChild(numValueInput);
         numValueSpan = document.createElement("span");
         valueElement.appendChild(numValueSpan);
 
@@ -1011,7 +926,6 @@ export default class Sidebar {
           const profile = window.log.getChannelProfile(field.fullKey!);
           let valueStr = formatChannelValue(value, profile);
           valueElement.title = rawChannelValue(value, profile);
-          numValueInput!.placeholder = valueStr;
           numValueSpan!.innerText = valueStr;
           let charCount = valueStr.length;
           if (charCount !== lastCharCount) {
@@ -1059,55 +973,6 @@ export default class Sidebar {
 
       // After the value, which each type adds above
       if (ageElement !== null) valueElement.appendChild(ageElement);
-
-      // Tuning mode callbacks for number
-      if (type === LoggableType.Number) {
-        // Enable & disable tuning mode
-        let setTuningModeActive = (active: boolean) => {
-          active = active && window.tuner !== null && window.tuner.isTunable(field.fullKey!);
-          numValueInput!.hidden = !active;
-          numValueSpan!.hidden = active;
-          if (!active) {
-            delete this.tuningValueCache[field.fullKey!];
-          }
-          this.updateValueWidth(fieldElementContainer, valueElement);
-        };
-        this.setTuningModeActiveCallbacks.push(setTuningModeActive);
-        setTuningModeActive(this.isTuningMode);
-
-        // Manage focus
-        let isFocused = false;
-        numValueInput?.addEventListener("focus", () => (isFocused = true));
-        numValueInput?.addEventListener("blur", () => (isFocused = false));
-        numValueInput?.addEventListener("keydown", (event) => {
-          if (event.key === "Enter") numValueInput?.blur();
-        });
-
-        // Publish & unpublish value
-        let lastHasValue = false;
-        this.tuningModePublishCallbacks.push(() => {
-          if (!this.isTuningMode || isFocused) return;
-          let value = Number(numValueInput!.value);
-          let hasValue = numValueInput!.value.length > 0 && !isNaN(value) && isFinite(value);
-          if (hasValue) {
-            this.tuningValueCache[field.fullKey!] = numValueInput!.value;
-            let liveTime = window.selection.getCurrentLiveTime();
-            if (liveTime !== null) {
-              window.tuner?.publish(field.fullKey!, value);
-              window.log.putNumber(field.fullKey!, liveTime, value);
-            }
-          } else if (lastHasValue) {
-            delete this.tuningValueCache[field.fullKey!];
-            window.tuner?.unpublish(field.fullKey!);
-          }
-          lastHasValue = hasValue;
-        });
-
-        // Set initial value from cache
-        if (field.fullKey in this.tuningValueCache) {
-          numValueInput!.value = this.tuningValueCache[field.fullKey];
-        }
-      }
 
       // Metadata callback
       let lastMetadata: string | null = null;

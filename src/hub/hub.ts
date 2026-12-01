@@ -42,7 +42,6 @@ import { HistoricalDataSource, HistoricalDataSourceStatus } from "./dataSources/
 import { sessionAddresses } from "./dataSources/LiveAddress";
 import { LiveConnection } from "./dataSources/LiveConnection";
 import { LiveDataSource, LiveDataSourceStatus } from "./dataSources/LiveDataSource";
-import LiveDataTuner from "./dataSources/LiveDataTuner";
 import { getLiveSource, getLiveSourceInfo } from "./dataSources/LiveSourceRegistry";
 import { LiveStatusProvider } from "./dataSources/LiveStatus";
 
@@ -72,7 +71,6 @@ declare global {
     selection: Selection;
     sidebar: Sidebar;
     tabs: Tabs;
-    tuner: LiveDataTuner | null;
     liveStatus: LiveStatusProvider | null;
     getLiveLink(): LiveLink;
     getLoadingFields(): Set<string>;
@@ -109,7 +107,6 @@ window.sidebar = new Sidebar(() =>
 );
 initMobileLayout();
 window.tabs = new Tabs();
-window.tuner = null;
 window.liveStatus = null;
 window.messagePort = null;
 
@@ -454,7 +451,7 @@ function checkLiveAutoStart() {
     liveAutoStartComplete = true;
     // Anything opened before the auto-start (a ?run= link, a file) wins over live data
     if (openRun !== null || historicalSources.length > 0) return;
-    startLive("robot");
+    startLive();
   }
 }
 
@@ -490,7 +487,6 @@ function startHistorical(path: string, clear = true, merge = false) {
   liveConnection = null;
   liveSource = null;
   liveSession = false;
-  window.tuner = null;
   window.liveStatus = null;
   liveActive = false;
   liveConnected = false;
@@ -615,7 +611,7 @@ function connectLive(sourceId: string, address: string) {
   window.preferences.liveMode = sourceId;
   sessionAddresses.set(sourceId, address);
   window.sendMainMessage("update-preferences", { liveMode: sourceId });
-  startLive("robot", { sourceId: sourceId, address: address });
+  startLive({ sourceId: sourceId, address: address });
   reportViewSource();
 }
 
@@ -624,7 +620,6 @@ function stopLive() {
   liveConnection?.stop();
   liveSource = null;
   liveConnection = null;
-  window.tuner = null;
   window.liveStatus = null;
   liveActive = false;
   liveConnected = false;
@@ -634,7 +629,7 @@ function stopLive() {
 }
 
 /** Connects to a live data source. */
-function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; address: string }) {
+function startLive(target?: { sourceId: string; address: string }) {
   openRun = null;
   historicalSources.forEach((entry) => entry.source.stop());
   historicalSources = [];
@@ -651,14 +646,7 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
   liveConnection = connection;
   liveSession = true;
 
-  let address = "";
-  if (target !== undefined) {
-    address = target.address;
-  } else if (sourceType === "sim") {
-    address = sourceDefinition.defaultAddress;
-  } else {
-    address = sessionAddresses.get(sourceDefinition.id) ?? sourceDefinition.defaultAddress;
-  }
+  const address = target?.address ?? sessionAddresses.get(sourceDefinition.id) ?? sourceDefinition.defaultAddress;
   liveAddress = address;
   if (sourceDefinition.id === "mur") murConnectionAddress = address;
   liveStatus = LiveDataSourceStatus.Connecting;
@@ -687,7 +675,6 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
           liveActive = true;
           liveLostAt = null;
           window.liveStatus = source.getStatusProvider();
-          window.tuner = source.getTuner();
           setWindowTitle(address);
           break;
         case LiveDataSourceStatus.Error:
@@ -1073,7 +1060,7 @@ async function handleMainMessage(message: NamedMessage) {
           content: "Please wait for the export to finish, then try again."
         });
       } else {
-        startLive(message.data);
+        startLive();
       }
       break;
 
@@ -1193,11 +1180,10 @@ async function handleMainMessage(message: NamedMessage) {
         });
       } else {
         setExporting(true);
-        const incompleteWarning = liveConnected && window.preferences?.liveSubscribeMode === "low-bandwidth";
         const supportsAkit = window.log.getFieldKeys().find((key) => AKIT_TIMESTAMP_KEYS.includes(key)) !== undefined;
         window.sendMainMessage("prompt-export", {
           path: logPath,
-          incompleteWarning: incompleteWarning,
+          incompleteWarning: liveConnected,
           supportsAkit: supportsAkit
         });
       }
