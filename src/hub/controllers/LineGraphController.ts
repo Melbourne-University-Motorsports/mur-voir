@@ -676,18 +676,18 @@ export default class LineGraphController implements TabController {
         if (type === "points" || field === null) return undefined;
         let stats = this.periodStats.get(field);
         if (!stats) this.periodStats.set(field, (stats = new TraceGapCache()));
-        const freshness = window.liveStatus?.getFieldFreshness(logKey);
+        const freshness = window.session.liveStatus?.getFieldFreshness(logKey);
         const gaps = stats.update(
           log,
           logKey,
           edge,
           freshness === "stale" || freshness === "offline",
-          window.liveStatus?.getTraceCoverage?.(logKey) ?? null
+          window.session.liveStatus?.getTraceCoverage?.(logKey) ?? null
         );
         gapsByKey.set(logKey, gaps);
         return gaps;
       });
-    const loadingFields = window.getLoadingFields();
+    const loadingFields = window.session.getLoadingFields();
     const visibleNumericSources = numericSources.filter((source) => source.visible);
     const stillLoading = visibleNumericSources.some(({ logKey }) => loadingFields.has(logKey));
     // A recorded viewport does not need a redraw when a live batch only appends outside it.
@@ -697,7 +697,7 @@ export default class LineGraphController implements TabController {
       this.rightFilter === LineGraphFilter.None &&
       selectionMode !== SelectionMode.Locked &&
       timeRange[1] < logRange[1] - 2 &&
-      visibleNumericSources.some(({ logKey }) => window.liveStatus?.getTraceCoverage?.(logKey) != null);
+      visibleNumericSources.some(({ logKey }) => window.session.liveStatus?.getTraceCoverage?.(logKey) != null);
     const gapState = recordedViewport ? null : getGaps();
     // Lap overlays also depend on their own timeline inputs.
     let cacheKey: string | undefined;
@@ -722,7 +722,7 @@ export default class LineGraphController implements TabController {
         if (!recordedViewport || last <= timeRange[1]) {
           return [id, field.getDataVersion(), field.getDiscardVersion()];
         }
-        const coverage = window.liveStatus?.getTraceCoverage?.(key);
+        const coverage = window.session.liveStatus?.getTraceCoverage?.(key);
         const visibleCoverage = coverage
           ?.filter(({ start, end }) => start <= timeRange[1] && end >= timeRange[0])
           .map(({ start, end, resolution }) => [

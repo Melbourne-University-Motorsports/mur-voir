@@ -185,7 +185,7 @@ export default class CellsController implements TabController {
     this.syncLayout();
     const log = window.log;
     const time = window.selection.getRenderTime() ?? log.getTimestampRange()[1];
-    const live = window.liveStatus;
+    const live = window.session.liveStatus;
     const liveTime = window.selection.getCurrentLiveTime();
     const atLiveEdge = live && isTracksideLive(live.getLiveStatus(), liveTime, time);
     const read = (key: string, temperature: boolean): Omit<Cell, "number" | "key"> => {

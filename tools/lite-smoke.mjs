@@ -882,8 +882,8 @@ try {
         })
       );
       // A sample written here has no freshness from the source
-      const fresh = window.liveStatus.getFieldFreshness.bind(window.liveStatus);
-      window.liveStatus.getFieldFreshness = (other) => (other === key ? "online" : fresh(other));
+      const fresh = window.session.liveStatus.getFieldFreshness.bind(window.session.liveStatus);
+      window.session.liveStatus.getFieldFreshness = (other) => (other === key ? "online" : fresh(other));
     });
     const tile = phoneHub.locator('.trackside-tile[data-severity="critical"]:visible', { hasText: "ECU_FaultFlags" });
     await tile.waitFor();

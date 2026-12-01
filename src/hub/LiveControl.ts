@@ -11,6 +11,7 @@
 import { connectionState, formatDuration } from "../shared/ConnectionStatus";
 import { setHidden, setText } from "../shared/domWrite";
 import { SelectionMode } from "../shared/Selection";
+import type Session from "./Session";
 
 export default class LiveControl {
   private CONTAINER = document.getElementsByClassName("live-control")[0] as HTMLElement;
@@ -19,7 +20,7 @@ export default class LiveControl {
   private NOTE = document.getElementsByClassName("live-note")[0] as HTMLElement;
   private CURSOR = document.getElementsByClassName("live-cursor")[0] as HTMLElement;
 
-  constructor(private getAddress: () => string) {
+  constructor(private session: Session) {
     this.BUTTON.addEventListener("click", () => {
       if (window.selection.getMode() === SelectionMode.Locked) {
         window.selection.unlock();
@@ -33,11 +34,11 @@ export default class LiveControl {
   /** Redraws the control. The hub calls this a few times a second. */
   update() {
     const keys = window.log.getFieldKeys();
-    const liveStatus = window.liveStatus;
+    const liveStatus = this.session.liveStatus;
     const summary = liveStatus?.getLiveStatus();
     const locked = window.selection.getMode() === SelectionMode.Locked;
     const state = connectionState(
-      window.getLiveLink(),
+      this.session.getLiveLink(),
       keys.length > 0,
       locked,
       // Sources without freshness reporting are live while connected
@@ -50,7 +51,7 @@ export default class LiveControl {
     const note = state === "offline" ? "✕ OFFLINE" : state === "connecting" ? "Connecting…" : null;
     setHidden(this.BUTTON, note !== null);
     setHidden(this.NOTE, note === null);
-    const source = [this.getAddress(), summary?.backendDetail].filter((line) => line).join("\n");
+    const source = [this.session.address, summary?.backendDetail].filter((line) => line).join("\n");
     if (note !== null) {
       setText(this.NOTE, note);
       this.setTitle(this.NOTE, source);
@@ -81,7 +82,7 @@ export default class LiveControl {
   private getNewestAge(keys: string[]): number | null {
     let newest: number | null = null;
     for (const key of keys) {
-      const age = window.liveStatus?.getFieldAge(key) ?? null;
+      const age = this.session.liveStatus?.getFieldAge(key) ?? null;
       if (age !== null && (newest === null || age < newest)) newest = age;
     }
     return newest;

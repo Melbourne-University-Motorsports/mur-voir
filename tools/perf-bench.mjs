@@ -203,7 +203,7 @@ async function connect(page, address, observeDraw) {
   await page.locator(".connect-dialog-backdrop").waitFor({ state: "hidden" });
   await page.waitForFunction(
     () => {
-      const status = window.liveStatus?.getLiveStatus();
+      const status = window.session.liveStatus?.getLiveStatus();
       return status?.backend === "connected" && status.hasFreshData;
     },
     null,
@@ -316,7 +316,7 @@ async function snapshot({ id, cdp, page }, live) {
   const metrics = await cdpMetrics(cdp);
   if (id === "satellite") return { metrics };
   const hub = await page.evaluate((live) => {
-    const connection = live ? window.liveStatus?.getLiveStatus() : null;
+    const connection = live ? window.session.liveStatus?.getLiveStatus() : null;
     return {
       ms: performance.now(),
       ipc: { ...window.perfBenchIpc },

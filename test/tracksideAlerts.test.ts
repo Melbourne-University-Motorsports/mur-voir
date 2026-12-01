@@ -72,9 +72,12 @@ test("the mobile fault strip expands to only the faults behind +N, worst first",
   globalThis.window = {
     log,
     selection: { getCurrentLiveTime: () => time },
-    liveStatus: {
-      getLiveStatus: () => ({ backend: "connected", hasFreshData: true, viewedRun: 0, runCount: 1 }),
-      getFieldFreshness: () => "online"
+    session: {
+      getLiveLink: () => null,
+      liveStatus: {
+        getLiveStatus: () => ({ backend: "connected", hasFreshData: true, viewedRun: 0, runCount: 1 }),
+        getFieldFreshness: () => "online"
+      }
     }
   } as any;
   globalThis.document = {
@@ -87,7 +90,7 @@ test("the mobile fault strip expands to only the faults behind +N, worst first",
     const set = (...values: number[]) => {
       signals.forEach((name, i) => log.putNumber("/" + name, time + 0.5, values[i]));
       time++;
-      updateTracksideAlerts(element as any, config);
+      updateTracksideAlerts(element as any, config, (globalThis as any).window.session);
     };
     const summary = () => element.querySelector(".trackside-alerts-summary")!;
     const detail = () => element.querySelector(".trackside-alerts-detail")!;
@@ -144,10 +147,12 @@ test("the mobile fault strip lists each fault bit with the tile's full text, and
   globalThis.window = {
     log,
     selection: { getCurrentLiveTime: () => 1, getMode: () => SelectionMode.Locked },
-    getLiveLink: () => "connected",
-    liveStatus: {
-      getLiveStatus: () => ({ backend: "connected", hasFreshData, viewedRun: 0, runCount: 1 }),
-      getFieldFreshness: () => "online"
+    session: {
+      getLiveLink: () => "connected",
+      liveStatus: {
+        getLiveStatus: () => ({ backend: "connected", hasFreshData, viewedRun: 0, runCount: 1 }),
+        getFieldFreshness: () => "online"
+      }
     }
   } as any;
   globalThis.document = {
@@ -157,7 +162,7 @@ test("the mobile fault strip lists each fault bit with the tile's full text, and
   try {
     const element = new FakeElement();
     log.putNumber("/ECU/FaultFlags", 0.5, 1 + 8 + 64);
-    updateTracksideAlerts(element as any, []);
+    updateTracksideAlerts(element as any, [], (globalThis as any).window.session);
     const summary = element.querySelector(".trackside-alerts-summary")!;
     const detail = element.querySelector(".trackside-alerts-detail")!;
     assert.equal(summary.textContent, "CriticalHV overcurrent measured by the TTCS+2");
@@ -189,7 +194,7 @@ test("the mobile fault strip lists each fault bit with the tile's full text, and
     );
 
     hasFreshData = false;
-    updateTracksideAlerts(element as any, []);
+    updateTracksideAlerts(element as any, [], (globalThis as any).window.session);
     assert.equal(element.textContent, "Base connected, no car data");
   } finally {
     Object.assign(globalThis, before);

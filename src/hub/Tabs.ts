@@ -45,6 +45,7 @@ import {
   setMobileCloseConfirm,
   setMobileControlsOpen
 } from "./MobileLayout";
+import type Session from "./Session";
 import SourceList from "./SourceList";
 
 /** A type without a registry entry (none restore) gets an empty tab. */
@@ -125,7 +126,7 @@ export default class Tabs {
   private readonly SATELLITE_SESSION = Math.random().toString(36).slice(2);
   private fieldDragHover: { index: number; timer: number } | null = null;
 
-  constructor() {
+  constructor(private session: Session) {
     // Hover and click handling
     let mouseDownInfo: [number, number] | null = null;
     this.SCROLL_OVERLAY.addEventListener("mousedown", (event) => {
@@ -417,7 +418,8 @@ export default class Tabs {
             alertElement,
             this.tabList.flatMap(({ controller }) =>
               controller.getAlertConfiguration ? [controller.getAlertConfiguration()] : []
-            )
+            ),
+            this.session
           );
         }
         this.tabsScrollSensor.periodic();

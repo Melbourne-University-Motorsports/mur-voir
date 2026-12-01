@@ -547,7 +547,7 @@ export default class SourceList {
         const previousKey = item.logKey;
         item.logKey = matches[0];
         this.onFieldRemapped?.(previousKey, item.logKey);
-        window.requestStateSave?.();
+        window.session?.requestSave();
         let element = this.LIST.children[index] as HTMLElement;
         this.updateItem(element, item);
         this.updatePreview(element, item);
