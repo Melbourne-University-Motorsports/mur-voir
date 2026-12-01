@@ -38,6 +38,7 @@ import {
   LITE_COMPATIBLE_TABS,
   NEW_TAB_TYPES
 } from "../../shared/TabType";
+import { applyThemeMode, isDarkMode } from "../../shared/ThemeMode";
 import { Units } from "../../shared/units";
 import { htmlEncode } from "../../shared/util";
 import { GITHUB_REPOSITORY } from "../github";
@@ -71,14 +72,16 @@ let viewSource: { live: boolean; run: RunRef | null } = { live: false, run: null
 let pendingLinkRun: RunRef | null = null;
 
 /**
- * Marks this page, the hub and the open popup with the saved color scheme. The stylesheets and canvases follow that
- * attribute, so a change applies without a reload.
+ * Applies the saved theme and color scheme to this page, the hub and the open popup. The stylesheets and canvases
+ * follow, so a change applies without a reload.
  */
-function applyLiteColorScheme() {
+function applyLiteLook() {
+  const prefs = { ...DEFAULT_PREFS };
   const raw = localStorage.getItem(LocalStorageKeys.PREFS);
-  const scheme = raw !== null && JSON.parse(raw).colorScheme === "outdoor" ? "outdoor" : "standard";
+  if (raw !== null) mergePreferences(prefs, JSON.parse(raw));
+  applyThemeMode(prefs.theme); // Includes the frames
   for (const doc of [document, HUB_FRAME?.contentDocument, POPUP_FRAME?.contentDocument]) {
-    if (doc?.documentElement) applyColorScheme(scheme, doc);
+    if (doc?.documentElement) applyColorScheme(prefs.colorScheme, doc);
   }
 }
 
@@ -201,7 +204,7 @@ function openPopupWindow(
     POPUP_FRAME.style.width = size[0].toString() + (type === "pixels" ? "px" : "%");
     POPUP_FRAME.style.height = size[1].toString() + (type === "pixels" ? "px" : "%");
     POPUP_FRAME.onload = () => {
-      applyLiteColorScheme();
+      applyLiteLook();
       POPUP_FRAME.hidden = false;
       HUB_FRAME.classList.add("background");
 
@@ -288,7 +291,7 @@ function openPreferences() {
     closePopupWindow();
     sendMessage(hubPort, "set-preferences", message);
     localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(message));
-    applyLiteColorScheme();
+    applyLiteLook();
   }).then((port) => {
     let prefs = DEFAULT_PREFS;
     let prefsRaw = localStorage.getItem(LocalStorageKeys.PREFS);
@@ -729,7 +732,7 @@ async function handleHubMessage(message: NamedMessage) {
         if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
         mergePreferences(prefs, message.data);
         localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(prefs));
-        applyLiteColorScheme();
+        applyLiteLook();
         sendMessage(hubPort, "set-preferences", prefs);
       }
       break;
@@ -884,7 +887,7 @@ async function handleHubMessage(message: NamedMessage) {
                     callback() {
                       prefs.liveMode = source.id;
                       localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(prefs));
-                      applyLiteColorScheme();
+                      applyLiteLook();
                       sendMessage(hubPort, "set-preferences", prefs);
                       sendMessage(hubPort, "start-live", "robot");
                     }
@@ -1065,8 +1068,7 @@ async function handleHubMessage(message: NamedMessage) {
         // Make colorred text
         let getStyle = (value: string): string => {
           if (value.startsWith("#")) {
-            const isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-            return `color: ${ensureThemeContrast(value, isDark)};`;
+            return `color: ${ensureThemeContrast(value, isDarkMode())};`;
           } else {
             return "";
           }
@@ -1566,7 +1568,7 @@ window.addEventListener("load", () => {
   TOO_SMALL_WARNING = document.getElementsByClassName("too-small")[0] as HTMLElement;
   MOBILE_WARNING = TOO_SMALL_WARNING.getElementsByClassName("mobile-warning")[0] as HTMLElement;
   MENU_ANCHOR = document.getElementsByClassName("menu-anchor")[0] as HTMLElement;
-  applyLiteColorScheme();
+  applyLiteLook();
 
   fitStandaloneScreen();
   window.addEventListener("resize", fitStandaloneScreen);

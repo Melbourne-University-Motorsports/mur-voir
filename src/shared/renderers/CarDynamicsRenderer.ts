@@ -10,8 +10,9 @@
 
 import { NeonColors_RedStart } from "../Colors";
 import { colorSchemeKey, themeColor } from "../ColorScheme";
-import { clientSize, isDarkMode, prepareCanvas, setStyle } from "../domWrite";
+import { clientSize, prepareCanvas, setStyle } from "../domWrite";
 import { RobotVelocities, Rotation2d } from "../geometry";
+import { isDarkMode } from "../ThemeMode";
 import { transformPx, wrapRadians } from "../util";
 import TabRenderer from "./TabRenderer";
 

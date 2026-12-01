@@ -85,6 +85,7 @@ test("a new focus refits the map once, and a map keeps the view the user scrolls
   g.document = Object.assign(new EventTarget(), { createElement: () => new Element(), activeElement: null });
   g.window = Object.assign(g.window ?? new EventTarget(), { devicePixelRatio: 1 });
   g.matchMedia = () => ({ matches: false });
+  g.window.matchMedia = g.matchMedia;
   const renderer: any = new LapRenderer(new Element() as any, false);
   renderer.build = () => {};
   renderer.drawTrace = () => {};
@@ -126,6 +127,7 @@ test("cursor draws outside selected and overlaid lap ranges", () => {
   g.document = Object.assign(new EventTarget(), { createElement: () => new Element(), activeElement: null });
   g.window = Object.assign(g.window ?? new EventTarget(), { devicePixelRatio: 1 });
   g.matchMedia = () => ({ matches: false });
+  g.window.matchMedia = g.matchMedia;
   const renderer: any = new LapRenderer(new Element() as any, false);
   renderer.build = () => {};
   renderer.drawTrace = () => {};
@@ -213,6 +215,7 @@ test("double-click fits the track and an off-screen restored view recovers", () 
   g.document = Object.assign(new EventTarget(), { createElement: () => new Element(), activeElement: null });
   g.window = Object.assign(new EventTarget(), { devicePixelRatio: 1 });
   g.matchMedia = () => ({ matches: false });
+  g.window.matchMedia = g.matchMedia;
   const renderer: any = new LapRenderer(new Element() as any, false);
   renderer.build = () => {};
   renderer.drawTrace = () => {};
@@ -358,6 +361,7 @@ test("Track Map sector labels follow lap crossing order when gates are added in 
   g.document = Object.assign(new EventTarget(), { createElement: () => new Element(), activeElement: null });
   g.window = Object.assign(g.window ?? new EventTarget(), { devicePixelRatio: 1 });
   g.matchMedia = () => ({ matches: false });
+  g.window.matchMedia = g.matchMedia;
   const labels: string[] = [];
   const canvas = new Element();
   canvas.getContext = () =>

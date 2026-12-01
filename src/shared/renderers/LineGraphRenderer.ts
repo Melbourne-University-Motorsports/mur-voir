@@ -14,12 +14,13 @@ import { ensureThemeContrast } from "../Colors";
 import LineGraphFilter from "../LineGraphFilter";
 import { inlineStatus } from "../RenderGuard";
 import { SelectionMode } from "../Selection";
+import { isDarkMode } from "../ThemeMode";
 import { Units } from "../units";
 import { calcAxisStepSize, clampValue, cleanFloat, scaleValue, shiftColor, ValueScaler } from "../util";
 import TabRenderer from "./TabRenderer";
 
 import { prepareTrace, TraceGap } from "../TraceGaps";
-import { clientSize, isDarkMode, prepareCanvas, setHidden, setStyle, setText } from "../domWrite";
+import { clientSize, prepareCanvas, setHidden, setStyle, setText } from "../domWrite";
 import { niceTicks } from "../laps/LapAnalysis";
 import { interpolate } from "../laps/LapEngine";
 import { LapViewport } from "../laps/LapViewport";

@@ -8,8 +8,8 @@
 import { hex, hsl } from "color-convert";
 import { isOutdoorScheme, themeColor } from "./ColorScheme";
 import { contrastRatio } from "./Contrast";
-import { isDarkMode } from "./domWrite";
 import { SourceListOptionValueConfig } from "./SourceListConfig";
+import { isDarkMode } from "./ThemeMode";
 
 export const GraphColors: SourceListOptionValueConfig[] = [
   { key: "#2b66a2", display: "Blue" },
@@ -56,7 +56,7 @@ const LIGHT_MAX_LIGHTNESS = 45;
  */
 export function ensureThemeContrast(color: string, darkMode?: boolean): string {
   if (darkMode === undefined) {
-    darkMode = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    darkMode = isDarkMode();
   }
 
   let hslVal = hex.hsl(color.slice(1));

@@ -8,7 +8,6 @@
 import { ensureThemeContrast } from "../../shared/Colors";
 import { colorSchemeKey } from "../../shared/ColorScheme";
 import { axisDisplayUnit, formatChannelValue } from "../../shared/display/ChannelProfile";
-import { isDarkMode } from "../../shared/domWrite";
 import { formatSignedSeconds, heldValueAt, sectorDeltaText } from "../../shared/laps/LapAnalysis";
 import { interpolate, lapSamples, sectorBlocks } from "../../shared/laps/LapEngine";
 import LineGraphFilter from "../../shared/LineGraphFilter";
@@ -28,6 +27,7 @@ import {
 } from "../../shared/renderers/LineGraphRenderer";
 import { SelectionMode } from "../../shared/Selection";
 import { SourceListState } from "../../shared/SourceListConfig";
+import { isDarkMode } from "../../shared/ThemeMode";
 import { clipGaps, TraceGapCache } from "../../shared/TraceGaps";
 import { tileLabel } from "../../shared/Trackside";
 import { Units } from "../../shared/units";
@@ -1127,7 +1127,7 @@ export default class LineGraphController implements TabController {
           values.push(""); // Terminate visual block
         }
 
-        let light = !window.matchMedia("(prefers-color-scheme: dark)").matches;
+        let light = !isDarkMode();
         let colorMap: { [key: string]: string } = {
           Disabled: light ? "#dddddd" : "#444444",
           Teleop: light ? "#5a83ff" : "#3957dd",

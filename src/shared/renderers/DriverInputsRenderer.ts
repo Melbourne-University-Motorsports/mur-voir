@@ -9,7 +9,8 @@
 // aspect-fit layout, and draws one steering wheel and three pedal bars instead of joystick layouts.
 
 import { colorSchemeKey, themeColor } from "../ColorScheme";
-import { clientSize, isDarkMode, prepareCanvas } from "../domWrite";
+import { clientSize, prepareCanvas } from "../domWrite";
+import { isDarkMode } from "../ThemeMode";
 import { scaleValue } from "../util";
 import TabRenderer from "./TabRenderer";
 

@@ -8,6 +8,7 @@
 import { Chart, ChartDataset, LegendOptions, LinearScaleOptions, TooltipCallbacks, registerables } from "chart.js";
 import { colorSchemeKey, themeColor } from "../ColorScheme";
 import { ensureThemeContrast } from "../Colors";
+import { isDarkMode } from "../ThemeMode";
 import { ChannelProfile, formatChannelValue, rawChannelValue } from "../display/ChannelProfile";
 import { cleanFloat } from "../util";
 import TabRenderer from "./TabRenderer";
@@ -92,7 +93,7 @@ export default class StatisticsRenderer implements TabRenderer {
     this.HISTOGRAM_CONTAINER.style.left = (this.VALUES_TABLE_CONTAINER.offsetWidth + 10).toString() + "px";
 
     // Update histogram colors
-    const isLight = !window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const isLight = !isDarkMode();
     const themeKey = `${isLight} ${colorSchemeKey()}`;
     if (themeKey !== this.lastThemeKey) {
       this.lastThemeKey = themeKey;

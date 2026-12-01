@@ -16,6 +16,7 @@ import {
   SourceListTypeConfig,
   SourceListTypeMemoryEntry
 } from "../shared/SourceListConfig";
+import { isDarkMode, onDarkModeChange } from "../shared/ThemeMode";
 import { formatChannelValue, rawChannelValue } from "../shared/display/ChannelProfile";
 import { clientSize } from "../shared/domWrite";
 import {
@@ -48,7 +49,6 @@ export default class SourceList {
   private static byRoot = new WeakMap<Element, SourceList>();
   private static observer: IntersectionObserver | null = null;
   private static frameRequested = false;
-  private static darkQuery: MediaQueryList | null = null;
 
   private static register(list: SourceList) {
     if (typeof IntersectionObserver === "undefined") {
@@ -74,9 +74,8 @@ export default class SourceList {
         if (anyVisible) SourceList.schedule();
       });
       // Icon colors depend on the theme
-      SourceList.darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
       const recolor = () => SourceList.instances.forEach((instance) => instance.updateAllItems());
-      SourceList.darkQuery.addEventListener("change", recolor);
+      onDarkModeChange(recolor);
       onColorSchemeChange(recolor);
     }
     SourceList.instances.add(list);
@@ -1238,7 +1237,7 @@ export default class SourceList {
     // Update type icon
     let typeIcon = item.getElementsByClassName("type-icon")[0] as HTMLElement;
     let color: string;
-    const isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const isDark = isDarkMode();
     if (typeConfig.color.startsWith("#")) {
       if (isDark && typeConfig.darkColor !== undefined) {
         color = typeConfig.darkColor;

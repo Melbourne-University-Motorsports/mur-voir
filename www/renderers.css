@@ -1078,6 +1078,13 @@ table.metadata-table td.no-data {
   padding: 0 4px;
   color-scheme: light dark;
 }
+/* Lite's forced theme. "light dark" above follows the system. */
+:root[data-theme="light"] .graph-inline-controls {
+  color-scheme: light;
+}
+:root[data-theme="dark"] .graph-inline-controls {
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
   .graph-inline-controls {
     background: rgba(34, 34, 34, 0.85);
