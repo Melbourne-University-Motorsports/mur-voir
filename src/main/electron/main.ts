@@ -5,7 +5,6 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { hex } from "color-convert";
 import {
   app,
   BrowserWindow,
@@ -33,13 +32,10 @@ import os from "os";
 import path from "path";
 import { Readable } from "stream";
 import ButtonRect from "../../shared/ButtonRect";
-import { ensureThemeContrast } from "../../shared/Colors";
 import { DEFAULT_LAYOUTS } from "../../shared/DefaultLayouts";
 import ExportOptions from "../../shared/ExportOptions";
-import LineGraphFilter from "../../shared/LineGraphFilter";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
 import {
-  CriticalLimitsPrompt,
   HubToMain,
   MainToHub,
   MainToSatellite,
@@ -49,7 +45,7 @@ import {
 } from "../../shared/MainMessages";
 import { MessageData, NamedMessage } from "../../shared/NamedMessage";
 import Preferences, { DEFAULT_PREFS, mergePreferences } from "../../shared/Preferences";
-import { SourceListConfig, SourceListItemState, SourceListTypeMemory } from "../../shared/SourceListConfig";
+import { SourceListConfig } from "../../shared/SourceListConfig";
 import TabType, {
   getAllTabTypes,
   getNewTabDescriptors,
@@ -61,6 +57,17 @@ import { BUILD_DATE, COPYRIGHT } from "../../shared/buildConstants";
 import type { TracksideRendererCommand } from "../../shared/renderers/TracksideRenderer";
 import { Units } from "../../shared/units";
 import { createUUID, formatDate } from "../../shared/util";
+import { MainHost } from "../common/MainHost";
+import {
+  cameraMenu,
+  pointRect,
+  showAxisMenu,
+  showPlaybackOptions,
+  showRenameTabMenu,
+  showSourceListClearMenu,
+  showSourceListTypeMenu
+} from "../common/menus";
+import { MainStore, saveTypeMemory, StoreKey, updatePreferences } from "../common/store";
 import { GITHUB_REPOSITORY } from "../github";
 import {
   APP_VERSION,
@@ -76,6 +83,7 @@ import {
 import StateTracker, { ApplicationState, SatelliteWindowState, WindowState } from "./StateTracker";
 import { VideoProcessor } from "./VideoProcessor";
 import { DownloadRuns } from "./downloadRuns";
+import { popupElectronMenu } from "./electronMenus";
 import { readCandumpExtras } from "./importerFiles";
 
 // Dynamically load lzma-native to handle platforms without prebuilt binaries
@@ -262,6 +270,77 @@ function installRendererRecovery(window: BrowserWindow, isHub: boolean) {
   window.on("unresponsive", () => void recover("Renderer is unresponsive"));
 }
 
+/** Desktop keeps preferences, field type memory and recent unit conversions in JSON files in the user data folder. */
+const STORE_FILES: Record<StoreKey, string> = {
+  prefs: PREFS_FILENAME,
+  "type-memory": TYPE_MEMORY_FILENAME,
+  "recent-units": RECENT_UNITS_FILENAME
+};
+const electronStore: MainStore = {
+  read(key) {
+    try {
+      return fs.existsSync(STORE_FILES[key]) ? jsonfile.readFileSync(STORE_FILES[key]) : null;
+    } catch {
+      return null;
+    }
+  },
+  write(key, value) {
+    jsonfile.writeFileSync(STORE_FILES[key], value);
+  }
+};
+
+/** The shared main-process code's view of one window (a hub, or a pop-out for its dialogs). */
+function hostFor(window: BrowserWindow): MainHost {
+  return {
+    send: (name, ...data) => sendMessage(window, name, ...data),
+    showMenu: (items, anchor) => popupElectronMenu(window, items, anchor),
+    showMessage: (kind, text) =>
+      void dialog.showMessageBox(window, {
+        type: kind,
+        title: kind === "error" ? "Error" : "Alert",
+        message: text.title,
+        detail: text.content,
+        icon: WINDOW_ICON
+      }),
+    copyText: async (text) => {
+      clipboard.writeText(text);
+      return true;
+    },
+    openLink: (url) => void shell.openExternal(url),
+    editRange: (request, done) =>
+      request.kind === "limit"
+        ? createEditRangeWindow<number | null>(window, request.range, done, {
+            field: request.field,
+            unit: request.unit,
+            side: request.side
+          })
+        : createEditRangeWindow(window, request.range, done),
+    editUnitConversion: (preset, done) => createUnitConversionWindow(window, preset, done),
+    renameTab: (name, done) => createRenameTabWindow(window, name, done),
+    showSourceListHelp: (config) => openSourceListHelp(window, config),
+    store: electronStore,
+    preferencesChanged: () => sendAllPreferences()
+  };
+}
+
+/** Saves a console tab's text where the person chooses. */
+function exportConsole(window: BrowserWindow, text: string) {
+  dialog
+    .showSaveDialog(window, {
+      title: "Select export location for console log",
+      defaultPath: "Console " + formatDate() + ".txt",
+      properties: ["createDirectory", "showOverwriteConfirmation", "dontAddToRecent"],
+      filters: [{ name: "Text files", extensions: ["txt"] }]
+    })
+    .then((response) => {
+      if (!response.canceled) {
+        fs.writeFile(response.filePath!, text, (err) => {
+          if (err) throw err;
+        });
+      }
+    });
+}
+
 /** Reads a log file for the hub. A file read once (a temporary copy, or a run from the archive) is deleted after. */
 function startHistorical(window: BrowserWindow, uuid: string, logPath: string, deleteAfterRead: boolean) {
   // A run opened from the archive is a cache file: read it once, then delete it
@@ -409,22 +488,6 @@ function startHistorical(window: BrowserWindow, uuid: string, logPath: string, d
   }
 }
 
-/** Edits one critical limit of a Trackside field. */
-function editCriticalLimit(window: BrowserWindow, prompt: CriticalLimitsPrompt, key: string, side: "low" | "high") {
-  const { uuid, unit, limits } = prompt;
-  createEditRangeWindow<number | null>(
-    window,
-    [limits.low ?? null, limits.high ?? null],
-    (range) =>
-      sendMessage(window, "edit-trackside-limits", {
-        uuid,
-        key,
-        limits: { low: range[0] ?? undefined, high: range[1] ?? undefined }
-      }),
-    { field: key, unit, side }
-  );
-}
-
 /**
  * Process a message from a hub window.
  * @param window The source hub window
@@ -439,13 +502,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage<Hub
       break;
 
     case "alert":
-      dialog.showMessageBox(window, {
-        type: "info",
-        title: "Alert",
-        message: message.data.title,
-        detail: message.data.content,
-        icon: WINDOW_ICON
-      });
+      hostFor(window).showMessage("info", message.data);
       break;
 
     case "set-view-source":
@@ -471,13 +528,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage<Hub
       break;
 
     case "error":
-      dialog.showMessageBox(window, {
-        type: "error",
-        title: "Error",
-        message: message.data.title,
-        detail: message.data.content,
-        icon: WINDOW_ICON
-      });
+      hostFor(window).showMessage("error", message.data);
       break;
 
     case "save-state":
@@ -489,30 +540,12 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage<Hub
       break;
 
     case "save-type-memory":
-      let typeMemory: SourceListTypeMemory = fs.existsSync(TYPE_MEMORY_FILENAME)
-        ? jsonfile.readFileSync(TYPE_MEMORY_FILENAME)
-        : {};
-      let originalTypeMemoryStr = JSON.stringify(typeMemory);
-      Object.entries(message.data as SourceListTypeMemory).forEach(([memoryId, fields]) => {
-        if (memoryId in typeMemory) {
-          typeMemory[memoryId] = { ...typeMemory[memoryId], ...fields };
-        } else {
-          typeMemory[memoryId] = fields;
-        }
-      });
-      let newTypeMemoryStr = JSON.stringify(typeMemory);
-      if (originalTypeMemoryStr !== newTypeMemoryStr) {
-        await jsonfile.writeFile(TYPE_MEMORY_FILENAME, typeMemory);
-      }
+      saveTypeMemory(electronStore, message.data);
       break;
 
     case "update-preferences":
-      {
-        let prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
-        mergePreferences(prefs, message.data);
-        jsonfile.writeFileSync(PREFS_FILENAME, prefs);
-        sendAllPreferences();
-      }
+      updatePreferences(electronStore, message.data);
+      sendAllPreferences();
       break;
 
     case "set-live-sources":
@@ -649,40 +682,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage<Hub
       break;
 
     case "ask-playback-options":
-      const playbackOptionsMenu = new Menu();
-      Array(0.25, 0.5, 1, 1.5, 2, 4, 8).forEach((value) => {
-        playbackOptionsMenu.append(
-          new MenuItem({
-            label: (value * 100).toString() + "%",
-            type: "checkbox",
-            checked: value === message.data.speed,
-            click() {
-              sendMessage(window, "set-playback-options", { speed: value, looping: message.data.looping });
-            }
-          })
-        );
-      });
-      playbackOptionsMenu.append(
-        new MenuItem({
-          type: "separator"
-        })
-      );
-      playbackOptionsMenu.append(
-        new MenuItem({
-          label: "Loop Visible Range",
-          type: "checkbox",
-          checked: message.data.looping,
-          click() {
-            sendMessage(window, "set-playback-options", { speed: message.data.speed, looping: !message.data.looping });
-          }
-        })
-      );
-      const rect: ButtonRect = message.data.rect;
-      playbackOptionsMenu.popup({
-        window: window,
-        x: Math.round(rect.x + rect.width),
-        y: Math.round(rect.y)
-      });
+      showPlaybackOptions(hostFor(window), message.data);
       break;
 
     case "ask-new-tab":
@@ -714,525 +714,23 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage<Hub
     }
 
     case "source-list-type-prompt":
-      {
-        let uuid: string = message.data.uuid;
-        let config: SourceListConfig = message.data.config;
-        let state: SourceListItemState = message.data.state;
-        let rect: ButtonRect = message.data.rect;
-        const menu = new Menu();
-
-        let respond = () => {
-          sendMessage(window, "source-list-type-response", {
-            uuid: uuid,
-            state: state
-          });
-        };
-
-        const critical = message.data.criticalLimits;
-        if (critical) {
-          for (const side of ["low", "high"] as const) {
-            menu.append(
-              new MenuItem({
-                label: side === "low" ? "Set critical minimum" : "Set critical maximum",
-                click() {
-                  editCriticalLimit(window, critical, state.logKey, side);
-                }
-              })
-            );
-          }
-          menu.popup({ window, x: Math.round(rect.x + rect.width), y: Math.round(rect.y) });
-          break;
-        }
-
-        // Make color icon
-        let getIcon = (value: string): Electron.NativeImage | undefined => {
-          if (!value.startsWith("#")) {
-            return undefined;
-          }
-
-          // Make icon with color
-          const size = 15;
-          const color = hex.rgb(ensureThemeContrast(value, nativeTheme.shouldUseDarkColors));
-          const buf = Buffer.alloc(size * size * 4);
-          for (let y = 0; y < size; y++) {
-            for (let x = 0; x < size; x++) {
-              const idx = (y * size + x) * 4;
-              // Bitmaps are in BGR format, so reverse the directions
-              buf[idx + 0] = color[2];
-              buf[idx + 1] = color[1];
-              buf[idx + 2] = color[0];
-              buf[idx + 3] = 255;
-            }
-          }
-          return nativeImage.createFromBitmap(buf, { height: size, width: size });
-        };
-
-        // Add options
-        let currentTypeConfig = config.types.find((typeConfig) => typeConfig.key === state.type)!;
-        if (currentTypeConfig.options.length === 1) {
-          let optionConfig = currentTypeConfig.options[0];
-          optionConfig.values.forEach((optionValue) => {
-            menu.append(
-              new MenuItem({
-                label: optionValue.display,
-                type: "checkbox",
-                checked: optionValue.key === state.options[optionConfig.key],
-                icon: getIcon(optionValue.key),
-                click() {
-                  state.options[optionConfig.key] = optionValue.key;
-                  respond();
-                }
-              })
-            );
-          });
-        } else {
-          currentTypeConfig.options.forEach((optionConfig) => {
-            menu.append(
-              new MenuItem({
-                label: optionConfig.display,
-                submenu: optionConfig.values.map((optionValue) => {
-                  return {
-                    label: optionValue.display,
-                    type: "checkbox",
-                    checked: optionValue.key === state.options[optionConfig.key],
-                    icon: getIcon(optionValue.key),
-                    click() {
-                      state.options[optionConfig.key] = optionValue.key;
-                      respond();
-                    }
-                  };
-                })
-              })
-            );
-          });
-        }
-
-        // Add type options
-        let validTypes = config.types.filter(
-          (typeConfig) =>
-            typeConfig.sourceTypes.includes(state.logType) && typeConfig.childOf === currentTypeConfig.childOf
-        );
-        if (validTypes.length > 1) {
-          if (menu.items.length > 0) {
-            menu.append(
-              new MenuItem({
-                type: "separator"
-              })
-            );
-          }
-          validTypes.forEach((typeConfig) => {
-            let current = state.type === typeConfig.key;
-            let optionConfig = current
-              ? undefined
-              : typeConfig.options.find((optionConfig) => optionConfig.key === typeConfig.initialSelectionOption);
-            menu.append(
-              new MenuItem({
-                label: typeConfig.display,
-                type: current ? "checkbox" : optionConfig !== undefined ? "submenu" : "normal",
-                checked: current,
-                submenu:
-                  optionConfig === undefined
-                    ? undefined
-                    : optionConfig.values.map((optionValue) => {
-                        return {
-                          label: optionValue.display,
-                          icon: getIcon(optionValue.key),
-                          click() {
-                            state.type = typeConfig.key;
-                            let newOptions: { [key: string]: string } = {};
-                            typeConfig.options.forEach((optionConfig) => {
-                              if (
-                                optionConfig.key in state.options &&
-                                optionConfig.values
-                                  .map((valueConfig) => valueConfig.key)
-                                  .includes(state.options[optionConfig.key])
-                              ) {
-                                newOptions[optionConfig.key] = state.options[optionConfig.key];
-                              } else {
-                                newOptions[optionConfig.key] = optionConfig.values[0].key;
-                              }
-                            });
-                            state.options = newOptions;
-                            state.options[typeConfig.initialSelectionOption!] = optionValue.key;
-                            respond();
-                          }
-                        };
-                      }),
-                click:
-                  optionConfig !== undefined
-                    ? undefined
-                    : () => {
-                        state.type = typeConfig.key;
-                        let newOptions: { [key: string]: string } = {};
-                        typeConfig.options.forEach((optionConfig) => {
-                          if (
-                            optionConfig.key in state.options &&
-                            optionConfig.values
-                              .map((valueConfig) => valueConfig.key)
-                              .includes(state.options[optionConfig.key])
-                          ) {
-                            newOptions[optionConfig.key] = state.options[optionConfig.key];
-                          } else {
-                            newOptions[optionConfig.key] = optionConfig.values[0].key;
-                          }
-                        });
-                        state.options = newOptions;
-                        respond();
-                      }
-              })
-            );
-          });
-        }
-
-        if (menu.items.length === 0) {
-          menu.append(
-            new MenuItem({
-              label: "No Options",
-              enabled: false
-            })
-          );
-        }
-
-        menu.append(
-          new MenuItem({
-            type: "separator"
-          })
-        );
-        menu.append(
-          new MenuItem({
-            label: "Help",
-            click() {
-              openSourceListHelp(window, config);
-            }
-          })
-        );
-        menu.popup({
-          window: window,
-          x: Math.round(rect.x + rect.width),
-          y: Math.round(rect.y)
-        });
-      }
+      showSourceListTypeMenu(hostFor(window), message.data);
       break;
 
     case "source-list-clear-prompt":
-      {
-        const clearMenu = new Menu();
-        clearMenu.append(
-          new MenuItem({
-            label: "Clear All",
-            click() {
-              sendMessage(window, "source-list-clear-response", {
-                uuid: message.data.uuid
-              });
-            }
-          })
-        );
-        const rect: ButtonRect = message.data.rect;
-        clearMenu.popup({
-          window: window,
-          x: Math.round(rect.x + rect.width),
-          y: Math.round(rect.y)
-        });
-      }
+      showSourceListClearMenu(hostFor(window), message.data);
       break;
 
     case "source-list-help":
-      openSourceListHelp(window, message.data);
+      hostFor(window).showSourceListHelp(message.data);
       break;
 
     case "ask-edit-axis":
-      {
-        const prompt = message.data;
-        const legend = prompt.legend;
-        const editAxisMenu = new Menu();
-
-        if (legend !== "discrete") {
-          // Left and right controls
-          let lockedRange: [number, number] | null = prompt.lockedRange;
-          let autoUnitGroup: string | "none" | "inconsistent" = prompt.autoUnitGroup;
-          let autoUnitSelected: string | null = prompt.autoUnitSelected;
-          let autoUnitDefault: string | null = prompt.autoUnitDefault;
-          let unitConversion: Units.UIUnitOptions = prompt.unitConversion;
-          let filter: LineGraphFilter = prompt.filter;
-
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Lock Axis",
-              type: "checkbox",
-              checked: lockedRange !== null,
-              click() {
-                sendMessage(window, "edit-axis", {
-                  legend: legend,
-                  lockedRange: lockedRange === null ? [null, null] : null,
-                  unitConversion: unitConversion,
-                  filter: filter
-                });
-              }
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Edit Range...",
-              enabled: lockedRange !== null,
-              click() {
-                createEditRangeWindow(window, lockedRange as [number, number], (newLockedRange) => {
-                  sendMessage(window, "edit-axis", {
-                    legend: legend,
-                    lockedRange: newLockedRange,
-                    unitConversion: unitConversion,
-                    filter: filter
-                  });
-                });
-              }
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              type: "separator"
-            })
-          );
-          switch (autoUnitGroup) {
-            case "none":
-              editAxisMenu.append(
-                new MenuItem({
-                  label: "(No Unit Metadata)",
-                  enabled: false
-                })
-              );
-              break;
-
-            case "inconsistent":
-              editAxisMenu.append(
-                new MenuItem({
-                  label: "(Inconsistent Units)",
-                  enabled: false
-                })
-              );
-              break;
-
-            default:
-              Object.keys(Units.UNIT_GROUPS[autoUnitGroup]).forEach((unit) => {
-                editAxisMenu.append(
-                  new MenuItem({
-                    label:
-                      unit.charAt(0).toUpperCase() + unit.slice(1) + (unit === autoUnitDefault ? " [Default]" : ""),
-                    type: "checkbox",
-                    checked: autoUnitSelected === unit,
-                    click() {
-                      unitConversion.autoTarget = unit;
-                      unitConversion.preset = null;
-                      sendMessage(window, "edit-axis", {
-                        legend: legend,
-                        lockedRange: lockedRange,
-                        unitConversion: unitConversion,
-                        filter: filter
-                      });
-                    }
-                  })
-                );
-              });
-              break;
-          }
-          let updateRecents = (newUnitConversion: Units.UnitConversionPreset) => {
-            let newUnitConversionStr = JSON.stringify(newUnitConversion);
-            if (newUnitConversionStr !== JSON.stringify(Units.NoopUnitConversion)) {
-              let recentUnits: Units.UnitConversionPreset[] = fs.existsSync(RECENT_UNITS_FILENAME)
-                ? jsonfile.readFileSync(RECENT_UNITS_FILENAME)
-                : [];
-              recentUnits = recentUnits.filter((x) => JSON.stringify(x) !== newUnitConversionStr);
-              recentUnits.splice(0, 0, newUnitConversion);
-              while (recentUnits.length > Units.MAX_RECENT_UNITS) {
-                recentUnits.pop();
-              }
-              jsonfile.writeFileSync(RECENT_UNITS_FILENAME, recentUnits);
-            }
-          };
-          let recentUnits: Units.UnitConversionPreset[] = fs.existsSync(RECENT_UNITS_FILENAME)
-            ? jsonfile.readFileSync(RECENT_UNITS_FILENAME)
-            : [];
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Manual Units",
-              type: "submenu",
-              submenu: [
-                {
-                  label: "Edit Conversion...",
-                  click() {
-                    createUnitConversionWindow(
-                      window,
-                      unitConversion.preset ?? Units.NoopUnitConversion,
-                      (newPreset) => {
-                        if (newPreset === null) return;
-                        unitConversion.autoTarget = null;
-                        unitConversion.preset = newPreset;
-                        sendMessage(window, "edit-axis", {
-                          legend: legend,
-                          lockedRange: lockedRange,
-                          unitConversion: unitConversion,
-                          filter: filter
-                        });
-                        updateRecents(newPreset);
-                      }
-                    );
-                  }
-                },
-                {
-                  label: "Recent Presets",
-                  type: "submenu",
-                  enabled: recentUnits.length > 0,
-                  submenu: recentUnits.map((preset) => {
-                    let fromToText =
-                      preset.from === undefined || preset.to === undefined
-                        ? ""
-                        : preset.from?.replace(/(^\w|\s\w|\/\w)/g, (m) => m.toUpperCase()) +
-                          " \u2192 " +
-                          preset.to?.replace(/(^\w|\s\w|\/\w)/g, (m) => m.toUpperCase());
-                    let factorText = preset.factor === 1 ? "" : "x" + preset.factor.toString();
-                    let bothPresent = fromToText.length > 0 && factorText.length > 0;
-                    return {
-                      label: fromToText + (bothPresent ? ", " : "") + factorText,
-                      click() {
-                        unitConversion.autoTarget = null;
-                        unitConversion.preset = preset;
-                        sendMessage(window, "edit-axis", {
-                          legend: legend,
-                          lockedRange: lockedRange,
-                          unitConversion: unitConversion,
-                          filter: filter
-                        });
-                        updateRecents(preset);
-                      }
-                    };
-                  })
-                },
-                {
-                  type: "separator"
-                },
-                {
-                  label: "Disable Automatic Units",
-                  type: "checkbox",
-                  checked: unitConversion.preset !== null,
-                  click() {
-                    unitConversion.autoTarget = null;
-                    if (unitConversion.preset === null) {
-                      unitConversion.preset = Units.NoopUnitConversion;
-                    } else {
-                      unitConversion.preset = null;
-                    }
-                    sendMessage(window, "edit-axis", {
-                      legend: legend,
-                      lockedRange: lockedRange,
-                      unitConversion: unitConversion,
-                      filter: filter
-                    });
-                  }
-                },
-                {
-                  label: "Reset Conversion",
-                  enabled:
-                    unitConversion.preset !== null &&
-                    JSON.stringify(unitConversion.preset) !== JSON.stringify(Units.NoopUnitConversion),
-                  click() {
-                    unitConversion.autoTarget = null;
-                    unitConversion.preset = Units.NoopUnitConversion;
-                    sendMessage(window, "edit-axis", {
-                      legend: legend,
-                      lockedRange: lockedRange,
-                      unitConversion: unitConversion,
-                      filter: filter
-                    });
-                  }
-                }
-              ]
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              type: "separator"
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Differentiate",
-              type: "checkbox",
-              checked: filter === LineGraphFilter.Differentiate,
-              click() {
-                sendMessage(window, "edit-axis", {
-                  legend: legend,
-                  lockedRange: lockedRange,
-                  unitConversion: unitConversion,
-                  filter:
-                    filter === LineGraphFilter.Differentiate ? LineGraphFilter.None : LineGraphFilter.Differentiate
-                });
-              }
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Integrate",
-              type: "checkbox",
-              checked: filter === LineGraphFilter.Integrate,
-              click() {
-                sendMessage(window, "edit-axis", {
-                  legend: legend,
-                  lockedRange: lockedRange,
-                  unitConversion: unitConversion,
-                  filter: filter === LineGraphFilter.Integrate ? LineGraphFilter.None : LineGraphFilter.Integrate
-                });
-              }
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              type: "separator"
-            })
-          );
-        }
-
-        // Always include help and clear buttons
-        editAxisMenu.append(
-          new MenuItem({
-            label: "Help",
-            click() {
-              openSourceListHelp(window, message.data.config);
-            }
-          })
-        );
-        editAxisMenu.append(
-          new MenuItem({
-            label: "Clear All",
-            click() {
-              sendMessage(window, "clear-axis", legend);
-            }
-          })
-        );
-        const rect: ButtonRect = message.data.rect;
-        editAxisMenu.popup({
-          window: window,
-          x: Math.round(rect.x + rect.width),
-          y: Math.round(rect.y)
-        });
-      }
+      showAxisMenu(hostFor(window), message.data);
       break;
 
     case "ask-rename-tab":
-      const renameTabMenu = new Menu();
-      renameTabMenu.append(
-        new MenuItem({
-          label: "Rename...",
-          click() {
-            createRenameTabWindow(window, message.data.name, (newName) => {
-              sendMessage(window, "rename-tab", {
-                index: message.data.index,
-                name: newName
-              });
-            });
-          }
-        })
-      );
-      renameTabMenu.popup({
-        window: window
-      });
+      showRenameTabMenu(hostFor(window), message.data);
       break;
 
     case "create-satellite":
@@ -1264,20 +762,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage<Hub
     }
 
     case "export-console":
-      dialog
-        .showSaveDialog(window, {
-          title: "Select export location for console log",
-          defaultPath: "Console " + formatDate() + ".txt",
-          properties: ["createDirectory", "showOverwriteConfirmation", "dontAddToRecent"],
-          filters: [{ name: "Text files", extensions: ["txt"] }]
-        })
-        .then((response) => {
-          if (!response.canceled) {
-            fs.writeFile(response.filePath!, message.data, (err) => {
-              if (err) throw err;
-            });
-          }
-        });
+      exportConsole(window, message.data);
       break;
 
     case "prompt-export":
@@ -2413,12 +1898,8 @@ function createSatellite({
           break;
 
         case "update-preferences":
-          {
-            let prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
-            mergePreferences(prefs, message.data);
-            jsonfile.writeFileSync(PREFS_FILENAME, prefs);
-            sendAllPreferences();
-          }
+          updatePreferences(electronStore, message.data);
+          sendAllPreferences();
           break;
 
         case "sector-zoom":
@@ -2434,9 +1915,11 @@ function createSatellite({
           break;
 
         case "error":
+          hostFor(satellite).showMessage("error", message.data);
+          break;
+
         case "export-console":
-          // Not handled for pop-outs yet
-          console.warn("Unhandled message from satellite renderer process", message);
+          exportConsole(satellite, message.data);
           break;
 
         default:
