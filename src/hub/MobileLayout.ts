@@ -5,7 +5,9 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { currentColorScheme } from "../shared/ColorScheme";
 import { setHidden, setText } from "../shared/domWrite";
+import { makeRenderContext, RenderContext } from "../shared/renderers/RenderContext";
 import { invalidateFrames } from "./FrameScheduler";
 import { closeMobileFieldSearch, isMobileFieldSearchOpen } from "./MobileFieldSearch";
 import { initMobileSheetResize } from "./MobileSheetResize";
@@ -81,6 +83,20 @@ export function isMobileCloseConfirmOpen(): boolean {
 /** Whether the narrow mobile stacked layout is currently active. */
 export function isMobileLayout(): boolean {
   return typeof document !== "undefined" && (document.body?.classList?.contains?.("mobile-layout") ?? false);
+}
+
+let renderContext: RenderContext | null = null;
+
+/** Where the hub's renderers draw this frame. The same object comes back until something in it changes. */
+export function hubRenderContext(): RenderContext {
+  const phone = isMobileLayout();
+  renderContext = makeRenderContext(renderContext, {
+    layout: phone ? "phone" : "desktop",
+    colorScheme: currentColorScheme(),
+    satellite: false,
+    touchGestures: phone
+  });
+  return renderContext;
 }
 
 /** Subscribes to mobile breakpoint transitions; returns an unsubscribe callback. */

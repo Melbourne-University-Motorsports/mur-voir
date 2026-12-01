@@ -51,6 +51,7 @@ import LapRenderer from "../shared/renderers/LapRenderer";
 import { invalidateFrames, isInteractive, requestFrame } from "./FrameScheduler";
 import { lapService } from "./LapService";
 import {
+  hubRenderContext,
   isMobileControlsOpen,
   isMobileLayout,
   isMobileSidebarOpen,
@@ -459,6 +460,7 @@ export default class Tabs {
       // Render new frame (only the tabs on screen here or in a satellite). The phone's sidebar drawer covers the
       // tab, so the tab pauses until it closes.
       const covered = isMobileSidebarOpen();
+      const context = hubRenderContext();
       this.getShownTabs().forEach(({ tab, activeLocal, activeSatellite }) => {
         if (covered) activeLocal = false;
         if (!activeLocal && !activeSatellite) return;
@@ -482,7 +484,7 @@ export default class Tabs {
               }
               let command = tab.controller.getCommand();
               if (activeLocal) {
-                tab.renderer.render(command);
+                tab.renderer.render(command, context);
                 if (isMobileLayout() && tab.type === TabType.LineGraph) {
                   this.updateLineGraphMobileUI(tab);
                 }

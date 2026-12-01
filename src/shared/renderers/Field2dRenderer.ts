@@ -13,6 +13,7 @@ import { Units } from "../units";
 import { scaleValue, transformPx } from "../util";
 import { panMargin, scrollZoomPan } from "./FieldZoomPan";
 import Heatmap from "./Heatmap";
+import { DESKTOP_RENDER_CONTEXT, RenderContext } from "./RenderContext";
 import TabRenderer from "./TabRenderer";
 
 export default class Field2dRenderer implements TabRenderer {
@@ -37,6 +38,7 @@ export default class Field2dRenderer implements TabRenderer {
   private lastFieldCenter?: [number, number];
   private isFTC = false;
   private lastCommand: Field2dRendererCommand | null = null;
+  private renderContext: RenderContext = DESKTOP_RENDER_CONTEXT;
 
   constructor(root: HTMLElement) {
     this.CONTAINER = root.getElementsByClassName("field-2d-canvas-container")[0] as HTMLElement;
@@ -56,7 +58,7 @@ export default class Field2dRenderer implements TabRenderer {
         let containerWidth = this.CONTAINER.clientWidth;
         let containerHeight = this.CONTAINER.clientHeight;
 
-        let isSatellite = document.body.classList.contains("satellite");
+        let isSatellite = this.renderContext.satellite;
         let visibleYOffset = isSatellite ? 0 : -13;
         let boundingWidth = isVertical ? containerHeight - Math.abs(visibleYOffset * 2) : containerWidth;
         let boundingHeight = isVertical ? containerWidth : containerHeight - Math.abs(visibleYOffset * 2);
@@ -85,7 +87,7 @@ export default class Field2dRenderer implements TabRenderer {
         this.zoom = scrollZoomPan(this.zoom, this.pan, dx, dy, isPan, canvasCenterX, canvasCenterY, baseImageScalar);
 
         window.requestAnimationFrame(() => {
-          if (this.lastCommand) this.render(this.lastCommand);
+          if (this.lastCommand) this.render(this.lastCommand, this.renderContext);
         });
       },
       ScrollSensorMouseControl.PanXY
@@ -113,7 +115,7 @@ export default class Field2dRenderer implements TabRenderer {
     if (index >= 0 && index <= 2) {
       this.setTrackingMode(index as Field2dCameraMode);
       if (this.lastCommand) {
-        this.render(this.lastCommand);
+        this.render(this.lastCommand, this.renderContext);
       }
     }
   }
@@ -155,7 +157,8 @@ export default class Field2dRenderer implements TabRenderer {
     return this.aspectRatio;
   }
 
-  render(command: Field2dRendererCommand): void {
+  render(command: Field2dRendererCommand, renderContext: RenderContext = DESKTOP_RENDER_CONTEXT): void {
+    this.renderContext = renderContext;
     this.scrollSensor.periodic();
     this.lastCommand = command;
 
@@ -181,7 +184,7 @@ export default class Field2dRenderer implements TabRenderer {
     let context = this.CANVAS.getContext("2d") as CanvasRenderingContext2D;
 
     let isVertical = command.orientation === Orientation.DEG_90 || command.orientation === Orientation.DEG_270;
-    let isSatellite = document.body.classList.contains("satellite");
+    let isSatellite = this.renderContext.satellite;
     let visibleYOffset = isSatellite ? 0 : -13;
 
     let width = isVertical ? this.CONTAINER.clientHeight : this.CONTAINER.clientWidth;
