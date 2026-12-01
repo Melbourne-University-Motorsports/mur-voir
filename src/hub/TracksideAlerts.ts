@@ -5,14 +5,24 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { connectionState } from "../shared/ConnectionStatus";
 import { ActiveFaultBit, classifyDBCFault } from "../shared/DBCFault";
-import { alertLine, dbcDefinition, isTracksideLive, Limits, tileLabel, tileState } from "../shared/Trackside";
+import { SelectionMode } from "../shared/Selection";
+import {
+  AlertItem,
+  alertLine,
+  alertText,
+  dbcDefinition,
+  isTracksideLive,
+  Limits,
+  tileLabel,
+  tileState
+} from "../shared/Trackside";
 import { setHidden, setText } from "../shared/domWrite";
 import { isMobileLayout } from "./MobileLayout";
 
 export type TracksideAlertSource = { key: string; dbcSignal?: string; low?: number; high?: number };
 
-type AlertItem = Parameters<typeof alertLine>[0][number];
 type Entry = {
   key: string;
   label: string;
@@ -134,7 +144,14 @@ export function updateTracksideAlerts(element: HTMLElement, configs: TracksideAl
 
   const mobile = isMobileLayout();
   if (mobile) {
-    const awaitingCar = summary?.backend === "connected" && !summary.hasFreshData;
+    // The same check as the live status in the footer: connected, at the live edge, and the car is silent
+    const awaitingCar =
+      connectionState(
+        window.getLiveLink?.() ?? null,
+        window.log.getFieldKeys().length > 0,
+        window.selection.getMode?.() === SelectionMode.Locked,
+        summary?.hasFreshData ?? true
+      ) === "stale";
     if (changed || lastMobileState === null || awaitingCar !== lastAwaitingCar) {
       renderMobileAlerts(element, state.entries, awaitingCar);
       lastAwaitingCar = awaitingCar;
@@ -156,18 +173,23 @@ export function updateTracksideAlerts(element: HTMLElement, configs: TracksideAl
   document.body.classList.toggle("has-trackside-alerts", Boolean(result.text));
 }
 
-function mobileAlertRows(entries: Entry[]): ActiveFaultBit[] {
-  const alerts: ActiveFaultBit[] = [];
+type AlertRow = Pick<ActiveFaultBit, "severity" | "description">;
+
+/**
+ * One row per active fault bit, with the same text as the Trackside tile's fault list, then one per other fault
+ * state or broken limit. Critical rows come first.
+ */
+function mobileAlertRows(entries: Entry[]): AlertRow[] {
+  const alerts: AlertRow[] = [];
   for (const { definition, item } of entries) {
     if (!item) continue;
     const { tile, value } = item;
     if (tile.severity === "ok") continue;
     const bits = definition && classifyDBCFault(definition, value)?.bits;
     if (bits?.length) {
-      alerts.push(...bits);
+      alerts.push(...bits.map(({ severity, description }) => ({ severity, description })));
     } else {
-      const name = definition ? tile.text : tile.label;
-      alerts.push({ severity: tile.severity, name, description: name });
+      alerts.push({ severity: tile.severity, description: alertText(item) });
     }
   }
   return alerts.sort((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical"));
@@ -217,8 +239,11 @@ function renderMobileAlerts(element: HTMLElement, entries: Entry[], awaitingCar:
     span.textContent = value;
     return span;
   };
-  const severity = (row: ActiveFaultBit) => (row.severity === "critical" ? "Critical" : "Warning");
-  summary.replaceChildren(text("trackside-alert-severity", severity(first)), text("trackside-alert-name", first.name));
+  const severity = (row: AlertRow) => (row.severity === "critical" ? "Critical" : "Warning");
+  summary.replaceChildren(
+    text("trackside-alert-severity", severity(first)),
+    text("trackside-alert-name", first.description)
+  );
   const others = rows.slice(1);
   const expandable = others.length > 0;
   if (expandable) summary.append(text("trackside-alert-count", "+" + others.length));

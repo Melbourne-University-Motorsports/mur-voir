@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { updateTracksideAlerts } from "../src/hub/TracksideAlerts";
+import { SelectionMode } from "../src/shared/Selection";
 import Log from "../src/shared/log/Log";
 
 /** Just enough of an element for the mobile fault strip. */
@@ -91,7 +92,7 @@ test("the mobile fault strip expands to only the faults behind +N, worst first",
     const detail = () => element.querySelector(".trackside-alerts-detail")!;
     const listed = () => detail().children.map((item) => item.children[1].textContent);
     const assertSingle = () => {
-      assert.equal(summary().textContent, "CriticalSignal a");
+      assert.equal(summary().textContent, "CriticalSignal a 10.00, above 5");
       assert.equal(summary().disabled, true);
       assert.deepEqual(summary().attributes, {});
       assert.equal(detail().hidden, true);
@@ -104,14 +105,14 @@ test("the mobile fault strip expands to only the faults behind +N, worst first",
     assertSingle();
 
     set(10, 10, 10);
-    assert.equal(summary().textContent, "CriticalSignal a+2");
+    assert.equal(summary().textContent, "CriticalSignal a 10.00, above 5+2");
     assert.equal(summary().disabled, false);
     assert.equal(summary().attributes["aria-expanded"], "false");
     assert.equal(detail().hidden, true);
     summary().click();
     assert.equal(detail().hidden, false);
     assert.equal(summary().attributes["aria-expanded"], "true");
-    assert.deepEqual(listed(), ["Signal b", "Signal c"]);
+    assert.deepEqual(listed(), ["Signal b 10.00, above 5", "Signal c 10.00, above 5"]);
 
     set(10, 0, 0);
     assertSingle();
@@ -120,7 +121,56 @@ test("the mobile fault strip expands to only the faults behind +N, worst first",
     assert.equal(summary().disabled, false);
     assert.equal(summary().attributes["aria-expanded"], "false");
     assert.equal(detail().hidden, true);
-    assert.deepEqual(listed(), ["Signal b", "Signal c"]);
+    assert.deepEqual(listed(), ["Signal b 10.00, above 5", "Signal c 10.00, above 5"]);
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});
+
+test("the mobile fault strip lists each fault bit with the tile's full text, and says when the car is silent", () => {
+  const before = { window: globalThis.window, document: globalThis.document };
+  const log = new Log();
+  log.putNumber("/ECU/FaultFlags", 0, 0);
+  log.setMetadataString(
+    "/ECU/FaultFlags",
+    JSON.stringify({
+      dbcSignal: "ECU_FaultFlags",
+      comment:
+        "bit 0: Pump; Coolant pump not running; warning\nbit 3: HV overcurrent; HV overcurrent measured by the TTCS; shutdown"
+    })
+  );
+  let hasFreshData = true;
+  globalThis.window = {
+    log,
+    selection: { getCurrentLiveTime: () => 1, getMode: () => SelectionMode.Locked },
+    getLiveLink: () => "connected",
+    liveStatus: {
+      getLiveStatus: () => ({ backend: "connected", hasFreshData, viewedRun: 0, runCount: 1 }),
+      getFieldFreshness: () => "online"
+    }
+  } as any;
+  globalThis.document = {
+    body: { classList: { contains: (name: string) => name === "mobile-layout", toggle: () => {} } },
+    createElement: (tag: string) => new FakeElement(tag)
+  } as any;
+  try {
+    const element = new FakeElement();
+    log.putNumber("/ECU/FaultFlags", 0.5, 1 + 8 + 64);
+    updateTracksideAlerts(element as any, []);
+    const summary = element.querySelector(".trackside-alerts-summary")!;
+    const detail = element.querySelector(".trackside-alerts-detail")!;
+    assert.equal(summary.textContent, "CriticalHV overcurrent measured by the TTCS+2");
+    assert.deepEqual(
+      detail.children.map((item) => [item.dataset.severity, item.children[1].textContent]),
+      [
+        ["critical", "Bit 6 (0x40): no name in the DBC"],
+        ["warn", "Coolant pump not running"]
+      ]
+    );
+
+    hasFreshData = false;
+    updateTracksideAlerts(element as any, []);
+    assert.equal(element.textContent, "Base connected, no car data");
   } finally {
     Object.assign(globalThis, before);
   }

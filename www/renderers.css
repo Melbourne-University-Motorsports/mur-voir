@@ -1354,12 +1354,25 @@ body.mobile-layout .trackside-grid {
   gap: 6px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: minmax(74px, auto);
+  /* The page scrolls on a phone, so the grid takes its contents' height and fault lists need no cap */
+  container-type: normal;
 }
 
 body.mobile-layout .trackside-tile {
+  min-height: 74px;
   padding: 6px 10px;
   background: var(--phone-panel);
   border-radius: var(--phone-tile-radius);
+}
+
+body.mobile-layout .trackside-details {
+  max-height: none;
+  font-size: clamp(14px, 5cqw, 18px);
+}
+
+/* A tile with more than one fault takes the full width, so each line has room to read */
+body.mobile-layout .trackside-tile:has(> .trackside-details:not([hidden]) > li + li) {
+  grid-column: 1 / -1;
 }
 
 body.mobile-layout .trackside-tile[data-severity="warn"] {

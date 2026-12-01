@@ -2347,7 +2347,7 @@ body.mobile-layout .trackside-alerts[data-severity="muted"] {
 
 body.mobile-layout .trackside-alerts-summary {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   width: 100%;
   min-height: 34px;
@@ -2374,11 +2374,11 @@ body.mobile-layout .trackside-alerts-summary:disabled::after {
   content: none;
 }
 
+/* The worst fault's full text wraps, since nothing else on the strip shows it */
 body.mobile-layout .trackside-alert-name {
   flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 body.mobile-layout .trackside-alert-count,

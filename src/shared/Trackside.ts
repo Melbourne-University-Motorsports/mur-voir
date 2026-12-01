@@ -187,21 +187,28 @@ export function tileState(
   };
 }
 
-export function alertLine(
-  items: { tile: TracksideTile; value: unknown; profile: ChannelProfile; limits?: Limits; fault?: boolean }[]
-) {
+export type AlertItem = {
+  tile: TracksideTile;
+  value: unknown;
+  profile: ChannelProfile;
+  limits?: Limits;
+  fault?: boolean;
+};
+
+/** One alarm as a line of text: a fault's state and field, or a reading and the limit it broke. */
+export function alertText({ tile, value, profile, limits, fault }: AlertItem): string {
+  if (fault) return `${tile.text} · ${tile.label}`;
+  const above = typeof value === "number" && convertChannelValue(value, profile) > (limits?.high ?? Infinity);
+  return `${tile.label} ${tile.text}${tile.unit ? " " + tile.unit : ""}, ${above ? "above" : "below"} ${
+    above ? limits?.high : limits?.low
+  }`;
+}
+
+export function alertLine(items: AlertItem[]) {
   const alarms = items.filter(({ tile }) => tile.severity !== "ok");
   return {
     severity: alarms.some(({ tile }) => tile.severity === "critical") ? "critical" : "warn",
-    text: alarms
-      .map(({ tile, value, profile, limits, fault }) => {
-        if (fault) return `${tile.text} · ${tile.label}`;
-        const above = typeof value === "number" && convertChannelValue(value, profile) > (limits?.high ?? Infinity);
-        return `${tile.label} ${tile.text}${tile.unit ? " " + tile.unit : ""}, ${above ? "above" : "below"} ${
-          above ? limits?.high : limits?.low
-        }`;
-      })
-      .join("   ·   "),
+    text: alarms.map(alertText).join("   ·   "),
     detail: alarms
       .map(({ tile }) => tile.detail)
       .filter((detail) => detail)
