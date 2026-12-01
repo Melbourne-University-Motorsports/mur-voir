@@ -959,10 +959,13 @@ try {
       if (!(await menu.isVisible())) await phoneHub.locator("button.mobile-menu-toggle").click();
       await menu.click();
       await phone.getByText(/^Show Preferences/).click();
+      // The popup shows its defaults, with dead buttons, until the page sends the saved values
+      const popup = phone.frameLocator(".popup-frame");
+      await popup.locator("body.lite").waitFor({ state: "attached" });
+      return popup;
     };
     const choose = async (scheme) => {
-      await openPreferences();
-      const popup = phone.frameLocator(".popup-frame");
+      const popup = await openPreferences();
       await popup.locator("#colorScheme").selectOption(scheme);
       await shotPhone(`scheme_${mode}_preferences_${scheme}`);
       await popup.locator("#confirm").click();
@@ -995,8 +998,7 @@ try {
     const reloaded = phone.frames().find((frame) => frame.url().endsWith("hub.html"));
     await reloaded.waitForFunction(() => window.preferences?.colorScheme === "outdoor");
     assert.equal(await reloaded.evaluate(() => document.documentElement.getAttribute("data-scheme")), "outdoor");
-    await openPreferences();
-    const popup = phone.frameLocator(".popup-frame");
+    const popup = await openPreferences();
     assert.equal(await popup.locator("#colorScheme").inputValue(), "outdoor");
     await shotPhone(`scheme_${mode}_preferences_saved`);
     await popup.locator("#colorScheme").selectOption("standard");
