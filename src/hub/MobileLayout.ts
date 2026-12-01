@@ -141,6 +141,23 @@ export function closeMobileDrawers() {
   if (wasOpen) invalidateFrames();
 }
 
+/**
+ * The phone shows playback and the live status in the footer beside the timeline, and the desktop shows them
+ * in the title bar. The same elements move, so there is one live status whatever the screen size.
+ */
+function placeTransport(mobile: boolean) {
+  const footer = document.querySelector<HTMLElement>(".timeline-transport");
+  const titleControls = document.querySelector<HTMLElement>(".title-controls");
+  const before = titleControls?.querySelector<HTMLElement>(":scope > .tab-control.close") ?? null;
+  if (!footer || !titleControls) return;
+  const parent = mobile ? footer : titleControls;
+  for (const element of document.querySelectorAll<HTMLElement>(":is(button.play, button.pause, div.live-control)")) {
+    if (element.parentElement === parent) continue;
+    if (mobile) parent.append(element);
+    else parent.insertBefore(element, before);
+  }
+}
+
 /** Initializes the mobile media-query listener and drawer button handlers. */
 export function initMobileLayout() {
   if (initialized || typeof document === "undefined") return;
@@ -150,6 +167,7 @@ export function initMobileLayout() {
   const apply = (mobile: boolean) => {
     const changed = document.body.classList.contains("mobile-layout") !== mobile;
     document.body.classList.toggle("mobile-layout", mobile);
+    placeTransport(mobile);
     if (!mobile) closeMobileDrawers();
     if (changed) {
       listeners.forEach((listener) => listener(mobile));

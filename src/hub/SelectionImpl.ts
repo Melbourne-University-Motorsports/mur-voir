@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 import Selection, { SelectionMode } from "../shared/Selection";
-import { setHidden, setText } from "../shared/domWrite";
+import { setHidden } from "../shared/domWrite";
 import { AKIT_TIMESTAMP_KEYS } from "../shared/log/RobotState";
 
 export default class SelectionImpl implements Selection {
@@ -16,7 +16,6 @@ export default class SelectionImpl implements Selection {
 
   private PLAY_BUTTON = document.getElementsByClassName("play")[0] as HTMLElement;
   private PAUSE_BUTTON = document.getElementsByClassName("pause")[0] as HTMLElement;
-  private MOBILE_TRANSPORT = document.querySelector<HTMLButtonElement>(".mobile-transport");
 
   private mode: SelectionMode = SelectionMode.Idle;
   private hoveredTime: number | null = null;
@@ -38,10 +37,6 @@ export default class SelectionImpl implements Selection {
   constructor() {
     this.PLAY_BUTTON.addEventListener("click", () => this.play());
     this.PAUSE_BUTTON.addEventListener("click", () => this.pause());
-    this.MOBILE_TRANSPORT?.addEventListener("click", () => {
-      if (this.liveConnected) this.toggleLock();
-      else this.togglePlayback();
-    });
     [this.PLAY_BUTTON, this.PAUSE_BUTTON].forEach((button) => {
       button.addEventListener("contextmenu", () => {
         let rect = button.getBoundingClientRect();
@@ -108,16 +103,6 @@ export default class SelectionImpl implements Selection {
     // Live output calls this many times a second, so only changes are written
     setHidden(this.PLAY_BUTTON, this.mode === SelectionMode.Playback || this.mode === SelectionMode.Locked);
     setHidden(this.PAUSE_BUTTON, this.mode === SelectionMode.Idle || this.mode === SelectionMode.Static);
-    const transport = this.MOBILE_TRANSPORT;
-    if (transport) {
-      setText(transport, this.liveConnected ? "Live" : newMode === SelectionMode.Playback ? "Pause" : "Play");
-      if (this.liveConnected) {
-        const pressed = String(newMode === SelectionMode.Locked);
-        if (transport.getAttribute("aria-pressed") !== pressed) transport.setAttribute("aria-pressed", pressed);
-      } else {
-        transport.removeAttribute("aria-pressed");
-      }
-    }
   }
 
   /** Gets the current the hovered time. */

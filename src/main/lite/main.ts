@@ -1007,12 +1007,18 @@ async function handleHubMessage(message: NamedMessage) {
     case "ask-tab-list":
       openMenu(
         message.data.rect,
-        (message.data.tabs as string[]).map((label, index) => ({
-          content: (index === message.data.selected ? "\u2714 " : "") + htmlEncode(label),
-          callback() {
-            sendMessage(hubPort, "select-tab", index);
-          }
-        }))
+        (message.data.tabs as (string | null)[]).flatMap((label, index) =>
+          label === null
+            ? []
+            : [
+                {
+                  content: (index === message.data.selected ? "\u2714 " : "") + htmlEncode(label),
+                  callback() {
+                    sendMessage(hubPort, "select-tab", index);
+                  }
+                }
+              ]
+        )
       );
       break;
 

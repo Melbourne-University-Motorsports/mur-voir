@@ -15,7 +15,7 @@ import { RenderGuard } from "../shared/RenderGuard";
 import Selection, { SelectionMode } from "../shared/Selection";
 import { SourceListItemState, SourceListTypeMemory } from "../shared/SourceListConfig";
 import { IS_LITE } from "../shared/buildConstants";
-import { setHidden } from "../shared/domWrite";
+import { setHidden, setText } from "../shared/domWrite";
 import Log from "../shared/log/Log";
 import { MERGE_PREFIX } from "../shared/log/LogKeyUtils";
 import { AKIT_TIMESTAMP_KEYS, getEnabledData } from "../shared/log/RobotState";
@@ -218,11 +218,14 @@ const liveControl = new LiveControl(() => liveAddress);
 const playbackButtons = ["Play", "Pause"].map(
   (label) => [document.querySelector<HTMLElement>("button." + label.toLowerCase())!, label] as const
 );
+const MOBILE_TITLE = document.querySelector<HTMLElement>(".mobile-title")!;
 afterFrames(() => {
   window.sidebar.updateHeader();
   liveControl.update();
   // The title bar has no room for a log's name, so the playback button carries it
   const file = historicalSources.length > 0 ? logFriendlyName : null;
+  // The phone's title bar has room for a short name: the log's, or the app's while live
+  setText(MOBILE_TITLE, file ?? "mur-voir");
   playbackButtons.forEach(([button, label]) => {
     const title = file === null ? label : label + "\n" + file;
     if (button.title !== title) button.title = title;

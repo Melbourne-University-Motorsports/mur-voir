@@ -71,7 +71,8 @@ export default class Tabs {
   private DEFAULT_CONTROLS_HEIGHT = 200;
 
   private TIMELINE_CONTAINER = document.getElementsByClassName("timeline")[0] as HTMLElement;
-  private MOBILE_TRANSPORT = document.querySelector<HTMLButtonElement>(".mobile-transport")!;
+  private TRANSPORT = document.getElementsByClassName("timeline-transport")[0] as HTMLElement;
+  private LIVE_CONTROL = document.getElementsByClassName("live-control")[0] as HTMLElement;
   private TAB_BAR = document.getElementsByClassName("tab-bar")[0];
   private SHADOW_LEFT = document.getElementsByClassName("tab-bar-shadow-left")[0] as HTMLElement;
   private SHADOW_RIGHT = document.getElementsByClassName("tab-bar-shadow-right")[0] as HTMLElement;
@@ -410,9 +411,12 @@ export default class Tabs {
       const rect = this.OVERFLOW_BUTTON.getBoundingClientRect();
       window.sendMainMessage("ask-tab-list", {
         rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-        // The docs tab is only an icon in the bar, which would be a blank menu row
+        // The docs tab is only an icon in the bar, which would be a blank menu row. A tab the bar hides (the docs
+        // tab on a phone) is null, so the list leaves it out and keeps the other tabs' indices.
         tabs: this.tabList.map((tab) =>
-          tab.type === TabType.Documentation
+          tab.titleElement.hidden
+            ? null
+            : tab.type === TabType.Documentation
             ? getTabIcon(tab.type) + " Documentation"
             : tab.titleElement.innerText.trim()
         ),
@@ -1367,16 +1371,7 @@ export default class Tabs {
       this.selectedTab = this.tabList.findIndex((tab) => tab.type !== TabType.Documentation);
     }
 
-    const leadingTabs = mobile
-      ? [
-          this.tabList.find((tab) => tab.type === TabType.Trackside),
-          this.tabList.find((tab) => tab.type === TabType.LineGraph),
-          this.tabList.find((tab) => tab.type === TabType.TrackMap || tab.type === TabType.Laps)
-        ].filter((tab) => tab !== undefined)
-      : [];
-    const titles = [...leadingTabs, ...this.tabList.filter((tab) => !leadingTabs.includes(tab))].map(
-      (tab) => tab.titleElement
-    );
+    const titles = this.tabList.map((tab) => tab.titleElement);
     if (
       titles.length !== this.TAB_BAR.children.length ||
       titles.some((title, i) => title !== this.TAB_BAR.children[i])
@@ -1398,8 +1393,6 @@ export default class Tabs {
       setHidden(item.rendererElement, !selected);
       setHidden(item.controlsElement, !selected);
     });
-    if (mobile) this.tabList[this.selectedTab]?.titleElement.scrollIntoView({ block: "nearest", inline: "nearest" });
-
     if (mobile && isMobileControlsOpen() && this.tabList[this.selectedTab]) {
       setMobileControlsOpen(true, this.tabDisplayName(this.tabList[this.selectedTab]));
     }
@@ -1429,6 +1422,8 @@ export default class Tabs {
     const show = tab.controller.showTimeline() || (hasMobileData && tab.type !== TabType.LineGraph);
     setRootProperty("--show-timeline", show ? "1" : "0");
     setHidden(this.TIMELINE_CONTAINER, !show);
-    setHidden(this.MOBILE_TRANSPORT, !(mobile && (hasMobileData || show)));
+    // The phone's footer also holds playback and the live status, so it stays while either has something to show
+    const empty = String(mobile && !show && !hasMobileData && this.LIVE_CONTROL.hidden);
+    if (this.TRANSPORT.dataset.empty !== empty) this.TRANSPORT.dataset.empty = empty;
   }
 }

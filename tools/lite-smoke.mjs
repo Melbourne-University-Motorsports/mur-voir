@@ -479,7 +479,7 @@ try {
     // Title bar: Add tab at the right edge, Tab controls to its left, and the title clear of both.
     const add = await box("button.add-tab");
     const toggle = await box("button.mobile-controls-toggle");
-    const titleText = await box(".title-bar-text");
+    const titleText = await box(".mobile-title");
     // The buttons draw 36px boxes inside the 44px bar, with a 44px touch area around each
     for (const [name, button] of [
       ["Add tab", add],
@@ -502,22 +502,17 @@ try {
     // A long title and the run link button share the bar without overlap.
     await hubFrame.evaluate(() => {
       document.querySelector(".copy-run-link").hidden = false;
-      document.body.classList.add("has-run-link");
-      document.querySelector(".title-bar-text").textContent = "Run 2026-11-20 13:20 — mur-voir Lite with a long name";
+      document.querySelector(".mobile-title").textContent = "Run 2026-11-20 13:20, a log with a long name";
     });
     const link = await box("button.copy-run-link");
-    const linkedTitle = await box(".title-bar-text");
+    const linkedTitle = await box(".mobile-title");
     assert.ok(link.x + link.width <= toggle.x + 0.5, "Run link sits left of Controls");
     assert.ok(linkedTitle.x + linkedTitle.width <= link.x + 0.5, "The title stops before the run link");
-    assert.ok(
-      await hub.locator(".title-bar-text").evaluate((el) => el.scrollWidth > el.clientWidth),
-      "Title truncates"
-    );
+    assert.ok(await hub.locator(".mobile-title").evaluate((el) => el.scrollWidth > el.clientWidth), "Title truncates");
     await shot("phone_titlebar_run_link");
     await hubFrame.evaluate(() => {
       document.querySelector(".copy-run-link").hidden = true;
-      document.body.classList.remove("has-run-link");
-      document.querySelector(".title-bar-text").textContent = "mur-voir Lite";
+      document.querySelector(".mobile-title").textContent = "mur-voir";
     });
 
     // Add tab pops the stock tab-type menu; Table has no controls.
@@ -923,15 +918,15 @@ try {
   await hub.locator("body.mobile-layout").waitFor();
   await hub.locator(".timeline").waitFor({ state: "visible" });
   const phoneTimeline = await hub.locator(".timeline").boundingBox();
-  const phoneTransport = await hub.locator(".mobile-transport").boundingBox();
-  assert.equal(phoneTimeline?.height, phoneTransport?.height, "Phone timeline and Live button align");
+  const phoneLive = await hub.locator(".timeline-transport .live-button").boundingBox();
+  assert.equal(phoneTimeline?.height, phoneLive?.height, "Phone timeline and the live status align");
   await frame.evaluate(() => window.tabs.setSelected(window.tabs.tabList.findIndex((tab) => tab.type === 1)));
   await hub.locator(".timeline").waitFor({ state: "hidden" });
-  await hub.locator(".mobile-transport").waitFor({ state: "visible" });
+  await hub.locator(".timeline-transport .live-button").waitFor({ state: "visible" });
   // Line Graph's controls share a padded footer directly above the tab strip.
   const [footer, measure, transport, tabStrip] = await Promise.all(
-    [".timeline-transport", ".tab-section-measure:visible", ".mobile-transport", ".tab-navigation"].map((selector) =>
-      hub.locator(selector).boundingBox()
+    [".timeline-transport", ".tab-section-measure:visible", ".timeline-transport .live-button", ".tab-strip"].map(
+      (selector) => hub.locator(selector).boundingBox()
     )
   );
   assert.ok(Math.abs(footer.y + footer.height - tabStrip.y) <= 1, "Line Graph footer sits above the tabs");
