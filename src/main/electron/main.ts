@@ -1263,7 +1263,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
             title: "Warning",
             message: "Incomplete data for export",
             detail:
-              'Some fields will not be available in the exported data. To save all fields from the server, the "Logging" live mode must be selected. Check the mur-voir documentation for details.',
+              "A live connection only streams the fields you have on screen, so the export may be missing fields or history.",
             buttons: ["Continue", "Cancel"],
             icon: WINDOW_ICON
           })
