@@ -18,23 +18,3 @@ export type MessageData<M, K extends keyof M> = undefined extends M[K] ? [data?:
 
 /** Sends one message from a map. */
 export type MessageSender<M> = <K extends keyof M & string>(name: K, ...data: MessageData<M, K>) => void;
-
-/** One handler per message in a map, so a missing or misspelled name fails the type check. */
-export type MessageHandlers<M, Context> = {
-  [K in keyof M & string]: (context: Context, data: M[K]) => void | Promise<void>;
-};
-
-/** Calls the handler for a message. */
-export function dispatchMessage<M, Context>(
-  handlers: MessageHandlers<M, Context>,
-  context: Context,
-  message: NamedMessage<M>
-): void | Promise<void> {
-  // TypeScript can't relate a message's name to its handler's data, so the call goes through a looser type.
-  const handler = handlers[message.name] as ((context: Context, data: unknown) => void | Promise<void>) | undefined;
-  if (handler === undefined) {
-    console.warn("Unknown message", message);
-    return;
-  }
-  return handler(context, message.data);
-}
