@@ -2101,3 +2101,1378 @@ div.source-list .has-graph-toggle div.key-container {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Phone layout */
+
+.tab-section {
+  position: absolute;
+  inset: 0;
+}
+
+.tab-section[hidden] {
+  display: none !important;
+}
+
+.tab-section-header,
+.tab-section-readout,
+.mobile-menu-toggle,
+.mobile-controls-header,
+.mobile-controls-toggle,
+.mobile-add-field-sheet,
+.mobile-field-search,
+.mobile-title,
+.mobile-measure,
+div.source-list button.mobile-add-field {
+  display: none;
+}
+
+.timeline-transport {
+  display: contents;
+}
+
+.tab-section-body {
+  position: absolute;
+  inset: 0;
+}
+
+body.mobile-layout {
+  color-scheme: light;
+  --phone-workspace: #f5f2ea;
+  --phone-panel: #fffdf7;
+  --phone-raised: #eae6dc;
+  --phone-ink: #182332;
+  --phone-muted: #424e5f;
+  --phone-seam: #cbc5b8;
+  --phone-edge: #79786e;
+  --phone-active: #005d7c;
+  --phone-active-fill: #dcecf0;
+  --phone-live: #176b42;
+  --phone-tile-radius: 8px;
+  --phone-transport-height: 44px;
+
+  --trackside-background: var(--phone-panel);
+  --trackside-border: var(--phone-seam);
+  --trackside-muted: var(--phone-muted);
+  --trackside-critical: #9d2525;
+  --trackside-warn: #784400;
+  --mv-control-bg: var(--phone-panel);
+  --mv-control-border: var(--phone-edge);
+  --mv-control-fg: var(--phone-ink);
+  --mv-control-accent: var(--phone-active);
+  --background-color: var(--phone-workspace);
+
+  color: var(--phone-ink);
+  background: var(--phone-workspace);
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  margin: 0;
+  overflow: hidden;
+}
+
+body.mobile-layout :focus-visible:not([tabindex="-1"]) {
+  outline: 2px solid var(--phone-active);
+  outline-offset: -2px;
+  border-radius: var(--control-radius);
+}
+
+body.mobile-layout button:not(:disabled):hover {
+  background-color: var(--phone-raised);
+}
+
+/* A touch screen keeps :hover on whatever was tapped last, so the title bar and sheet header buttons only
+   show hover for a real pointer. A tap still shows briefly through :active. */
+@media (hover: none) {
+  body.mobile-layout
+    :is(
+      button.mobile-menu-toggle,
+      button.add-tab,
+      button.mobile-controls-toggle,
+      button.copy-run-link,
+      .mobile-controls-header button:not(.mobile-close-confirm-button)
+    ):not(:disabled):hover {
+    background-color: transparent;
+  }
+}
+
+body.mobile-layout
+  :is(
+    button.mobile-menu-toggle,
+    button.add-tab,
+    button.mobile-controls-toggle,
+    button.copy-run-link,
+    .mobile-controls-header button:not(.mobile-close-confirm-button)
+  ):not(:disabled):active {
+  background-color: var(--phone-raised);
+}
+
+body.mobile-layout div.side-bar-handle,
+body.mobile-layout div.controls-handle,
+body.mobile-layout div.side-bar-shadow,
+body.mobile-layout div.tab-bar-scroll {
+  display: none !important;
+}
+
+body.mobile-layout div.viewer-background {
+  display: none !important;
+}
+
+body.mobile-layout div.loading-glow {
+  left: 0 !important;
+  width: calc(100% * var(--loading-glow-progress));
+}
+
+body.mobile-layout div.title-bar {
+  display: block !important;
+  position: relative;
+  left: auto;
+  right: auto;
+  top: auto;
+  flex: 0 0 44px;
+  height: 44px;
+  order: 0;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--phone-seam);
+  background-color: var(--phone-panel);
+  -webkit-app-region: no-drag;
+}
+
+body.mobile-layout button.mobile-menu-toggle {
+  display: flex;
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  width: 36px;
+  height: 36px;
+  z-index: 12;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Title bar icon buttons draw a 36px box with a 4px margin inside the 44px bar, and the invisible ::after
+   makes the touch target the full 44px. */
+body.mobile-layout
+  :is(button.mobile-menu-toggle, button.add-tab, button.mobile-controls-toggle, button.copy-run-link)::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+body.mobile-layout button.mobile-menu-toggle svg {
+  fill: currentColor;
+}
+
+/* The title row splits on the phone: its tabs go to the bottom of the screen and its buttons stay top right. */
+body.mobile-layout div.title-row {
+  display: contents;
+}
+
+body.mobile-layout div.title-drag-gutter {
+  display: none;
+}
+
+body.mobile-layout span.mobile-title {
+  display: block;
+  position: absolute;
+  left: 48px;
+  right: 140px; /* Clear the run link, Controls and Add tab buttons */
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 43px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Right of the title bar, from the edge in, at a 44px pitch: Add tab, Controls, run link */
+body.mobile-layout div.title-controls {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  z-index: 12;
+  height: 36px;
+  gap: 8px;
+}
+
+body.mobile-layout button.tab-control {
+  width: 36px;
+  height: 36px;
+}
+
+body.mobile-layout button.tab-control[hidden] {
+  display: none !important;
+}
+
+body.mobile-layout button.mobile-controls-toggle {
+  display: block;
+}
+
+/* Tied to the sheet's open state (aria-pressed follows it), and above the hover reset for touch screens */
+body.mobile-layout button.tab-control.mobile-controls-toggle[aria-pressed="true"]:not(:disabled) {
+  background-color: var(--phone-active-fill);
+}
+
+/* Stays above the backdrop while the sheet is open, so the same button closes it */
+body.mobile-layout.mobile-controls-open button.mobile-controls-toggle {
+  z-index: 26;
+}
+
+/* The phone opens the sidebar from the menu button. */
+body.mobile-layout button.show-sidebar {
+  display: none !important;
+}
+
+body.mobile-layout :is(button.close, button.popup) {
+  display: none !important;
+}
+
+body.mobile-layout .trackside-alerts {
+  position: relative !important;
+  top: auto !important;
+  left: 0 !important;
+  right: 0 !important;
+  flex: 0 0 auto;
+  order: 1;
+  height: auto;
+  max-height: 34dvh;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  border-bottom: 1px solid var(--trackside-border);
+  overflow: auto;
+  white-space: normal;
+}
+
+body.mobile-layout .trackside-alerts[data-severity="muted"] {
+  padding: 6px 12px;
+  color: var(--trackside-muted);
+  background: var(--trackside-background);
+}
+
+body.mobile-layout .trackside-alerts-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 12px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  border-radius: 0;
+}
+
+body.mobile-layout .trackside-alerts-summary:not(:disabled):hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+body.mobile-layout .trackside-alerts-summary::after {
+  content: "▾";
+}
+
+body.mobile-layout .trackside-alerts-summary[aria-expanded="true"]::after {
+  content: "▴";
+}
+
+body.mobile-layout .trackside-alerts-summary:disabled::after {
+  content: none;
+}
+
+/* The worst fault's full text wraps, since nothing else on the strip shows it */
+body.mobile-layout .trackside-alert-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+body.mobile-layout .trackside-alert-count,
+body.mobile-layout .trackside-alert-severity {
+  flex: none;
+  font-weight: 650;
+}
+
+body.mobile-layout .trackside-alerts-detail {
+  margin: 0;
+  padding: 0 12px 6px;
+  list-style: none;
+  color: inherit;
+}
+
+body.mobile-layout .trackside-alerts-detail li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  overflow-wrap: anywhere;
+}
+
+body.mobile-layout .trackside-alerts-detail li[data-severity="warn"] {
+  color: var(--trackside-warn);
+}
+
+body.mobile-layout div.viewer {
+  position: relative !important;
+  left: 0 !important;
+  right: auto !important;
+  top: 0 !important;
+  bottom: auto !important;
+  width: 100%;
+  flex: 1 1 0;
+  order: 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  z-index: auto !important;
+  background-color: var(--phone-workspace);
+}
+
+/* The title row's tab strip, along the bottom. Its overflow button opens the same All tabs list as the desktop. */
+body.mobile-layout div.tab-strip {
+  position: relative;
+  flex: none;
+  order: 3;
+  gap: 0;
+  padding-bottom: 0;
+  border-top: 1px solid var(--trackside-border);
+  background: var(--trackside-background);
+}
+
+body.mobile-layout div.tab-segments {
+  --segment-track: var(--trackside-background);
+  flex: 1 1 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+body.mobile-layout button.tab-overflow {
+  position: relative;
+  width: 44px;
+  height: 52px;
+  border-left: 1px solid var(--phone-seam);
+  border-radius: 0;
+}
+
+body.mobile-layout button.tab-overflow > img {
+  width: 22px;
+}
+
+body.mobile-layout div.tab-bar {
+  position: static;
+  display: flex;
+  min-width: 0;
+  height: 52px;
+  margin: 0;
+  overflow: auto hidden;
+  padding: 4px;
+  box-sizing: border-box;
+}
+
+body.mobile-layout div.tab-bar-shadow-left,
+body.mobile-layout div.tab-bar-shadow-right {
+  top: 0 !important;
+  height: 52px !important;
+  width: 16px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+body.mobile-layout div.tab-bar-shadow-left {
+  left: 0 !important;
+  background-image: linear-gradient(to right, var(--phone-panel), transparent);
+}
+
+body.mobile-layout div.tab-bar-shadow-right {
+  right: 0 !important;
+  background-image: linear-gradient(to left, var(--phone-panel), transparent);
+}
+
+body.mobile-layout div.tab-bar div.tab {
+  display: flex;
+  flex: 1 0 82px;
+  min-width: 0;
+  height: 44px;
+  box-sizing: border-box;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  margin: 0;
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--phone-muted);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+body.mobile-layout div.tab-bar div.tab.tab-selected {
+  background: var(--phone-active-fill);
+  color: var(--phone-ink);
+  font-weight: 650;
+}
+
+body.mobile-layout div.tab-bar div.tab[hidden],
+body.mobile-layout .tab-section-measure[hidden] {
+  display: none;
+}
+
+body.mobile-layout .tab-icon {
+  font-size: 16px;
+  line-height: 22px;
+}
+
+body.mobile-layout .tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.mobile-layout div.renderer-content {
+  position: relative !important;
+  inset: auto !important;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+body.mobile-layout .tab-section {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+body.mobile-layout .tab-section-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 33px; /* 34px with its seam */
+  padding: 0 12px;
+  background: var(--phone-panel);
+  border-bottom: 1px solid var(--phone-seam);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+body.mobile-layout .tab-section-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.mobile-layout .tab-section-time {
+  margin-left: auto;
+  margin-right: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--phone-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: none;
+}
+
+body.mobile-layout .tab-section-time:empty {
+  display: none;
+}
+
+body.mobile-layout .mobile-measure {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+body.mobile-layout .mobile-measure[hidden] {
+  display: none;
+}
+
+body.mobile-layout .tab-section-measure,
+body.mobile-layout .tab-section-measurement {
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+body.mobile-layout .tab-section-measure {
+  flex: none;
+  min-height: var(--phone-transport-height);
+  padding: 0 12px;
+  border-radius: var(--control-radius);
+  background: var(--phone-raised);
+}
+
+body.mobile-layout .tab-section-measure[aria-pressed="true"] {
+  background: var(--phone-active-fill);
+}
+
+body.mobile-layout .tab-section-measurement {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+body.mobile-layout .tab-section-readout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  border-bottom: 1px solid var(--phone-seam);
+  background: var(--phone-panel);
+}
+
+body.mobile-layout .tab-section-readout[data-single="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body.mobile-layout .tab-section-readout:empty {
+  display: none;
+}
+
+.tab-readout-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tab-readout-swatch {
+  width: 10px;
+  height: 2px;
+  flex: none;
+}
+
+.tab-readout-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--phone-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-readout-value {
+  flex: none;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+body.mobile-layout .tab-section-body {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+body.mobile-layout .tab-section[data-tab-type="15"] .tab-section-body {
+  overflow-y: auto;
+}
+
+body.mobile-layout div.tab-centered {
+  width: calc(100% - 24px);
+}
+
+body.mobile-layout .timeline-transport {
+  display: flex;
+  order: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--trackside-border);
+  background: var(--trackside-background);
+}
+
+body.mobile-layout .timeline-transport[data-empty="true"] {
+  display: none;
+}
+
+/* Without the shared timeline (Line Graph), the strip is a control footer with room around its buttons. */
+body.mobile-layout .timeline-transport:has(> .timeline[hidden]) {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+body.mobile-layout div.timeline {
+  position: relative;
+  inset: auto;
+  flex: 1 1 0;
+  height: var(--phone-transport-height);
+  min-width: 0;
+}
+
+/* Playback and the live status from the title bar, at touch size */
+body.mobile-layout .timeline-transport > button.tab-control {
+  width: var(--phone-transport-height);
+  height: var(--phone-transport-height);
+}
+
+body.mobile-layout .timeline-transport > div.live-control {
+  margin: 0;
+  font-size: 13px;
+}
+
+body.mobile-layout .timeline-transport button.live-button {
+  height: var(--phone-transport-height);
+  padding: 0 12px;
+}
+
+/* Stale, connecting and offline are the ones to notice, so the timeline gives way to their text */
+body.mobile-layout .timeline-transport > div.live-control span.live-cursor {
+  display: none;
+}
+
+body.mobile-layout canvas.timeline-canvas {
+  background: var(--phone-workspace);
+  border-color: var(--phone-edge);
+  border-radius: var(--control-radius);
+}
+
+body.mobile-layout div.timeline-scroll {
+  touch-action: none;
+}
+
+/* Mobile drawers: sidebar & tab controls sheet */
+
+body.mobile-layout div.side-bar,
+body.mobile-layout div.side-bar-background,
+body.mobile-layout div.title-bar-menu,
+body.mobile-layout div.controls-content {
+  display: none;
+}
+
+body.mobile-layout.mobile-sidebar-open div.mobile-drawer-backdrop,
+body.mobile-layout.mobile-controls-open div.mobile-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 25;
+}
+
+body.mobile-layout.mobile-sidebar-open div.side-bar-background {
+  display: block;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(320px, 86vw);
+  z-index: 29;
+  background: var(--phone-panel);
+  opacity: 1;
+  box-shadow: 2px 0 16px rgba(0, 0, 0, 0.25);
+}
+
+body.mobile-layout.mobile-sidebar-open div.title-bar-menu {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  transform: none;
+  width: min(320px, 86vw);
+  max-width: none;
+  height: 44px;
+  padding: 6px 8px;
+  z-index: 31;
+  background-color: var(--phone-panel);
+  border-bottom: 1px solid var(--phone-seam);
+}
+
+body.mobile-layout.mobile-sidebar-open div.side-bar {
+  display: block;
+  position: fixed;
+  top: 44px;
+  bottom: 0;
+  left: 0;
+  width: min(320px, 86vw);
+  z-index: 30;
+}
+
+/* The controls sheet takes the bottom of the screen, so the tab above it shrinks to fit instead of being covered.
+   The timeline and tab strip give their place to it while it is open. */
+body.mobile-layout.mobile-controls-open div.controls-content {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  order: 3;
+  flex: 0 1 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: 45dvh;
+  z-index: 2;
+  overflow: hidden;
+  background: var(--phone-panel);
+  border-top: 1px solid var(--phone-seam);
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.18);
+}
+
+/* Dragging the header sets the height (MobileSheetResize.ts) and lifts the 45% cap to 85% of the viewer.
+   The search panel keeps its own keyboard-aware height, and a header-only sheet has nothing to resize. */
+body.mobile-layout.mobile-controls-open.mobile-sheet-resized:not(.mobile-controls-empty, .mobile-field-search-open)
+  div.controls-content {
+  box-sizing: border-box;
+  height: var(--mobile-sheet-height);
+  max-height: 85%;
+}
+
+body.mobile-layout.mobile-sheet-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.mobile-layout.mobile-controls-open :is(.timeline-transport, div.tab-strip, .mobile-measure) {
+  display: none;
+}
+
+/* 36px tall including its seam. The top 4px hold the grabber, and the buttons draw 31px tall boxes whose
+   ::after reaches 44px for touch, so they never grow the row. Dragging the row resizes the sheet. */
+body.mobile-layout.mobile-controls-open .mobile-controls-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 4px 4px 0 12px;
+  border-bottom: 1px solid var(--phone-seam);
+  font-weight: 600;
+  font-size: 13px;
+  flex: none;
+  touch-action: none;
+  cursor: row-resize;
+}
+
+body.mobile-layout.mobile-controls-open .mobile-controls-header::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--phone-edge);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* Nothing to drag on a sheet that is only its header */
+body.mobile-layout.mobile-controls-open.mobile-controls-empty .mobile-controls-header {
+  touch-action: auto;
+  cursor: auto;
+}
+
+body.mobile-layout.mobile-controls-open.mobile-controls-empty .mobile-controls-header::before {
+  display: none;
+}
+
+body.mobile-layout.mobile-controls-open .mobile-controls-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.mobile-layout.mobile-controls-open
+  :is(.mobile-controls-close, .mobile-controls-close-tab, .mobile-close-cancel, .mobile-close-confirm-button) {
+  width: 36px;
+  height: 31px;
+  flex: none;
+  z-index: 1; /* Over the row below, where the touch area reaches */
+  cursor: pointer;
+}
+
+/* Reaches 44px for touch: up over the row's padding, and down over the row below, which the button then covers */
+body.mobile-layout.mobile-controls-open
+  :is(.mobile-controls-close, .mobile-controls-close-tab, .mobile-close-cancel, .mobile-close-confirm-button)::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  bottom: -9px;
+  left: -4px;
+  right: -4px;
+}
+
+body.mobile-layout.mobile-controls-open .mobile-controls-close-tab[hidden] {
+  display: none;
+}
+
+/* "Close <tab>?" replaces the header's title and buttons */
+body.mobile-layout.mobile-controls-open .mobile-controls-header.confirming-close > :not(.mobile-close-confirm) {
+  display: none;
+}
+
+body.mobile-layout.mobile-controls-open .mobile-close-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+body.mobile-layout.mobile-controls-open .mobile-close-confirm[hidden] {
+  display: none;
+}
+
+body.mobile-layout.mobile-controls-open .mobile-close-confirm-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--trackside-critical);
+}
+
+body.mobile-layout.mobile-controls-open .mobile-close-confirm-button {
+  background-color: var(--trackside-critical);
+}
+
+body.mobile-layout.mobile-controls-open .mobile-close-confirm-button:not(:disabled):hover,
+body.mobile-layout.mobile-controls-open .mobile-close-confirm-button:not(:disabled):active {
+  background-color: var(--trackside-critical);
+  filter: brightness(0.9);
+}
+
+/* A word, not only a colour, says what the button does. On the solid critical fill it takes the panel colour. */
+body.mobile-layout.mobile-controls-open .mobile-close-confirm-button {
+  width: auto;
+  padding: 0 12px;
+  color: var(--phone-panel);
+  font: inherit;
+  font-weight: 650;
+}
+
+/* A tab with no controls gets a sheet that is only its header */
+body.mobile-layout.mobile-controls-open.mobile-controls-empty div.controls-content {
+  height: auto;
+}
+
+body.mobile-layout.mobile-controls-open.mobile-controls-empty div.controls-content > div:not(.mobile-controls-header) {
+  display: none !important;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content > div:not(.mobile-controls-header) {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 12px;
+  box-sizing: border-box;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content > div:not(.mobile-controls-header)[hidden] {
+  display: none !important;
+}
+
+body.mobile-layout.mobile-controls-open
+  div.controls-content
+  :is(
+    div.line-graph-axis,
+    div.source-list,
+    div.field-2d-sources,
+    div.field-2d-settings,
+    div.stats-sources,
+    div.stats-settings,
+    div.points-sources,
+    div.points-settings,
+    div.driver-inputs-sources,
+    div.driver-inputs-settings,
+    div.car-dynamics-sources,
+    div.car-dynamics-settings,
+    div.trackside-sources
+  ) {
+  position: relative;
+  inset: auto;
+  left: auto;
+  right: auto;
+  top: auto;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  height: auto;
+  min-height: 74px;
+  border-left: none;
+  border-right: none;
+  border-bottom: 1px solid var(--phone-seam);
+  box-sizing: border-box;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content div.source-list {
+  overflow: hidden;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content div.source-list div.title {
+  position: relative;
+  top: auto;
+  left: auto !important;
+  right: auto !important;
+  padding: 0 56px;
+  box-sizing: border-box;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content div.source-list button.mobile-add-field {
+  display: block;
+  position: absolute;
+  top: 15px;
+  left: 15px;
+  transform: translate(-50%, -50%);
+  width: 25px;
+  height: 25px;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content div.source-list div.list {
+  position: relative;
+  top: auto;
+  min-height: 36px;
+  max-height: 160px;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content div.trackside-sources {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-bottom: none;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content div.trackside-sources div.list {
+  max-height: none;
+  flex: 1 1 auto;
+}
+
+/* A long label leaves the key room, so the two never overlap. SourceList measures the label under this same rule. */
+body.mobile-layout div.source-list div.type-name {
+  max-width: min(calc(100% - 30px - 55px), 45%);
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content div.source-list img.hand-icon {
+  display: none;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content .cells-controls:not([hidden]) {
+  position: relative;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0 0 12px;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content .cells-controls section {
+  min-height: 0;
+  height: auto;
+  flex: none;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--phone-seam);
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content .cells-controls div.source-list {
+  flex: none;
+  border-bottom: none;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content .cells-options {
+  padding: 4px 10px 4px;
+}
+
+body.mobile-layout div.connect-dialog-backdrop {
+  z-index: 40;
+}
+
+body.mobile-layout div.connect-dialog {
+  width: calc(100vw - 24px);
+  max-width: 380px;
+  box-sizing: border-box;
+  border-radius: var(--phone-tile-radius);
+  background: var(--phone-panel);
+}
+
+/* Add-field prompt: a small bottom sheet over the current tab, which stays visible above it */
+
+body.mobile-layout .mobile-add-field-sheet:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+body.mobile-layout .mobile-add-field-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+body.mobile-layout .mobile-add-field-panel {
+  position: relative;
+  max-height: 60dvh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--phone-panel);
+  border-top: 1px solid var(--phone-seam);
+  box-shadow: 0 -2px 16px rgba(0, 0, 0, 0.25);
+}
+
+body.mobile-layout .mobile-add-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 48px;
+  padding: 2px 4px 2px 12px;
+  border-bottom: 1px solid var(--phone-seam);
+  font-size: 13px;
+  flex: none;
+}
+
+/* The full key wraps, so the leaf name always stays visible at the end */
+body.mobile-layout .mobile-add-field-key {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+body.mobile-layout .mobile-add-field-path {
+  color: var(--phone-muted);
+}
+
+body.mobile-layout .mobile-add-field-leaf {
+  font-weight: 650;
+}
+
+body.mobile-layout .mobile-add-field-close {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+
+body.mobile-layout .mobile-add-field-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+body.mobile-layout .mobile-add-field-question {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+body.mobile-layout .mobile-add-field-actions {
+  display: flex;
+  gap: 8px;
+}
+
+body.mobile-layout button.mobile-add-field-action,
+body.mobile-layout button.mobile-add-field-new-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--phone-edge);
+  border-radius: var(--control-radius);
+  background: var(--phone-raised);
+  color: var(--phone-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+body.mobile-layout button.mobile-add-field-action:disabled {
+  opacity: 0.45;
+}
+
+body.mobile-layout button.mobile-add-field-action:not(:disabled):active,
+body.mobile-layout button.mobile-add-field-new-tab:active {
+  background: var(--phone-active-fill);
+  border-color: var(--phone-active);
+}
+
+body.mobile-layout button.mobile-add-field-new-tab {
+  flex: none;
+  background: var(--phone-panel);
+}
+
+body.mobile-layout .mobile-add-field-message {
+  font-size: 13px;
+  color: var(--trackside-critical);
+}
+
+body.mobile-layout .mobile-add-field-message[hidden] {
+  display: none;
+}
+
+/* Field search: the controls sheet's body while a source list takes a field */
+
+body.mobile-layout.mobile-controls-open.mobile-field-search-open div.controls-content {
+  height: 45dvh;
+}
+
+/* With the keyboard up the hub is already as tall as the space above it, so the tab keeps a strip of its own */
+body.mobile-layout.mobile-controls-open.mobile-field-search-open.mobile-keyboard-open div.controls-content {
+  height: max(240px, calc(100dvh - 44px - 150px));
+}
+
+body.mobile-layout.mobile-controls-open.mobile-field-search-open .mobile-controls-header {
+  display: none;
+}
+
+body.mobile-layout.mobile-controls-open.mobile-field-search-open div.controls-content > div:not(.mobile-field-search) {
+  display: none !important;
+}
+
+body.mobile-layout.mobile-controls-open div.controls-content > .mobile-field-search:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+body.mobile-layout .mobile-field-search-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 2px 4px 2px 12px;
+  font-weight: 600;
+  font-size: 13px;
+  flex: none;
+}
+
+body.mobile-layout .mobile-field-search-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.mobile-layout button.mobile-field-search-done {
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 14px;
+  flex: none;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--phone-active);
+}
+
+body.mobile-layout .mobile-field-search-bar {
+  position: relative;
+  flex: none;
+  padding: 0 12px 8px;
+  border-bottom: 1px solid var(--phone-seam);
+}
+
+body.mobile-layout input.mobile-field-search-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px 0 38px;
+  /* Under 16px, iOS Safari zooms the page in when the field takes focus */
+  font-size: 16px;
+  border: 1px solid var(--phone-edge);
+  border-radius: var(--control-radius);
+  background: var(--phone-workspace);
+  color: var(--phone-ink);
+  outline: none;
+}
+
+body.mobile-layout input.mobile-field-search-input:focus {
+  border-color: var(--phone-active);
+}
+
+body.mobile-layout img.mobile-field-search-icon {
+  position: absolute;
+  left: 22px;
+  top: 22px;
+  width: 20px;
+  height: 20px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+body.mobile-layout .mobile-field-search-list {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+body.mobile-layout .mobile-field-search-spacer {
+  width: 1px;
+  pointer-events: none;
+}
+
+body.mobile-layout .mobile-field-search-empty {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: 16px 12px;
+  font-size: 14px;
+  color: var(--phone-muted);
+}
+
+body.mobile-layout .mobile-field-search-empty[hidden] {
+  display: none;
+}
+
+body.mobile-layout button.mobile-field-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 52px;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  gap: 1px;
+  text-align: left;
+  font: inherit;
+  color: var(--phone-ink);
+  border-bottom: 1px solid var(--phone-seam);
+}
+
+body.mobile-layout button.mobile-field-row.added {
+  background: var(--phone-active-fill);
+}
+
+body.mobile-layout button.mobile-field-row.rejected {
+  background: color-mix(in srgb, var(--trackside-critical) 14%, var(--phone-panel));
+}
+
+body.mobile-layout .mobile-field-row-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+body.mobile-layout .mobile-field-row-leaf {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+body.mobile-layout .mobile-field-row-value {
+  flex: 1 0 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--phone-muted);
+}
+
+body.mobile-layout button.mobile-field-row.just-added .mobile-field-row-value {
+  color: var(--phone-active);
+  font-weight: 650;
+}
+
+body.mobile-layout button.mobile-field-row.rejected .mobile-field-row-value {
+  color: var(--trackside-critical);
+  font-weight: 650;
+}
+
+/* The path is cut from the left, so the folders nearest the leaf stay readable */
+body.mobile-layout .mobile-field-row-path {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-size: 12px;
+  color: var(--phone-muted);
+}
+
+body.mobile-layout .mobile-field-row-path > bdi {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* Every text field is 16px or larger on a phone: under that, iOS Safari zooms the page when one takes focus */
+body.mobile-layout
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"]), select, textarea) {
+  font-size: 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  body.mobile-layout {
+    color-scheme: dark;
+    --phone-workspace: #343e49;
+    --phone-panel: #424e5b;
+    --phone-raised: #4d5b68;
+    --phone-ink: #f5f8fb;
+    --phone-muted: #d7e0e9;
+    --phone-seam: #627281;
+    --phone-edge: #8d9cab;
+    --phone-active: #9bdffc;
+    --phone-active-fill: #385a6d;
+    --phone-live: #a2e6b5;
+    --mv-control-accent: #376f8b;
+    --trackside-critical: #ffb4ac;
+    --trackside-warn: #ffd58a;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  /* The stock dark icon grey is too faint on the phone's raised panels, so these icons use the phone ink */
+  body.mobile-layout
+    :is(
+      button.add-tab,
+      button.mobile-controls-toggle,
+      button.copy-run-link,
+      .mobile-controls-close,
+      .mobile-controls-close-tab,
+      .mobile-close-cancel,
+      .mobile-add-field-close
+    )
+    > img {
+    filter: invert(1) opacity(0.92);
+  }
+
+  /* The critical colour is light here, so the check mark goes dark */
+  body.mobile-layout.mobile-controls-open .mobile-close-confirm-button > img {
+    filter: brightness(0);
+  }
+}

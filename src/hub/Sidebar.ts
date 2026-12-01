@@ -10,7 +10,14 @@ import { formatDuration } from "../shared/ConnectionStatus";
 import { formatChannelValue, rawChannelValue } from "../shared/display/ChannelProfile";
 import { setInnerText } from "../shared/domWrite";
 import { SidebarState } from "../shared/HubState";
-import { FieldFilter, FieldFilterResult, filterFieldTree, isFilterActive, LiveFilter } from "../shared/log/FieldFilter";
+import {
+  fieldAliases,
+  FieldFilter,
+  FieldFilterResult,
+  filterFieldTree,
+  isFilterActive,
+  LiveFilter
+} from "../shared/log/FieldFilter";
 import LogFieldTree from "../shared/log/LogFieldTree";
 import LoggableType from "../shared/log/LoggableType";
 import { getOrDefault, TYPE_KEY } from "../shared/log/LogUtil";
@@ -20,6 +27,8 @@ import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
 import { Freshness } from "./dataSources/LiveStatus";
 import CustomSchemas from "./dataSources/schema/CustomSchemas";
 import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
+import { openMobileAddField } from "./MobileAddField";
+import { isMobileLayout } from "./MobileLayout";
 import { attachResizeHandle } from "./ResizeHandle";
 
 export default class Sidebar {
@@ -291,15 +300,7 @@ export default class Sidebar {
     const metadata = window.log.getMetadataString(key);
     const cached = this.aliasCache.get(key);
     if (cached && cached.metadata === metadata) return cached.aliases;
-    let aliases: string[] = [];
-    if (metadata.length > 0) {
-      try {
-        const parsed = JSON.parse(metadata);
-        aliases = [parsed?.label, parsed?.dbcSignal].filter((x) => typeof x === "string" && x.length > 0);
-      } catch {
-        // Not every field has JSON metadata
-      }
-    }
+    const aliases = fieldAliases(metadata);
     this.aliasCache.set(key, { metadata: metadata, aliases: aliases });
     return aliases;
   }
@@ -868,6 +869,7 @@ export default class Sidebar {
           }
         });
         label.addEventListener("touchstart", (event) => {
+          if (isMobileLayout()) return;
           let touch = event.targetTouches[0];
           dragEvent(
             touch.clientX,
@@ -876,6 +878,13 @@ export default class Sidebar {
             touch.clientY - label.getBoundingClientRect().y
           );
         });
+        // On a phone, tapping a field's name or value asks where to add it
+        const askToAdd = (event: Event) => {
+          if (!isMobileLayout() || (event.target as Element).closest("input")) return;
+          openMobileAddField(field.fullKey!);
+        };
+        valueElement.addEventListener("click", askToAdd);
+        label.addEventListener("click", askToAdd);
       }
 
       // Select update callback
@@ -1206,6 +1215,11 @@ export default class Sidebar {
       };
       closedIcon.addEventListener("click", () => toggle(true));
       openIcon.addEventListener("click", () => toggle(false));
+      if (field.fullKey === null) {
+        label.addEventListener("click", () => {
+          if (isMobileLayout()) toggle(!currentlyExpanded);
+        });
+      }
       if (this.filterResult !== null) {
         if (this.filterExpanded.get(fullTitle) ?? this.filterResult.expand.has(fullTitle)) setExpanded(true);
       } else if (this.expandedFields.has(fullTitle)) {

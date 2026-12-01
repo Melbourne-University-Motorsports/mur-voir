@@ -7,6 +7,10 @@
   at the root directory of this project.
 */
 
+:root {
+  --control-radius: 6px;
+}
+
 body {
   font-family:
     ui-sans-serif,
@@ -53,7 +57,7 @@ button {
   padding: 0px;
   background-color: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--control-radius);
 }
 
 button > img {

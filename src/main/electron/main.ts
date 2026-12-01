@@ -742,7 +742,8 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
 
     case "ask-tab-list": {
       const tabMenu = new Menu();
-      (message.data.tabs as string[]).forEach((label, index) => {
+      (message.data.tabs as (string | null)[]).forEach((label, index) => {
+        if (label === null) return;
         tabMenu.append(
           new MenuItem({
             label: label,

@@ -55,8 +55,10 @@ export default class SelectionImpl implements Selection {
 
     window.addEventListener("keydown", (event) => {
       if (
+        event.defaultPrevented ||
         event.target instanceof HTMLInputElement ||
         event.target instanceof HTMLTextAreaElement ||
+        (event.code === "Space" && event.target instanceof HTMLButtonElement) ||
         (event.target instanceof HTMLElement && event.target.isContentEditable)
       ) {
         return;
@@ -396,7 +398,7 @@ export default class SelectionImpl implements Selection {
   }
 
   /** Updates the timeline range based on a scroll event. */
-  applyTimelineScroll(dx: number, dy: number, widthPixels: number) {
+  applyTimelineScroll(dx: number, dy: number, widthPixels: number, zoomAnchor?: number) {
     // Find available timestamp range
     let availableRange = window.log.getTimestampRange();
     availableRange = [availableRange[0], availableRange[1]];
@@ -428,7 +430,10 @@ export default class SelectionImpl implements Selection {
       if (newZoom < this.TIMELINE_MIN_ZOOM_TIME) newZoom = this.TIMELINE_MIN_ZOOM_TIME;
       if (newZoom > availableRange[1] - availableRange[0]) newZoom = availableRange[1] - availableRange[0];
 
-      let hoveredTime = this.getHoveredTime();
+      let hoveredTime =
+        zoomAnchor === undefined
+          ? this.getHoveredTime()
+          : this.timelineRange[0] + (this.timelineRange[1] - this.timelineRange[0]) * zoomAnchor;
       if (hoveredTime === null) {
         hoveredTime = (this.timelineRange[0] + this.timelineRange[1]) / 2;
       }

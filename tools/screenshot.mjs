@@ -77,7 +77,7 @@ const fail = (message) => {
   process.exit(2);
 };
 const [width, height] = opts.size.split("x").map(Number);
-if (!(width >= 800 && height >= 400)) fail("--size must be WxH, at least 800x400");
+if (!(width >= 320 && height >= 400)) fail("--size must be WxH, at least 320x400");
 if (!["light", "dark", "system"].includes(opts.theme)) fail("--theme must be light, dark or system");
 if (opts.layout && opts.layout !== "trackside") fail("--layout only supports trackside");
 if (opts.log && !fs.existsSync(opts.log)) fail("no such log file: " + opts.log);
@@ -176,7 +176,9 @@ try {
   await app.evaluate(
     ({ BrowserWindow }, [width, height]) => {
       for (const window of BrowserWindow.getAllWindows()) {
-        if (window.webContents.getURL().endsWith("/hub.html")) window.setContentSize(width, height);
+        if (!window.webContents.getURL().endsWith("/hub.html")) continue;
+        if (width < 800) window.setMinimumSize(0, 0);
+        window.setContentSize(width, height);
       }
     },
     [width, height]
@@ -253,9 +255,9 @@ try {
   } else {
     for (const tab of opts.tab) {
       const selected = await hub.evaluate((tab) => {
-        // Tab bar labels are "<icon> <title>", and default tabs have no saved title, so read the labels.
-        const titles = [...document.querySelectorAll(".tab-bar > .tab")].map((tab) =>
-          tab.innerText.replace(/^\S+\s+/, "").trim()
+        // Mobile navigation can display tabs in a different order than the layout.
+        const titles = window.tabs.tabList.map(
+          ({ titleElement }) => titleElement.querySelector(".tab-label").textContent
         );
         const index = /^\d+$/.test(tab)
           ? Number(tab)

@@ -18,8 +18,11 @@ export type TracksideTile = {
   state: string;
   severity: Severity;
   freshness: Freshness | null;
-  /** Full names of the set fault bits, one per line, for the tooltip. */
+  /** Full names of the set fault bits, one per line. */
   detail?: string;
+  faultMessages?: string;
+  /** The DBC grade of each line of `faultMessages` that names a bit, comma separated. */
+  faultSeverities?: string;
 };
 
 export function sameTracksideTile(a: TracksideTile, b: TracksideTile): boolean {
@@ -31,7 +34,9 @@ export function sameTracksideTile(a: TracksideTile, b: TracksideTile): boolean {
       a.state === b.state &&
       a.severity === b.severity &&
       a.freshness === b.freshness &&
-      a.detail === b.detail)
+      a.detail === b.detail &&
+      a.faultMessages === b.faultMessages &&
+      a.faultSeverities === b.faultSeverities)
   );
 }
 
@@ -144,6 +149,8 @@ export function tileState(
   // NaN is a "no reading" sample (a DBC sentinel): show it as such, never as a limit violation.
   const noReading = typeof value === "number" && Number.isNaN(value);
   const fault = definition ? classifyDBCFault(definition, value) : null;
+  const faultMessages =
+    fault?.messages ?? (fault?.severity === "critical" || fault?.severity === "warn" ? fault.label : undefined);
   const numeric = typeof value === "number" ? convertChannelValue(value, profile) : NaN;
   const violation = numeric < (limits.low ?? -Infinity) || numeric > (limits.high ?? Infinity);
   const available =
@@ -178,25 +185,46 @@ export function tileState(
     state,
     severity,
     freshness: live?.freshness ?? null,
-    ...(fault?.detail ? { detail: fault.detail } : {})
+    ...(fault?.detail ? { detail: fault.detail } : {}),
+    ...(faultMessages ? { faultMessages } : {}),
+    ...(fault?.bits?.length ? { faultSeverities: fault.bits.map((bit) => bit.severity).join(",") } : {})
   };
 }
 
-export function alertLine(
-  items: { tile: TracksideTile; value: unknown; profile: ChannelProfile; limits?: Limits; fault?: boolean }[]
-) {
+/**
+ * The tile's fault list. Each bit keeps its DBC grade, as in the phone's fault strip, so a warning bit inside an
+ * alarm tile says Warning rather than reading as another alarm.
+ */
+export function tileFaultRows({ severity, faultMessages, faultSeverities }: TracksideTile) {
+  const grades = faultSeverities?.split(",");
+  return (faultMessages?.split("\n") ?? []).map((message, index) => {
+    const grade = (grades?.[index] ?? severity) as Severity;
+    return { severity: grade, text: severity === "critical" && grade === "warn" ? `Warning: ${message}` : message };
+  });
+}
+
+export type AlertItem = {
+  tile: TracksideTile;
+  value: unknown;
+  profile: ChannelProfile;
+  limits?: Limits;
+  fault?: boolean;
+};
+
+/** One alarm as a line of text: a fault's state and field, or a reading and the limit it broke. */
+export function alertText({ tile, value, profile, limits, fault }: AlertItem): string {
+  if (fault) return `${tile.text} · ${tile.label}`;
+  const above = typeof value === "number" && convertChannelValue(value, profile) > (limits?.high ?? Infinity);
+  return `${tile.label} ${tile.text}${tile.unit ? " " + tile.unit : ""}, ${above ? "above" : "below"} ${
+    above ? limits?.high : limits?.low
+  }`;
+}
+
+export function alertLine(items: AlertItem[]) {
   const alarms = items.filter(({ tile }) => tile.severity !== "ok");
   return {
     severity: alarms.some(({ tile }) => tile.severity === "critical") ? "critical" : "warn",
-    text: alarms
-      .map(({ tile, value, profile, limits, fault }) => {
-        if (fault) return `${tile.text} · ${tile.label}`;
-        const above = typeof value === "number" && convertChannelValue(value, profile) > (limits?.high ?? Infinity);
-        return `${tile.label} ${tile.text}${tile.unit ? " " + tile.unit : ""}, ${above ? "above" : "below"} ${
-          above ? limits?.high : limits?.low
-        }`;
-      })
-      .join("   ·   "),
+    text: alarms.map(alertText).join("   ·   "),
     detail: alarms
       .map(({ tile }) => tile.detail)
       .filter((detail) => detail)

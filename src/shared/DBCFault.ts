@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 export type Severity = "ok" | "warn" | "critical";
+export type ActiveFaultBit = { severity: Exclude<Severity, "ok">; name: string; description: string };
 
 export interface DBCFaultDefinition {
   name: string;
@@ -16,7 +17,13 @@ export interface DBCFaultDefinition {
 export function classifyDBCFault(
   def: DBCFaultDefinition,
   value: unknown
-): { severity: Severity | "unknown"; label: string; detail?: string } | null {
+): {
+  severity: Severity | "unknown";
+  label: string;
+  detail?: string;
+  messages?: string;
+  bits?: ActiveFaultBit[];
+} | null {
   const bitmask = /fault.*(?:bits?|bytes?|mask|flags)|(?:fault|error|timeout)flags|^FAULT_Bitmask$/i.test(def.name);
   const labels = Object.values(def.values ?? {});
   if (!bitmask && !labels.some((label) => /fault|error|fail|warning|degraded/i.test(label))) return null;
@@ -25,6 +32,8 @@ export function classifyDBCFault(
     return { severity: "unknown", label: "NO DATA" };
   if (bitmask) {
     const active = Number(value);
+    // A mask is a non-negative integer. Anything else has no bits to name.
+    if (!Number.isInteger(active) || active < 0) return { severity: "unknown", label };
     if (active === 0) return { severity: "ok", label: "0x0" };
     const entries = faultBits(def.comment ?? "");
     const set = [...entries.values()]
@@ -36,13 +45,16 @@ export function classifyDBCFault(
     const names = set.map((entry) => entry.name);
     if (unknown > 0) names.push(`0x${unknown.toString(16)}`);
     const critical = unknown > 0 || set.some((entry) => entry.grade !== "warning");
+    const bits = activeFaultBits(set, unknown);
     return {
       severity: critical ? "critical" : "warn",
       label: names.join(", "),
       detail: [
         ...set.map((entry) => `bit ${entry.bit}: ${entry.full}${entry.grade ? ` (${entry.grade})` : ""}`),
         ...(unknown > 0 ? [`0x${unknown.toString(16)}: no name in the DBC`] : [])
-      ].join("\n")
+      ].join("\n"),
+      messages: bits.map((bit) => bit.description).join("\n"),
+      bits
     };
   }
   if (/invalid|init|unknown/i.test(label) || !labels.includes(label)) return { severity: "unknown", label };
@@ -54,6 +66,26 @@ export function classifyDBCFault(
 }
 
 export type FaultBit = { bit: number; name: string; full: string; grade: "shutdown" | "warning" | null };
+
+/** One row per set bit, in bit order, with the description the fault tile and strip show. */
+function activeFaultBits(set: FaultBit[], unknown: number): ActiveFaultBit[] {
+  const bits: ActiveFaultBit[] = set.map((entry) => ({
+    severity: entry.grade === "warning" ? "warn" : "critical",
+    name: entry.name,
+    description: entry.full.replace(/\s+\((?:POST|RUN) fault bit \d+\)$/i, "")
+  }));
+  if (Number.isSafeInteger(unknown)) {
+    for (let bit = 0, mask = unknown; mask > 0; bit++, mask = Math.floor(mask / 2)) {
+      if (mask % 2 !== 1) continue;
+      const name = `0x${(2 ** bit).toString(16)}`;
+      bits.push({ severity: "critical", name, description: `Bit ${bit} (${name}): no name in the DBC` });
+    }
+  } else if (unknown > 0) {
+    const name = `0x${unknown.toString(16)}`;
+    bits.push({ severity: "critical", name, description: `${name}: no name in the DBC` });
+  }
+  return bits;
+}
 
 /**
  * Fault bits named in a DBC comment, by bit number (first entry wins). mur-msgs v0.2.1 writes one

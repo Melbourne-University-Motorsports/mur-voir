@@ -56,6 +56,8 @@ export default class CarDynamicsRenderer implements TabRenderer {
     setStyle(this.CANVAS, "width", size.toString() + "px");
     setStyle(this.CANVAS, "height", size.toString() + "px");
     prepareCanvas(this.CANVAS, context, size, size, window.devicePixelRatio);
+    // Repaint the full canvas, including the area outside an arrow after it shortens.
+    context.clearRect(0, 0, size, size);
     context.lineCap = "round";
     context.lineJoin = "round";
     let centerPx: [number, number] = [size / 2, size / 2];

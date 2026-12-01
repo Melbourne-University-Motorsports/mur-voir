@@ -96,6 +96,14 @@
 .popup-menu .popup-menu--container .popup-menu--item {
   cursor: pointer;
 }
+.popup-menu .popup-menu--container .popup-menu--item.menu-row {
+  text-align: left;
+  white-space: nowrap;
+}
+.popup-menu .menu-check {
+  display: inline-block;
+  width: 18px;
+}
 .popup-menu .popup-menu--container .popup-menu--item-separator {
   width: 100%;
   height: 1px;

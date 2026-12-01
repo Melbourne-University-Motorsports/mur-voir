@@ -4,9 +4,14 @@
 // Use of this source code is governed by a BSD
 // license that can be found in the LICENSE file
 // at the root directory of this project.
+import { PHONE_GRAPH_PALETTE } from "../shared/Colors";
+import { SelectionMode } from "../shared/Selection";
 import { clientSize, prepareCanvas } from "../shared/domWrite";
 import { calcAxisStepSize, clampValue, cleanFloat, scaleValue } from "../shared/util";
+import { wakeFrames } from "./FrameScheduler";
+import { isMobileLayout } from "./MobileLayout";
 import ScrollSensor from "./ScrollSensor";
+import TouchMomentum from "./TouchMomentum";
 
 /** A colored range drawn behind the timeline (e.g. a lap). Times are in log seconds. */
 export type TimelineBand = {
@@ -34,6 +39,10 @@ export default class Timeline {
   private scrollTime: number | null = null;
   private zoomInAccumulator = 0;
   private bandSupplier: () => TimelineBand[] = () => [];
+  private touchMode: "none" | "scrub" | "pinch" = "none";
+  private lastPinchMidX = 0;
+  private lastPinchDist = 0;
+  private touchMomentum = new TouchMomentum();
 
   constructor(container: HTMLElement) {
     this.CONTAINER = container;
@@ -94,9 +103,99 @@ export default class Timeline {
       window.selection.goIdle();
     });
 
+    // Touch scrub (1 finger) and pan/pinch-zoom (2 fingers)
+    const scrubToClientX = (clientX: number) => {
+      const rect = this.SCROLL_OVERLAY.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const x = clampValue(clientX - rect.x, 0, rect.width);
+      const timeRange = window.selection.getTimelineRange();
+      const time = scaleValue(x, [0, rect.width], timeRange);
+      if (window.selection.getMode() === SelectionMode.Locked) {
+        window.selection.unlock();
+      }
+      window.selection.setSelectedTime(time);
+    };
+    this.SCROLL_OVERLAY.addEventListener(
+      "touchstart",
+      (event) => {
+        if (this.isHidden()) return;
+        event.preventDefault();
+        wakeFrames();
+        this.touchMomentum.stop();
+        // A finger scrubs the selected time, so drop any mouse hover that would draw a second marker
+        this.lastCursorX = null;
+        this.lastCursorInRect = false;
+        window.selection.setHoveredTime(null);
+        if (event.touches.length === 1) {
+          this.touchMode = "scrub";
+          scrubToClientX(event.touches[0].clientX);
+        } else if (event.touches.length >= 2) {
+          this.touchMode = "pinch";
+          const x0 = event.touches[0].clientX;
+          const x1 = event.touches[1].clientX;
+          this.lastPinchMidX = (x0 + x1) / 2;
+          this.lastPinchDist = Math.abs(x1 - x0);
+        }
+      },
+      { passive: false }
+    );
+    this.SCROLL_OVERLAY.addEventListener(
+      "touchmove",
+      (event) => {
+        if (this.isHidden()) return;
+        event.preventDefault();
+        wakeFrames();
+        if (event.touches.length === 1 && this.touchMode === "scrub") {
+          scrubToClientX(event.touches[0].clientX);
+        } else if (event.touches.length >= 2) {
+          const x0 = event.touches[0].clientX;
+          const x1 = event.touches[1].clientX;
+          const midX = (x0 + x1) / 2;
+          const dist = Math.abs(x1 - x0);
+          if (this.touchMode !== "pinch") {
+            this.touchMode = "pinch";
+            this.lastPinchMidX = midX;
+            this.lastPinchDist = dist;
+            return;
+          }
+          const width = Math.max(1, this.SCROLL_OVERLAY.clientWidth);
+          const dx = -(midX - this.lastPinchMidX);
+          const dy = -(dist - this.lastPinchDist) * 4;
+          const anchor = clampValue((midX - this.SCROLL_OVERLAY.getBoundingClientRect().x) / width, 0, 1);
+          window.selection.applyTimelineScroll(dx, dy, width, anchor);
+          this.touchMomentum.move(0, dy);
+          this.lastPinchMidX = midX;
+          this.lastPinchDist = dist;
+        }
+      },
+      { passive: false }
+    );
+    this.SCROLL_OVERLAY.addEventListener("touchend", (event) => {
+      if (event.touches.length > 1) return;
+      const pinched = this.touchMode === "pinch";
+      this.touchMode = "none";
+      if (!pinched || !isMobileLayout()) return;
+      const rect = this.SCROLL_OVERLAY.getBoundingClientRect();
+      const anchor = clampValue((this.lastPinchMidX - rect.x) / Math.max(1, rect.width), 0, 1);
+      const log = window.log;
+      const mode = window.selection.getMode();
+      this.touchMomentum.release((_, dy) => {
+        if (this.isHidden() || !isMobileLayout() || window.log !== log || window.selection.getMode() !== mode)
+          return false;
+        window.selection.applyTimelineScroll(0, dy, this.SCROLL_OVERLAY.clientWidth, anchor);
+        wakeFrames();
+        return true;
+      });
+    });
+    this.SCROLL_OVERLAY.addEventListener("touchcancel", () => {
+      this.touchMode = "none";
+      this.touchMomentum.stop();
+    });
+
     // Scroll handling
     this.scrollSensor = new ScrollSensor(this.SCROLL_OVERLAY, (dx: number, dy: number) => {
       if (this.isHidden()) return;
+      this.touchMomentum.stop();
       window.selection.applyTimelineScroll(dx, dy, this.SCROLL_OVERLAY.clientWidth);
 
       // Handle help overlay scrolling
@@ -158,7 +257,9 @@ export default class Timeline {
     let light = !Timeline.darkQuery.matches;
     let timeRange = window.selection.getTimelineRange();
     const bands = this.bandSupplier();
-    const helpTextOpacity = this.getHelpTextOpacity();
+    const mobile = isMobileLayout();
+    const helpTextOpacity = mobile ? 0 : this.getHelpTextOpacity();
+    const palette = mobile ? PHONE_GRAPH_PALETTE[light ? "light" : "dark"] : null;
 
     const hoveredTime = window.selection.getHoveredTime();
     const selectedTime = window.selection.getSelectedTime();
@@ -174,6 +275,7 @@ export default class Timeline {
       height,
       devicePixelRatio,
       light,
+      mobile,
       window.log.getTimestampDisplayOffset(),
       bands,
       window.selection.getGrabZoomRange(),
@@ -196,8 +298,10 @@ export default class Timeline {
     // Setup and scaling
     let context = this.CANVAS.getContext("2d") as CanvasRenderingContext2D;
     prepareCanvas(this.CANVAS, context, width, height, devicePixelRatio);
+    // Phones have shown markers from earlier frames here (issue #46), so don't rely on context.reset() alone
+    context.clearRect(0, 0, width, height);
     let helpFont = "200 14px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont";
-    let labelFont = "200 12px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont";
+    const labelFont = (mobile ? "500" : "200") + " 12px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont";
 
     // Calculate step size
     let displayOffset = window.log.getTimestampDisplayOffset();
@@ -207,7 +311,8 @@ export default class Timeline {
     let timeSpan = displayTimeRange[1] - displayTimeRange[0];
     let decDigits = timeSpan < 1 && timeSpan > 0 ? -Math.log10(timeSpan) : 0;
     let extraDigits = Math.max(0, intDigits + decDigits - 3);
-    let stepSize = calcAxisStepSize(displayTimeRange, width, this.STEP_TARGET_PX + extraDigits * 12);
+    const stepTarget = mobile && width < 500 ? 85 : this.STEP_TARGET_PX;
+    let stepSize = calcAxisStepSize(displayTimeRange, width, stepTarget + extraDigits * 12);
 
     // Draw bands (e.g. laps)
     const bandsLabelled = bands.some((b) => b.label);
@@ -228,7 +333,7 @@ export default class Timeline {
         context.font = "600 11px ui-sans-serif, system-ui";
         context.textAlign = "left";
         context.textBaseline = "middle";
-        context.fillStyle = light ? "#333" : "#ddd";
+        context.fillStyle = palette?.ink ?? (light ? "#333" : "#ddd");
         context.fillText(range.label, startX + 3, height - 9, endX - startX - 6);
         context.textBaseline = "alphabetic";
       }
@@ -275,7 +380,7 @@ export default class Timeline {
       if (time >= timeRange[0] && time <= timeRange[1]) {
         context.globalAlpha = alpha;
         context.lineWidth = 1;
-        context.strokeStyle = light ? "#222" : "#eee";
+        context.strokeStyle = palette?.cursor ?? (light ? "#222" : "#eee");
 
         let x = scaleValue(time, timeRange, [0, width]);
         if (x > 1 && x < width - 1) {
@@ -311,8 +416,8 @@ export default class Timeline {
     const helpTextWidth = (this.helpTextWidth ??= context.measureText(helpText).width);
 
     context.lineWidth = 0.5;
-    context.strokeStyle = light ? "#222" : "#eee";
-    context.fillStyle = light ? "#222" : "#eee";
+    context.strokeStyle = palette?.edge ?? (light ? "#222" : "#eee");
+    context.fillStyle = palette?.ink ?? (light ? "#222" : "#eee");
     context.textAlign = "center";
     context.textBaseline = "middle";
     let stepPos = Math.ceil(cleanFloat(displayTimeRange[0] / stepSize)) * stepSize;
@@ -385,7 +490,7 @@ export default class Timeline {
     // Draw help text in center
     if (helpTextOpacity > 0) {
       context.font = helpFont;
-      context.fillStyle = light ? "#222" : "#eee";
+      context.fillStyle = palette?.ink ?? (light ? "#222" : "#eee");
       context.textAlign = "center";
       context.textBaseline = "middle";
       context.globalAlpha = helpTextOpacity;

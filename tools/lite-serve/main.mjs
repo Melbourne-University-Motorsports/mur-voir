@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../lite/static/", import.meta.url));
 const option = (name, fallback) => process.argv[process.argv.indexOf(name) + 1] ?? fallback;
 const port = process.argv.includes("--port") ? Number(option("--port", "5808")) : 5808;
+const host = process.argv.includes("--host") ? option("--host", "0.0.0.0") : "0.0.0.0";
 const backend = new URL(process.argv.includes("--backend") ? option("--backend") : "http://127.0.0.1:8090");
 const types = {
   ".html": "text/html",
@@ -152,4 +153,6 @@ server.on("upgrade", (req, socket, head) => {
   });
   upstream.end();
 });
-server.listen(port, "0.0.0.0", () => console.log(`mur-voir Lite: http://localhost:${port} (MUR backend ${backend})`));
+server.listen(port, host, () =>
+  console.log(`mur-voir Lite: http://${host === "0.0.0.0" ? "localhost" : host}:${port} (MUR backend ${backend})`)
+);

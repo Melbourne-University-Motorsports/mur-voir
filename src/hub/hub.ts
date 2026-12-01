@@ -15,7 +15,7 @@ import { RenderGuard } from "../shared/RenderGuard";
 import Selection, { SelectionMode } from "../shared/Selection";
 import { SourceListItemState, SourceListTypeMemory } from "../shared/SourceListConfig";
 import { IS_LITE } from "../shared/buildConstants";
-import { setHidden } from "../shared/domWrite";
+import { setHidden, setText } from "../shared/domWrite";
 import Log from "../shared/log/Log";
 import { MERGE_PREFIX } from "../shared/log/LogKeyUtils";
 import { AKIT_TIMESTAMP_KEYS, getEnabledData } from "../shared/log/RobotState";
@@ -31,6 +31,8 @@ import {
 } from "./FrameScheduler";
 import { ConnectDialog } from "./LiveConnectionUI";
 import LiveControl from "./LiveControl";
+import { handleMobileNewTab } from "./MobileAddField";
+import { closeMobileDrawers, initMobileLayout, isMobileLayout, toggleMobileSidebar } from "./MobileLayout";
 import SelectionImpl from "./SelectionImpl";
 import Sidebar from "./Sidebar";
 import SourceList from "./SourceList";
@@ -105,6 +107,7 @@ window.sidebar = new Sidebar(() =>
     return components[components.length - 1];
   })
 );
+initMobileLayout();
 window.tabs = new Tabs();
 window.tuner = null;
 window.liveStatus = null;
@@ -215,11 +218,14 @@ const liveControl = new LiveControl(() => liveAddress);
 const playbackButtons = ["Play", "Pause"].map(
   (label) => [document.querySelector<HTMLElement>("button." + label.toLowerCase())!, label] as const
 );
+const MOBILE_TITLE = document.querySelector<HTMLElement>(".mobile-title")!;
 afterFrames(() => {
   window.sidebar.updateHeader();
   liveControl.update();
   // The title bar has no room for a log's name, so the playback button carries it
   const file = historicalSources.length > 0 ? logFriendlyName : null;
+  // The phone's title bar has room for a short name: the log's, or the app's while live
+  setText(MOBILE_TITLE, file ?? "mur-voir");
   playbackButtons.forEach(([button, label]) => {
     const title = file === null ? label : label + "\n" + file;
     if (button.title !== title) button.title = title;
@@ -828,6 +834,7 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "restore-state":
+      if (isMobileLayout()) closeMobileDrawers();
       restoreState(message.data);
       break;
 
@@ -1003,6 +1010,7 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "open-files":
+      if (isMobileLayout()) closeMobileDrawers();
       let files: string[] = message.data.files;
       let merge: boolean = message.data.merge;
 
@@ -1053,6 +1061,7 @@ async function handleMainMessage(message: NamedMessage) {
           content: "Please wait for the export to finish, then try again."
         });
       } else {
+        if (isMobileLayout()) closeMobileDrawers();
         connectDialog.show();
       }
       break;
@@ -1074,7 +1083,8 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "toggle-sidebar":
-      window.sidebar.toggleVisible();
+      if (isMobileLayout()) toggleMobileSidebar();
+      else window.sidebar.toggleVisible();
       break;
 
     case "toggle-controls":
@@ -1082,7 +1092,15 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "new-tab":
-      window.tabs.addTab(message.data);
+      // "New tab" in the phone's add-field prompt puts its field in the tab that is made
+      if (isMobileLayout() && handleMobileNewTab(message.data)) break;
+      if (isMobileLayout()) closeMobileDrawers();
+      window.tabs.addTab(message.data, true);
+      break;
+
+    case "mobile-keyboard":
+      // The page around the hub says the on-screen keyboard is up, so the hub is as tall as the space above it
+      document.body.classList.toggle("mobile-keyboard-open", message.data === true);
       break;
 
     case "new-satellite":

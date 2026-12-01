@@ -5,8 +5,11 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { wakeFrames } from "../../hub/FrameScheduler";
+import { isMobileLayout } from "../../hub/MobileLayout";
 import ScrollSensor from "../../hub/ScrollSensor";
-import { ensureThemeContrast } from "../Colors";
+import TouchMomentum from "../../hub/TouchMomentum";
+import { ensureThemeContrast, PHONE_GRAPH_PALETTE } from "../Colors";
 import LineGraphFilter from "../LineGraphFilter";
 import { inlineStatus } from "../RenderGuard";
 import { SelectionMode } from "../Selection";
@@ -15,7 +18,7 @@ import { calcAxisStepSize, clampValue, cleanFloat, scaleValue, shiftColor, Value
 import TabRenderer from "./TabRenderer";
 
 import { prepareTrace, TraceGap } from "../TraceGaps";
-import { clientSize, isDarkMode, prepareCanvas, setStyle } from "../domWrite";
+import { clientSize, isDarkMode, prepareCanvas, setHidden, setStyle, setText } from "../domWrite";
 import { niceTicks } from "../laps/LapAnalysis";
 import { interpolate } from "../laps/LapEngine";
 import { LapViewport } from "../laps/LapViewport";
@@ -87,7 +90,9 @@ class SteppedPaths {
 
 export default class LineGraphRenderer implements TabRenderer {
   private events = new AbortController();
+  private touchMomentum = new TouchMomentum();
   dispose() {
+    this.touchMomentum.stop();
     this.events.abort();
   }
 
@@ -120,6 +125,14 @@ export default class LineGraphRenderer implements TabRenderer {
   private lastHoveredTime: number | null = null;
   private lastCursorInRect = false;
   private didClearHoveredTime = false;
+  private lastCommandTimeRange: [number, number] | null = null;
+  private mobileMeasurement: {
+    button: HTMLButtonElement;
+    readout: HTMLOutputElement;
+    points: number[] | null;
+    log: typeof window.log;
+    axis: LineGraphRendererCommand["lapMode"];
+  } | null = null;
   private sectorBarHits?: {
     top: number;
     bottom: number;
@@ -143,6 +156,7 @@ export default class LineGraphRenderer implements TabRenderer {
       { signal: this.events.signal }
     );
     this.SCROLL_OVERLAY.addEventListener("mousemove", (event) => {
+      if (this.mobileMeasurement?.points) return;
       this.lastCursorX = event.clientX - this.ROOT.getBoundingClientRect().x;
       this.lastCursorInRect = true;
     });
@@ -186,6 +200,7 @@ export default class LineGraphRenderer implements TabRenderer {
       { signal: this.events.signal }
     );
     this.SCROLL_OVERLAY.addEventListener("click", (event) => {
+      if (this.mobileMeasurement?.points || (event instanceof PointerEvent && event.pointerType === "touch")) return;
       if (Math.abs(event.clientX - this.SCROLL_OVERLAY.getBoundingClientRect().x - this.mouseDownX) <= 5) {
         let hoveredTime = this.lastHoveredTime;
         if (hoveredTime !== null) {
@@ -242,6 +257,161 @@ export default class LineGraphRenderer implements TabRenderer {
           }
         }
       }
+    );
+  }
+
+  /** Adds touch navigation and measurement to the hub's phone Line Graph tab. */
+  attachMeasurement(button: HTMLButtonElement, readout: HTMLOutputElement) {
+    const measurement = (this.mobileMeasurement = {
+      button,
+      readout,
+      points: null as number[] | null,
+      log: window.log,
+      axis: undefined as LineGraphRendererCommand["lapMode"]
+    });
+    button.addEventListener("click", () => {
+      this.touchMomentum.stop();
+      measurement.points = measurement.points ? null : [];
+      if (measurement.points) {
+        window.selection.pause();
+        window.selection.setHoveredTime(null);
+        this.lastCursorX = null;
+      }
+      this.updateMeasurement();
+      wakeFrames();
+    });
+
+    const pointers = new Map<number, number>();
+    let marker = -1;
+    let startX = 0;
+    let panning = false;
+    let pinching = false;
+    let pinchAnchor = 0.5;
+    const scroll = (dx: number, dy: number, anchor?: number) => {
+      const width = Math.max(1, this.SCROLL_OVERLAY.clientWidth);
+      if (this.lapViewport.active) this.lapViewport.scroll(dx, dy, width, anchor ?? 0.5);
+      else window.selection.applyTimelineScroll(dx, dy, width, anchor);
+    };
+    const timeAt = (clientX: number) => {
+      const rect = this.SCROLL_OVERLAY.getBoundingClientRect();
+      const fraction = clampValue((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+      return scaleValue(fraction, [0, 1], this.lastCommandTimeRange!);
+    };
+    const finish = (event: PointerEvent) => {
+      if (!pointers.delete(event.pointerId)) return;
+      if (event.type !== "pointerup") {
+        this.touchMomentum.stop();
+        return;
+      }
+      const pinchEnded = pinching && pointers.size === 1;
+      const panEnded = !pinching && panning && pointers.size === 0;
+      if (event.pointerType === "touch" && (pinchEnded || panEnded)) {
+        const log = window.log;
+        const mode = window.selection.getMode();
+        const lapAxis = this.lapViewport.active;
+        const anchor = pinchEnded ? pinchAnchor : undefined;
+        this.touchMomentum.release((dx, dy) => {
+          if (
+            this.ROOT.hidden ||
+            !isMobileLayout() ||
+            window.log !== log ||
+            window.selection.getMode() !== mode ||
+            this.lapViewport.active !== lapAxis
+          )
+            return false;
+          scroll(dx, dy, anchor);
+          wakeFrames();
+          return true;
+        });
+      }
+      if (pointers.size !== 0 || panning || pinching) return;
+      if (measurement.points && marker >= 0) {
+        measurement.points[marker] = timeAt(event.clientX);
+        this.updateMeasurement();
+      } else if (!this.lapViewport.active) {
+        window.selection.pause();
+        window.selection.setSelectedTime(timeAt(event.clientX));
+      }
+      wakeFrames();
+    };
+
+    this.SCROLL_OVERLAY.addEventListener("pointerdown", (event) => {
+      if (
+        !isMobileLayout() ||
+        !this.lastCommandTimeRange ||
+        event.button !== 0 ||
+        (event.pointerType !== "touch" && !measurement.points)
+      )
+        return;
+      this.touchMomentum.stop();
+      this.SCROLL_OVERLAY.setPointerCapture(event.pointerId);
+      if (pointers.size === 0) {
+        startX = event.clientX;
+        panning = false;
+        pinching = false;
+        marker = -1;
+        if (measurement.points) {
+          if (measurement.points.length < 2) {
+            marker = measurement.points.length;
+          } else {
+            const time = timeAt(event.clientX);
+            marker = Math.abs(measurement.points[0] - time) <= Math.abs(measurement.points[1] - time) ? 0 : 1;
+          }
+        }
+      }
+      pointers.set(event.pointerId, event.clientX);
+      pinching ||= pointers.size === 2;
+    });
+
+    this.SCROLL_OVERLAY.addEventListener("pointermove", (event) => {
+      const previous = pointers.get(event.pointerId);
+      if (previous === undefined) return;
+      pointers.set(event.pointerId, event.clientX);
+      if (pointers.size === 2) {
+        const [[id, x0], [, x1]] = pointers;
+        const other = id === event.pointerId ? x1 : x0;
+        const dx = (previous - event.clientX) / 2;
+        const dy = (Math.abs(previous - other) - Math.abs(event.clientX - other)) * 4;
+        const rect = this.SCROLL_OVERLAY.getBoundingClientRect();
+        pinchAnchor = clampValue(((x0 + x1) / 2 - rect.left) / Math.max(1, rect.width), 0, 1);
+        scroll(dx, dy, pinchAnchor);
+        this.touchMomentum.move(dx, dy);
+      } else if (pointers.size === 1 && !pinching) {
+        if (measurement.points && marker >= 0) {
+          // The initial point is committed on release so a pinch never places a marker.
+          if (marker < measurement.points.length) {
+            measurement.points[marker] = timeAt(event.clientX);
+            this.updateMeasurement();
+          }
+        } else if (panning || Math.abs(event.clientX - startX) >= 5) {
+          const dx = (panning ? previous : startX) - event.clientX;
+          panning = true;
+          scroll(dx, 0);
+          this.touchMomentum.move(dx, 0);
+        }
+      }
+      wakeFrames();
+    });
+    this.SCROLL_OVERLAY.addEventListener("pointerup", finish);
+    this.SCROLL_OVERLAY.addEventListener("pointercancel", finish);
+    this.SCROLL_OVERLAY.addEventListener("lostpointercapture", finish);
+  }
+
+  private updateMeasurement() {
+    const measurement = this.mobileMeasurement!;
+    const { button, readout, points } = measurement;
+    button.setAttribute("aria-pressed", String(points !== null));
+    setText(button, points ? "Done" : "Measure Δt");
+    const value = points && points.length === 2 ? Math.abs(points[1] - points[0]) : null;
+    setText(
+      readout,
+      value === null
+        ? points
+          ? points.length === 0
+            ? "Tap A"
+            : "Tap B"
+          : ""
+        : "Δt " + Number(value.toFixed(4)) + " s"
     );
   }
 
@@ -427,8 +597,10 @@ export default class LineGraphRenderer implements TabRenderer {
     this.scrollSensor.periodic();
 
     // Update help overlay
+    const isMobile = typeof document !== "undefined" && document.body?.classList?.contains?.("mobile-layout");
     if (this.HELP_OVERLAY) {
       const hasScrolled =
+        isMobile ||
         (window.preferences?.hasScrolledLineGraph ?? false) ||
         (this.hasController && this.scrollSensor.shouldHideHint());
       setStyle(this.HELP_OVERLAY, "display", hasScrolled || command.message ? "none" : "flex");
@@ -439,23 +611,49 @@ export default class LineGraphRenderer implements TabRenderer {
       }
     }
 
+    const measurement = this.mobileMeasurement;
+    if (measurement) {
+      const unavailable =
+        !isMobile || command.lapMode === "distance" || Boolean(command.message) || !window.log.getFieldKeys().length;
+      setHidden(measurement.button, unavailable);
+      if (
+        measurement.points &&
+        (unavailable ||
+          measurement.log !== window.log ||
+          measurement.axis !== command.lapMode ||
+          command.selectionMode === SelectionMode.Locked)
+      ) {
+        measurement.points = null;
+        this.updateMeasurement();
+      }
+      measurement.log = window.log;
+      measurement.axis = command.lapMode;
+    }
+    const measurementPoints = isMobile ? measurement?.points : null;
+
     // Initial setup and scaling
     const timeRange = command.timeRange;
     const devicePixelRatio = window.devicePixelRatio;
     let [width, height] = clientSize(this.CANVAS);
-    let light = !isDarkMode();
+    const light = !isDarkMode();
+    const palette = isMobile ? PHONE_GRAPH_PALETTE[light ? "light" : "dark"] : null;
+    const axisInk = palette?.ink ?? (light ? "#222" : "#eee");
+    const axisEdge = palette?.edge ?? axisInk;
+    const cursorInk = palette?.cursor ?? axisInk;
 
     // Exit if render state unchanged
     let renderState: any[] = [
       width,
       height,
       light,
+      isMobile,
       devicePixelRatio,
       command.timeRange,
       command.selectionMode,
       command.selectedTime,
       command.hoveredTime,
       command.grabZoomRange,
+      measurementPoints,
       command.leftRange,
       command.rightRange,
       command.showLeftAxis,
@@ -505,18 +703,31 @@ export default class LineGraphRenderer implements TabRenderer {
 
     // Calculate vertical layout (based on discrete fields)
     // Lap legend: one opaque row per lap above the plot, so it can never sit on traces
+    // Phone graphs only: a narrow graph on the desktop keeps the stock layout
+    const compactWidth = isMobile && width < 500;
+    const hasHeaderTitle = !!(command.leftTitle || command.rightTitle);
     const LEGEND_ROW = 15;
     const legendRows = command.lapLabels?.length ?? 0;
     // Split bar: one block per sector between the legend and the plot
     const SECTOR_BAR = 16;
     const sectorBlocks = command.sectorBar?.blocks ?? [];
-    const barTop = 32 + (legendRows ? legendRows * LEGEND_ROW + 4 : 0);
+    const baseTop = compactWidth ? (hasHeaderTitle ? 24 : 8) : 32;
+    const barTop = baseTop + (legendRows ? legendRows * LEGEND_ROW + 4 : 0);
     let graphTop = barTop + (sectorBlocks.length ? SECTOR_BAR + 2 : 0);
     setStyle(this.SCROLL_OVERLAY, "top", graphTop.toString() + "px");
     let graphHeight = height - graphTop - 35;
     if (graphHeight < 1) graphHeight = 1;
     let discreteRowCount = command.discreteFields.length + command.alerts.length;
-    let graphHeightOpen = graphHeight - discreteRowCount * 20 - (discreteRowCount > 0 ? 5 : 0);
+    // On a phone, a graph of only discrete fields gives their rows the plot's height instead of leaving it blank
+    const discreteOnly =
+      isMobile &&
+      discreteRowCount > 0 &&
+      !command.leftFields.length &&
+      !command.rightFields.length &&
+      !command.deltaStrip;
+    const rowPitch = discreteOnly ? clampValue(Math.floor((graphHeight - 5) / discreteRowCount), 20, 120) : 20;
+    const rowBar = rowPitch === 20 ? 15 : Math.round(rowPitch * 0.75);
+    let graphHeightOpen = graphHeight - discreteRowCount * rowPitch - (discreteRowCount > 0 ? 5 : 0);
     // Lap mode: a short strip for ΔT under the overlay, sharing the distance axis
     const stripHeight = command.deltaStrip ? Math.max(44, Math.round(graphHeight * 0.22)) : 0;
     const stripGap = stripHeight ? 14 : 0;
@@ -550,16 +761,28 @@ export default class LineGraphRenderer implements TabRenderer {
       }
       return Math.ceil(length / 10) * 10;
     };
+    const hidePlaceholderLeftAxis =
+      isMobile &&
+      !command.leftFields.length &&
+      !command.rightFields.length &&
+      command.discreteFields.length > 0 &&
+      !command.leftTitle;
+    const showLeftAxis = command.showLeftAxis && !hidePlaceholderLeftAxis;
+    const sidePadding = compactWidth ? 12 : 25;
+    const axisLabelOffset = compactWidth ? 9 : 15;
     let graphLeft =
-      25 +
-      (command.showLeftAxis ? getTextWidth(command.leftRange, leftStepSize, command.leftUnits, command.leftFilter) : 0);
+      sidePadding +
+      (showLeftAxis && !isMobile
+        ? getTextWidth(command.leftRange, leftStepSize, command.leftUnits, command.leftFilter)
+        : 0);
     let graphRight =
-      25 +
+      sidePadding +
       (command.showRightAxis
         ? getTextWidth(command.rightRange, rightStepSize, command.rightUnits, command.rightFilter)
         : 0);
     let graphWidth = width - graphLeft - graphRight;
     if (graphWidth < 1) graphWidth = 1;
+    this.lastCommandTimeRange = command.timeRange;
 
     // Calculate X step size
     let displayOffset = command.displayOffset;
@@ -572,7 +795,8 @@ export default class LineGraphRenderer implements TabRenderer {
     let timeSpan = displayTimeRange[1] - displayTimeRange[0];
     let decDigits = timeSpan < 1 && timeSpan > 0 ? -Math.log10(timeSpan) : 0;
     let extraDigits = Math.max(0, intDigits + decDigits - 3);
-    let timeStepSize = calcAxisStepSize(displayTimeRange, graphWidth, this.X_STEP_TARGET_PX + extraDigits * 12);
+    const xStepTarget = compactWidth ? 75 : this.X_STEP_TARGET_PX;
+    let timeStepSize = calcAxisStepSize(displayTimeRange, graphWidth, xStepTarget + extraDigits * 12);
 
     // Update scroll layout
     setStyle(this.SCROLL_OVERLAY, "left", graphLeft.toString() + "px");
@@ -633,7 +857,7 @@ export default class LineGraphRenderer implements TabRenderer {
           endX = graphLeft + graphWidth;
         }
         if (endX > graphLeft + graphWidth) endX = graphLeft + graphWidth;
-        let topY = graphTop + graphHeight - 20 - renderIndex * 20;
+        let topY = graphTop + graphHeight - rowPitch - renderIndex * rowPitch;
 
         // Draw shape
         toggle = !toggle;
@@ -647,10 +871,10 @@ export default class LineGraphRenderer implements TabRenderer {
             : toggle
             ? shiftColor(baseColor, -30)
             : shiftColor(baseColor, 30);
-          context.fillRect(startX, topY, endX - startX, 15);
+          context.fillRect(startX, topY, endX - startX, rowBar);
         } else {
-          let startY = toggle ? topY + 15 : topY;
-          let endY = toggle ? topY : topY + 15;
+          let startY = toggle ? topY + rowBar : topY;
+          let endY = toggle ? topY : topY + rowBar;
           context.moveTo(startX, startY);
           context.lineTo(startX, endY);
           context.lineTo(endX, endY);
@@ -675,7 +899,7 @@ export default class LineGraphRenderer implements TabRenderer {
           context.fillText(
             field.values[i + skippedSamples],
             adjustedStartX + 5,
-            topY + 15 / 2,
+            topY + rowBar / 2,
             endX - adjustedStartX - 10
           );
         }
@@ -688,7 +912,7 @@ export default class LineGraphRenderer implements TabRenderer {
 
     // Render alerts
     command.alerts.forEach((alertsRow, rowIndex) => {
-      let topY = graphTop + graphHeight - 20 - (command.discreteFields.length + rowIndex) * 20;
+      let topY = graphTop + graphHeight - rowPitch - (command.discreteFields.length + rowIndex) * rowPitch;
       alertsRow.forEach((alert) => {
         let startX = scaleValue(alert.range[0], timeRange, [graphLeft, graphLeft + graphWidth]);
         let endX = scaleValue(alert.range[1], timeRange, [graphLeft, graphLeft + graphWidth]);
@@ -711,13 +935,13 @@ export default class LineGraphRenderer implements TabRenderer {
             break;
         }
         context.fillStyle = baseColor;
-        context.fillRect(startX, topY, endX - startX, 15);
+        context.fillRect(startX, topY, endX - startX, rowBar);
 
         // Draw text
         let adjustedStartX = startX < graphLeft ? graphLeft : startX;
         if (endX - adjustedStartX > 10) {
           context.fillStyle = textColor;
-          context.fillText(alert.text, adjustedStartX + 5, topY + 15 / 2, endX - adjustedStartX - 10);
+          context.fillText(alert.text, adjustedStartX + 5, topY + rowBar / 2, endX - adjustedStartX - 10);
         }
       });
     });
@@ -957,7 +1181,7 @@ export default class LineGraphRenderer implements TabRenderer {
         context.lineTo(x, graphTop + graphHeight);
         context.stroke();
         context.globalAlpha = 1;
-        context.fillStyle = light ? "#222" : "#eee";
+        context.fillStyle = axisInk;
         context.fillText(mark.label, x, graphTop + graphHeight + 28);
       }
       context.setLineDash([]);
@@ -997,7 +1221,7 @@ export default class LineGraphRenderer implements TabRenderer {
         context.stroke();
       });
       context.restore();
-      context.fillStyle = light ? "#222" : "#eee";
+      context.fillStyle = axisInk;
       context.textAlign = "left";
       context.fillText(strip.title, graphLeft + 6, top - 6);
       if (strip.readout?.length) {
@@ -1065,8 +1289,8 @@ export default class LineGraphRenderer implements TabRenderer {
     // Write formatted timestamp popups to graph view
     let writeCenteredTime = (text: string, x: number, alpha: number, drawRect: boolean) => {
       context.globalAlpha = alpha;
-      context.strokeStyle = light ? "#222" : "#eee";
-      context.fillStyle = light ? "#222" : "#eee";
+      context.strokeStyle = cursorInk;
+      context.fillStyle = axisInk;
       let textSize = context.measureText(text);
       context.clearRect(
         x - textSize.actualBoundingBoxLeft - 5,
@@ -1091,10 +1315,10 @@ export default class LineGraphRenderer implements TabRenderer {
     let markTime = (time: number, alpha: number) => {
       if (time >= timeRange[0] && time <= timeRange[1]) {
         context.globalAlpha = alpha;
-        context.lineWidth = 1;
+        context.lineWidth = isMobile && alpha === 1 ? 2 : 1;
         context.setLineDash([5, 5]);
-        context.strokeStyle = light ? "#222" : "#eee";
-        context.fillStyle = light ? "#222" : "#eee";
+        context.strokeStyle = cursorInk;
+        context.fillStyle = axisInk;
 
         let x = scaleValue(time, timeRange, [graphLeft, graphLeft + graphWidth]);
         context.beginPath();
@@ -1119,8 +1343,19 @@ export default class LineGraphRenderer implements TabRenderer {
         : scaleValue(command.hoveredTime, timeRange, [graphLeft, graphLeft + graphWidth]);
     let selectedText = command.selectedTime === null ? null : formatMarkedTimestampText(command.selectedTime);
     let hoveredText = command.hoveredTime === null ? null : formatMarkedTimestampText(command.hoveredTime);
-    if (command.hoveredTime !== null) markTime(command.hoveredTime!, 0.35);
-    if (command.selectionMode === SelectionMode.Static || command.selectionMode === SelectionMode.Playback) {
+    if (measurementPoints) {
+      measurementPoints.forEach((time, index) => {
+        if (time < timeRange[0] || time > timeRange[1]) return;
+        markTime(time, 1);
+        const x = scaleValue(time, timeRange, [graphLeft, graphLeft + graphWidth]);
+        writeCenteredTime(index === 0 ? "A" : "B", clampValue(x, graphLeft + 10, graphLeft + graphWidth - 10), 1, true);
+      });
+    }
+    if (!measurementPoints && command.hoveredTime !== null) markTime(command.hoveredTime, 0.35);
+    if (
+      !measurementPoints &&
+      (command.selectionMode === SelectionMode.Static || command.selectionMode === SelectionMode.Playback)
+    ) {
       // There is a valid selected time
       command.selectedTime = command.selectedTime as number;
       selectedX = selectedX as number;
@@ -1149,7 +1384,7 @@ export default class LineGraphRenderer implements TabRenderer {
           context.globalAlpha = 0.35;
           context.lineWidth = 1;
           context.setLineDash([]);
-          context.strokeStyle = light ? "#222" : "#eee";
+          context.strokeStyle = cursorInk;
           context.beginPath();
           context.moveTo(selectedX, centerY);
           context.lineTo(hoveredX, centerY);
@@ -1175,7 +1410,7 @@ export default class LineGraphRenderer implements TabRenderer {
         // No valid hovered time, only write selected time
         writeCenteredTime(selectedText, selectedX, 1, true);
       }
-    } else if (command.hoveredTime !== null) {
+    } else if (!measurementPoints && command.hoveredTime !== null) {
       // No valid selected time, only write hovered time
       writeCenteredTime(hoveredText!, hoveredX!, 0.35, true);
     }
@@ -1188,7 +1423,7 @@ export default class LineGraphRenderer implements TabRenderer {
 
     // Clear overflow & draw graph outline
     context.lineWidth = 1;
-    context.strokeStyle = light ? "#222" : "#eee";
+    context.strokeStyle = axisEdge;
     context.clearRect(0, 0, width, graphTop);
     context.clearRect(0, graphTop + graphHeight, width, height - graphTop - graphHeight);
     context.clearRect(0, graphTop, graphLeft, graphHeight);
@@ -1209,7 +1444,7 @@ export default class LineGraphRenderer implements TabRenderer {
         context.fillStyle = light ? (i % 2 ? "#cfcfcf" : "#e6e6e6") : i % 2 ? "#5a5a5a" : "#404040";
         context.fillRect(x0, barTop, x1 - x0, SECTOR_BAR);
         if (x1 - x0 > 16) {
-          context.fillStyle = light ? "#222" : "#eee";
+          context.fillStyle = axisInk;
           context.fillText(block.label, (x0 + x1) / 2, barTop + SECTOR_BAR / 2, x1 - x0 - 4);
         }
       });
@@ -1218,8 +1453,8 @@ export default class LineGraphRenderer implements TabRenderer {
       const top = graphTop + graphHeightOpen + stripGap;
       const strip = command.deltaStrip;
       context.globalAlpha = 1;
-      context.fillStyle = light ? "#222" : "#eee";
-      context.strokeStyle = light ? "#222" : "#eee";
+      context.fillStyle = axisInk;
+      context.strokeStyle = axisEdge;
       context.textAlign = "right";
       context.textBaseline = "middle";
       let lastY = -Infinity;
@@ -1256,11 +1491,13 @@ export default class LineGraphRenderer implements TabRenderer {
 
     // Render Y axes
     context.lineWidth = 1;
-    context.strokeStyle = light ? "#222" : "#eee";
-    context.fillStyle = light ? "#222" : "#eee";
+    context.strokeStyle = axisEdge;
+    context.fillStyle = axisInk;
     context.textBaseline = "middle";
 
     const horizontalGuides: number[] = [];
+    const insideLabels: { y: number; text: string }[] = [];
+    const insideLabelHeight = 14;
     const drawYAxis = (side: "left" | "right", stepSize: number) => {
       const left = side === "left";
       const range = left ? command.leftRange : command.rightRange;
@@ -1276,19 +1513,26 @@ export default class LineGraphRenderer implements TabRenderer {
         const y = scaler.calculate(value);
         if (y > graphTop + graphHeightOpen) break;
         if (Math.abs(value) < this.MAX_DECIMAL_VALUE || value % 1 === 0) {
-          context.fillText(this.getAxisValueText(value, units, filter), x + direction * 15, y);
+          const text = this.getAxisValueText(value, units, filter);
+          if (isMobile && left) {
+            if (y >= graphTop + insideLabelHeight / 2 && y <= graphTop + graphHeightOpen - insideLabelHeight / 2) {
+              insideLabels.push({ y, text });
+            }
+          } else {
+            context.fillText(text, x + direction * axisLabelOffset, y);
+          }
           context.moveTo(x, y);
-          context.lineTo(x + direction * 5, y);
+          context.lineTo(x + (isMobile && left ? 5 : direction * 5), y);
         }
         if (side === command.priorityAxis) horizontalGuides.push(y);
       }
       context.stroke();
     };
     context.globalAlpha = 1;
-    if (command.showLeftAxis) drawYAxis("left", leftStepSize);
+    if (showLeftAxis) drawYAxis("left", leftStepSize);
     if (command.showRightAxis) drawYAxis("right", rightStepSize);
     if (horizontalGuides.length) {
-      context.globalAlpha = 0.1;
+      context.globalAlpha = isMobile ? 0.42 : 0.1;
       context.beginPath();
       for (const y of horizontalGuides) {
         context.moveTo(graphLeft, y);
@@ -1298,16 +1542,17 @@ export default class LineGraphRenderer implements TabRenderer {
     }
 
     context.globalAlpha = 1;
-    context.fillStyle = light ? "#222" : "#eee";
+    context.fillStyle = axisInk;
     context.textAlign = "center";
     for (const mark of sectorBlocks.length ? [] : command.sectorMarks ?? []) {
       const x = xScaler.calculate(mark.x);
       if (x >= graphLeft && x <= graphLeft + graphWidth) context.fillText(mark.label, x, graphTop + graphHeight + 29);
     }
+    const titleY = compactWidth ? 11 : 15;
     context.textAlign = "left";
-    context.fillText(command.leftTitle ?? "", graphLeft, 15);
+    context.fillText(command.leftTitle ?? "", graphLeft, titleY);
     context.textAlign = "right";
-    context.fillText(command.rightTitle ?? "", graphLeft + graphWidth, 15);
+    context.fillText(command.rightTitle ?? "", graphLeft + graphWidth, titleY);
     if (command.lapLabels?.length) {
       // One row per lap above the plot: label on the left, value at the cursor on the right
       context.textBaseline = "middle";
@@ -1322,7 +1567,7 @@ export default class LineGraphRenderer implements TabRenderer {
           context.fillText(value, graphLeft + graphWidth, y);
         }
       });
-      context.fillStyle = light ? "#222" : "#eee";
+      context.fillStyle = axisInk;
     }
     // Render x axis
     context.textAlign = "center";
@@ -1342,7 +1587,9 @@ export default class LineGraphRenderer implements TabRenderer {
 
       let text = cleanFloat(stepPos).toString() + (command.xUnit ?? "s");
 
-      context.fillText(text, x, graphTop + graphHeight + 15);
+      const halfWidth = isMobile ? context.measureText(text).width / 2 : 0;
+      const labelX = isMobile ? clampValue(x, halfWidth + 1, width - halfWidth - 1) : x;
+      context.fillText(text, labelX, graphTop + graphHeight + 15);
       context.moveTo(x, graphTop + graphHeight);
       context.lineTo(x, graphTop + graphHeight + 5);
       verticalGuides.push(x);
@@ -1356,6 +1603,18 @@ export default class LineGraphRenderer implements TabRenderer {
       context.lineTo(x, graphTop + graphHeight);
     }
     context.stroke();
+    if (palette && insideLabels.length) {
+      // Keep each inset label legible where a trace or a guide crosses it.
+      const x = graphLeft + 7;
+      context.globalAlpha = 1;
+      context.textAlign = "left";
+      for (const { y, text } of insideLabels) {
+        context.fillStyle = palette.background;
+        context.fillRect(x - 2, y - insideLabelHeight / 2, context.measureText(text).width + 4, insideLabelHeight);
+        context.fillStyle = axisInk;
+        context.fillText(text, x, y);
+      }
+    }
   }
 
   saveState(): unknown {

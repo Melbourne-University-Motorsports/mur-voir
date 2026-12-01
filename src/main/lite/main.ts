@@ -69,20 +69,90 @@ let viewSource: { live: boolean; run: RunRef | null } = { live: false, run: null
 /** A run named by ?run= on load that hasn't opened yet; the URL keeps it until it opens or is abandoned. */
 let pendingLinkRun: RunRef | null = null;
 
+function menuLabel(label: string, shortcut: string) {
+  return document.body.classList.contains("phone-hub") ? label : `${label} (${shortcut})`;
+}
+
+function newTabMenuItems(): MenuItem[] {
+  return NEW_TAB_TYPES.filter((type) => LITE_COMPATIBLE_TABS.includes(type)).map((type) => ({
+    content: menuLabel(
+      `${getTabIcon(type)} ${getDefaultTabTitle(type)}`,
+      getTabAccelerator(type).replace("Alt+", "\u2325 ")
+    ),
+    callback: () => sendMessage(hubPort, "new-tab", type)
+  }));
+}
+
+/**
+ * In an iOS home screen app, the page's 100% and 100dvh leave out the status bar, which left an empty strip
+ * at the bottom. navigator.standalone is true only there, so size the page to the whole screen from the
+ * screen size, turned to match the orientation. The hub frame is still inset by the safe areas.
+ */
+function fitStandaloneScreen() {
+  const root = document.documentElement;
+  const screen = window.screen;
+  const landscape = window.innerWidth > window.innerHeight;
+  const [width, height] =
+    landscape === screen.width > screen.height ? [screen.width, screen.height] : [screen.height, screen.width];
+  // A window narrower than the screen (iPad split view) is not full screen, so keep the browser's own size
+  const fullScreen =
+    (navigator as Navigator & { standalone?: boolean }).standalone === true && Math.abs(window.innerWidth - width) <= 1;
+  root.classList.toggle("standalone-screen", fullScreen);
+  if (fullScreen) {
+    root.style.setProperty("--standalone-width", `${width}px`);
+    root.style.setProperty("--standalone-height", `${height}px`);
+  } else {
+    root.style.removeProperty("--standalone-width");
+    root.style.removeProperty("--standalone-height");
+  }
+}
+
+/**
+ * With the on-screen keyboard up, the visual viewport is shorter than the page while the page keeps its size,
+ * so the bottom of the hub sat behind the keyboard. The hub frame is made to end above the keyboard (see
+ * --keyboard-inset in index.html), and the hub is told, so the controls sheet can use the space.
+ * Written from the visualViewport API and not tried on a device: headless Chromium has no keyboard.
+ */
+function trackKeyboard() {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  const root = document.documentElement;
+  let open = false;
+  const update = () => {
+    const pageHeight = Math.max(window.innerHeight, root.getBoundingClientRect().height);
+    const covered = Math.round(pageHeight - viewport.offsetTop - viewport.height);
+    // Only a phone, and not a pinch zoom, which also shrinks the visual viewport
+    const keyboard = document.body.classList.contains("phone-hub") && viewport.scale <= 1.01 && covered > 120;
+    if (keyboard) root.style.setProperty("--keyboard-inset", `${covered}px`);
+    else root.style.removeProperty("--keyboard-inset");
+    // iOS pans the page up to show a focused field; the hub is already above the keyboard, so pan back
+    if (keyboard && viewport.offsetTop > 0) window.scrollTo(0, 0);
+    if (keyboard !== open) {
+      open = keyboard;
+      sendMessage(hubPort, "mobile-keyboard", keyboard);
+    }
+  };
+  viewport.addEventListener("resize", update);
+  viewport.addEventListener("scroll", update);
+}
+
 /**
  * Open a new popup menu
- * @param rect The rectangle for the button
+ * @param rect The rectangle for the button, in hub frame coordinates
  * @param items The menu items to include
  */
 function openMenu(rect: ButtonRect, items: (MenuItem | Submenu | "-")[]) {
-  MENU_ANCHOR.style.left = rect.x.toString() + "px";
-  MENU_ANCHOR.style.top = rect.y.toString() + "px";
+  const frame = HUB_FRAME.getBoundingClientRect(); // Offset from the page by any safe areas
+  const x = frame.x + rect.x;
+  const y = frame.y + rect.y;
+  MENU_ANCHOR.style.left = x.toString() + "px";
+  MENU_ANCHOR.style.top = y.toString() + "px";
   MENU_ANCHOR.style.width = rect.width.toString() + "px";
   MENU_ANCHOR.style.height = rect.height.toString() + "px";
   MENU_ANCHOR.onclick = (event) => {
     popupMenu.open({
       event: event,
-      position: rect.y + rect.height / 2 > window.innerHeight / 2 ? "top" : "bottom",
+      position: y + rect.height / 2 > window.innerHeight / 2 ? "top" : "bottom",
       menuItems: items
     });
   };
@@ -532,6 +602,13 @@ async function initHub() {
   // The parameters stay in the address bar while the run is open.
   if (pendingLinkRun !== null) openDownloadRuns(pendingLinkRun);
 
+  // The safe areas around the hub take the colour of its layout. Its width, not the page's, picks that
+  // layout, because a phone in landscape has side insets. 767px is the hub's mobile breakpoint.
+  const phoneHub = HUB_FRAME.contentWindow?.matchMedia("(max-width: 767px)");
+  const updatePhoneHub = () => document.body.classList.toggle("phone-hub", phoneHub?.matches);
+  phoneHub?.addEventListener("change", updatePhoneHub);
+  updatePhoneHub();
+
   // Add cursor event handlers
   HUB_FRAME.contentWindow?.addEventListener("contextmenu", (event) => {
     event.preventDefault();
@@ -561,6 +638,10 @@ async function handleHubMessage(message: NamedMessage) {
   switch (message.name) {
     case "show":
       HUB_FRAME.style.opacity = "100%";
+      // The loading placeholders would otherwise show through the safe areas.
+      document.querySelectorAll<HTMLElement>(".side-bar-loading-background, .viewer-loading").forEach((element) => {
+        element.style.display = "none";
+      });
       break;
 
     case "set-live-sources":
@@ -737,7 +818,7 @@ async function handleHubMessage(message: NamedMessage) {
                 }
               },
               {
-                content: `Show Preferences (\u21e7 ${modifier} ,)`,
+                content: menuLabel("Show Preferences", `\u21e7 ${modifier} ,`),
                 callback() {
                   openPreferences();
                 }
@@ -758,7 +839,7 @@ async function handleHubMessage(message: NamedMessage) {
             if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
             menuItems = [
               {
-                content: `Open Log (\u21e7 ${modifier} O)`,
+                content: menuLabel("Open Log", `\u21e7 ${modifier} O`),
                 callback() {
                   openLocalLog();
                 }
@@ -773,7 +854,7 @@ async function handleHubMessage(message: NamedMessage) {
                 }
               })),
               {
-                content: `Connect\u2026 (${modifier} K)`,
+                content: menuLabel("Connect…", `${modifier} K`),
                 callback() {
                   sendMessage(hubPort, "show-connect-dialog");
                 }
@@ -806,20 +887,20 @@ async function handleHubMessage(message: NamedMessage) {
             // View menu
             menuItems = [
               {
-                content: `Zoom to Enabled Range (${modifier} \\ )`,
+                content: menuLabel("Zoom to Enabled Range", `${modifier} \\`),
                 callback() {
                   sendMessage(hubPort, "zoom-enabled");
                 }
               },
               "-",
               {
-                content: `Toggle Sidebar (${modifier} . )`,
+                content: menuLabel("Toggle Sidebar", `${modifier} .`),
                 callback() {
                   sendMessage(hubPort, "toggle-sidebar");
                 }
               },
               {
-                content: `Toggle Controls (${modifier} / )`,
+                content: menuLabel("Toggle Controls", `${modifier} /`),
                 callback() {
                   sendMessage(hubPort, "toggle-controls");
                 }
@@ -832,46 +913,37 @@ async function handleHubMessage(message: NamedMessage) {
             menuItems = [
               {
                 content: "New Tab",
-                items: NEW_TAB_TYPES.filter((tabType) => LITE_COMPATIBLE_TABS.includes(tabType)).map((tabType) => {
-                  return {
-                    content: `${getTabIcon(tabType)} ${getDefaultTabTitle(tabType)} (${getTabAccelerator(
-                      tabType
-                    ).replace("Alt+", "\u2325 ")})`,
-                    callback() {
-                      sendMessage(hubPort, "new-tab", tabType);
-                    }
-                  };
-                })
+                items: newTabMenuItems()
               },
               "-",
               {
-                content: `Previous Tab (${modifier} \u2190 )`,
+                content: menuLabel("Previous Tab", `${modifier} \u2190`),
                 callback() {
                   sendMessage(hubPort, "move-tab", -1);
                 }
               },
               {
-                content: `Next Tab (${modifier} \u2192 )`,
+                content: menuLabel("Next Tab", `${modifier} \u2192`),
                 callback() {
                   sendMessage(hubPort, "move-tab", 1);
                 }
               },
               "-",
               {
-                content: `Shift Left (${modifier} [ )`,
+                content: menuLabel("Shift Left", `${modifier} [`),
                 callback() {
                   sendMessage(hubPort, "shift-tab", -1);
                 }
               },
               {
-                content: `Shift Right (${modifier} ] )`,
+                content: menuLabel("Shift Right", `${modifier} ]`),
                 callback() {
                   sendMessage(hubPort, "shift-tab", 1);
                 }
               },
               "-",
               {
-                content: `Close Tab (${modifier} E)`,
+                content: menuLabel("Close Tab", `${modifier} E`),
                 callback() {
                   sendMessage(hubPort, "close-tab");
                 }
@@ -935,30 +1007,27 @@ async function handleHubMessage(message: NamedMessage) {
     case "ask-tab-list":
       openMenu(
         message.data.rect,
-        (message.data.tabs as string[]).map((label, index) => ({
-          content: (index === message.data.selected ? "\u2714 " : "") + htmlEncode(label),
-          callback() {
-            sendMessage(hubPort, "select-tab", index);
-          }
-        }))
+        (message.data.tabs as (string | null)[]).flatMap((label, index) =>
+          label === null
+            ? []
+            : [
+                {
+                  // The check column is there on every row, so icons and names line up
+                  content: `<span class="menu-check">${
+                    index === message.data.selected ? "\u2714" : ""
+                  }</span>${htmlEncode(label)}`,
+                  className: "menu-row",
+                  callback() {
+                    sendMessage(hubPort, "select-tab", index);
+                  }
+                }
+              ]
+        )
       );
       break;
 
     case "ask-new-tab":
-      openMenu(
-        message.data,
-        NEW_TAB_TYPES.filter((tabType) => LITE_COMPATIBLE_TABS.includes(tabType)).map((tabType) => {
-          return {
-            content: `${getTabIcon(tabType)} ${getDefaultTabTitle(tabType)} (${getTabAccelerator(tabType).replace(
-              "Alt+",
-              "\u2325 "
-            )})`,
-            callback() {
-              sendMessage(hubPort, "new-tab", tabType);
-            }
-          };
-        })
-      );
+      openMenu(message.data, newTabMenuItems());
       break;
 
     case "source-list-type-prompt":
@@ -1481,9 +1550,15 @@ window.addEventListener("load", () => {
   MOBILE_WARNING = TOO_SMALL_WARNING.getElementsByClassName("mobile-warning")[0] as HTMLElement;
   MENU_ANCHOR = document.getElementsByClassName("menu-anchor")[0] as HTMLElement;
 
+  fitStandaloneScreen();
+  window.addEventListener("resize", fitStandaloneScreen);
+  window.addEventListener("orientationchange", fitStandaloneScreen);
+  window.addEventListener("pageshow", fitStandaloneScreen);
+  trackKeyboard();
+
   // Set up too small warning
   let updateTooSmallWarning = () => {
-    TOO_SMALL_WARNING.hidden = window.innerWidth >= 800 && window.innerHeight >= 400;
+    TOO_SMALL_WARNING.hidden = window.innerWidth >= 320 && window.innerHeight >= 280;
     let userAgent = navigator.userAgent.toLowerCase();
     MOBILE_WARNING.hidden =
       !userAgent.includes("iphone") && !userAgent.includes("android") && !userAgent.includes("mobile");
