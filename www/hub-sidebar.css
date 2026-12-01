@@ -1,0 +1,363 @@
+/*
+  Copyright (c) 2021-2026 Littleton Robotics
+  http://github.com/Mechanical-Advantage
+
+  Use of this source code is governed by a BSD
+  license that can be found in the LICENSE file
+  at the root directory of this project.
+*/
+
+/* Sidebar: its background and handle, the field search and the field list. */
+
+/* Side bar layout */
+
+div.side-bar-background {
+  position: absolute;
+  z-index: 1;
+  left: 0px;
+  width: var(--side-bar-width);
+  top: 0px;
+  bottom: 0px;
+
+  background-color: #e9e9e9;
+}
+
+@media (prefers-reduced-transparency: no-preference) {
+  body.fancy-side-bar-mac div.side-bar-background {
+    display: none;
+  }
+
+  body.fancy-side-bar-win div.side-bar-background {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  div.side-bar-background {
+    background-color: #292929;
+  }
+}
+
+div.side-bar-shadow {
+  position: absolute;
+  z-index: 2;
+  left: 0px;
+  width: var(--side-bar-width);
+  top: 0px;
+  height: 38px;
+
+  display: none;
+  box-shadow: 0px 0px 3px 0px #777;
+  transition: opacity 0.3s ease-in-out;
+  opacity: 0%;
+}
+
+body.fancy-title-bar-mac div.side-bar-shadow,
+body.fancy-title-bar-win div.side-bar-shadow,
+body.fancy-title-bar-linux div.side-bar-shadow,
+body.fancy-title-bar-lite div.side-bar-shadow {
+  display: initial;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.side-bar-shadow {
+    box-shadow: 0px 0px 0px 0.7px #000;
+  }
+}
+
+div.side-bar {
+  position: absolute;
+  left: 0px;
+  width: var(--side-bar-width);
+  top: 0px;
+  bottom: 0px;
+  z-index: 4;
+  overflow: auto;
+  scrollbar-width: none; /* Required for Firefox */
+}
+
+body.fancy-title-bar-mac div.side-bar,
+body.fancy-title-bar-win div.side-bar,
+body.fancy-title-bar-linux div.side-bar,
+body.fancy-title-bar-lite div.side-bar {
+  top: 38px;
+}
+
+body.fancy-title-bar-win div.side-bar::-webkit-scrollbar,
+body.fancy-title-bar-linux div.side-bar::-webkit-scrollbar,
+body.fancy-title-bar-lite div.side-bar::-webkit-scrollbar {
+  display: none;
+}
+
+div.side-bar-handle {
+  position: absolute;
+  top: 0px;
+  bottom: 0px;
+  left: calc(var(--side-bar-width) - 5px);
+  width: calc(20px - (var(--show-side-bar) * 10px));
+
+  z-index: 8;
+  cursor: col-resize;
+}
+
+/* Field selector */
+
+div.side-bar-title {
+  position: relative;
+  padding: 5px 18px;
+  height: 20px;
+
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  font-weight: bold;
+  color: #888;
+
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Drags the window like the title bar above it. Drag regions ignore scroll clipping and a zero width, so only
+   while the line sits there in full (mur-voir) */
+div.side-bar:not(.scrolled, .collapsed) div.side-bar-title {
+  -webkit-app-region: drag;
+}
+
+div.side-bar-search-container {
+  position: relative;
+}
+
+input.side-bar-search {
+  position: relative;
+  margin-top: 5px;
+  margin-bottom: 5px;
+  left: 16px;
+  height: 29px;
+  width: calc(100% - 16px - 16px - 81px);
+
+  font-size: 13px;
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont;
+  padding: 5px;
+  padding-left: 28px;
+  border-radius: 6px;
+  outline: none;
+
+  background-color: rgba(0, 0, 0, 0.05);
+  border: 0.5px solid rgba(183, 183, 183, 0.3);
+  color: black;
+}
+
+input.side-bar-search::placeholder {
+  color: #666;
+}
+
+input.side-bar-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  height: 1em;
+  width: 1em;
+  background: url("symbols/cancel.svg") no-repeat 50% 50%;
+  background-size: contain;
+}
+
+select.side-bar-live-filter {
+  position: absolute;
+  top: 5px;
+  right: 16px;
+  width: 76px;
+  height: 29px;
+  border-radius: 6px;
+  background-color: rgba(0, 0, 0, 0.05);
+  border: 0.5px solid rgba(183, 183, 183, 0.3);
+  color: black;
+}
+
+img.side-bar-search-icon {
+  position: absolute;
+  left: 21px;
+  top: 50%;
+  height: 20px;
+  transform: translateY(-50%);
+}
+
+@media (prefers-color-scheme: dark) {
+  input.side-bar-search {
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 0.5px solid rgba(255, 255, 255, 0.3);
+    color: white;
+  }
+
+  input.side-bar-search::placeholder {
+    color: #bbb;
+  }
+
+  select.side-bar-live-filter {
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 0.5px solid rgba(255, 255, 255, 0.3);
+    color: white;
+  }
+
+  input.side-bar-search::-webkit-search-cancel-button {
+    filter: invert(100%);
+  }
+
+  img.side-bar-search-icon {
+    filter: invert(100%);
+  }
+}
+
+div.field-item-container {
+  position: relative;
+  width: 100%;
+  height: 30px;
+  transition: background 0.25s;
+}
+
+div.field-item {
+  position: absolute;
+  left: 0px;
+  right: calc(var(--value-width));
+  top: 0px;
+  height: 100%;
+}
+
+div.field-value {
+  position: absolute;
+  right: 8px;
+  top: 0px;
+  height: 100%;
+  line-height: 30px;
+  font-size: 15px;
+
+  font-family: Courier, monospace;
+  text-align: right;
+  white-space: nowrap;
+}
+
+div.field-value svg {
+  border-radius: 50%;
+  clip-path: circle(50% at 50% 50%);
+}
+
+div.field-item.generated {
+  opacity: 0.6;
+}
+
+div.field-item-container.filter-cursor {
+  background-color: #ccc;
+}
+
+div.field-item-container.highlight {
+  background-color: #ffff00;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.field-item-container.filter-cursor {
+    background-color: #555;
+  }
+
+  div.field-item-container.highlight {
+    background-color: #ce9421;
+  }
+}
+
+svg.field-item-icon {
+  position: absolute;
+  left: calc(17px + var(--indent, 0px));
+  top: 9px;
+  fill: #222;
+}
+
+@media (prefers-color-scheme: dark) {
+  svg.field-item-icon {
+    fill: #eee;
+  }
+}
+
+div.field-item-label {
+  position: absolute;
+  left: calc(35px + var(--indent, 0px));
+  max-width: calc(100% - 35px - var(--indent, 0px) - 6px); /* Clear of the value and its mark */
+  top: 5px;
+  height: 20px;
+
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+div.field-item-label.full-key {
+  cursor: grab;
+  font-style: italic;
+}
+
+div.field-item-label.loading {
+  cursor: progress;
+  opacity: 0.5;
+}
+
+div.field-item-label.known > span:first-child {
+  text-decoration: underline;
+}
+
+span.field-item-type-label {
+  text-decoration: none;
+  font-style: normal;
+  font-weight: normal;
+  opacity: 0.3;
+}
+
+div.field-item.generated span.field-item-type-label {
+  /* Restore to same color as type label for non-generated field */
+  opacity: calc(0.3 / 0.6);
+}
+
+/* Stale value marks and clock flag (mur-voir) */
+
+span.field-item-freshness,
+span.field-item-age {
+  display: inline-block;
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    sans-serif;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--field-muted);
+  cursor: help;
+}
+span.field-item-freshness[hidden],
+span.field-item-age[hidden] {
+  display: none;
+}
+/* Narrow, so a row without an age still has room for its name */
+span.field-item-freshness {
+  margin-right: 3px;
+  font-size: 11px;
+}
+/* A column as wide as the longest age in seconds, so stale values line up whatever their age */
+span.field-item-age {
+  min-width: 26px;
+  margin-left: 5px;
+  text-align: right;
+}
+div.field-value.stale {
+  color: var(--field-muted);
+}
+div.field-value.stale svg {
+  opacity: 0.4;
+}
+div.field-value.stale span.field-item-freshness,
+span.field-item-unsync {
+  color: var(--field-caution);
+}
+span.field-item-unsync {
+  cursor: help;
+  font-style: normal;
+}
