@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { updateTracksideAlerts } from "../src/hub/TracksideAlerts";
 import { SelectionMode } from "../src/shared/Selection";
+import { dbcDefinition, tileFaultRows, tileState } from "../src/shared/Trackside";
 import Log from "../src/shared/log/Log";
 
 /** Just enough of an element for the mobile fault strip. */
@@ -165,6 +166,25 @@ test("the mobile fault strip lists each fault bit with the tile's full text, and
       [
         ["critical", "Bit 6 (0x40): no name in the DBC"],
         ["warn", "Coolant pump not running"]
+      ]
+    );
+
+    // The Trackside tile for the same field grades each fault as the strip does, and alarms for the worst one
+    const path = "/ECU/FaultFlags";
+    const tile = tileState(
+      path,
+      1 + 8 + 64,
+      log.getChannelProfile(path),
+      {},
+      dbcDefinition(log.getMetadataString(path), path)
+    );
+    assert.equal(tile.severity, "critical");
+    assert.deepEqual(
+      tileFaultRows(tile).map((row) => [row.severity, row.text]),
+      [
+        ["warn", "Warning: Coolant pump not running"],
+        ["critical", "HV overcurrent measured by the TTCS"],
+        ["critical", "Bit 6 (0x40): no name in the DBC"]
       ]
     );
 

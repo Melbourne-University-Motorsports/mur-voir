@@ -855,6 +855,75 @@ try {
   assert.equal(await hub.locator(".connect-address").inputValue(), `http://127.0.0.1:${port}`);
   await hub.locator(".connect-confirm").click();
   await hub.locator(".connect-dialog-backdrop").waitFor({ state: "hidden" });
+  /**
+   * A fault field with a warning bit and a shutdown bit: the strip and the Trackside tile grade each the same, and
+   * the all-tabs list is a left-aligned menu.
+   */
+  async function checkPhoneFaults() {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      colorScheme: process.env.LITE_COLOR_SCHEME === "dark" ? "dark" : "light"
+    });
+    const phone = await context.newPage();
+    phone.on("pageerror", (error) => errors.push(error.message));
+    const shotPhone = async (name) => {
+      if (!process.env.LITE_SCREENSHOTS) return;
+      await phone.waitForTimeout(500);
+      await phone.screenshot({ path: `${process.env.LITE_SCREENSHOTS}/${name}.png` });
+    };
+    await phone.goto(`http://127.0.0.1:${port}/`);
+    const phoneHub = phone.frameLocator(".hub-frame");
+    await phoneHub.locator(".connect-source").waitFor({ state: "attached" });
+    const phoneFrame = phone.frames().find((frame) => frame.url().endsWith("hub.html"));
+    await phoneHub.locator("body").press("Control+k");
+    await phoneHub.locator(".connect-source").selectOption("mur");
+    await phoneHub.locator(".connect-confirm").click();
+    await phoneHub.locator(".connect-dialog-backdrop").waitFor({ state: "hidden" });
+    await phoneFrame.waitForFunction(
+      () => window.tabs.saveState().tabs.length === 11 && window.selection.getCurrentLiveTime() > 1
+    );
+    await phoneFrame.evaluate(() => {
+      const tabs = window.tabs;
+      // Track day carries a pack voltage limit that the mock always breaks
+      tabs.close(tabs.tabList.findIndex((tab) => tab.title === "Track day"));
+      tabs.setSelected(tabs.tabList.findIndex((tab) => tab.title === "Faults"));
+      const key = "/ECU/FaultFlags";
+      window.log.putNumber(key, window.selection.getCurrentLiveTime() - 0.2, 1 + 8 + 64);
+      window.log.setMetadataString(
+        key,
+        JSON.stringify({
+          dbcSignal: "ECU_FaultFlags",
+          comment:
+            "bit 0: Pump; Coolant pump not running; warning\nbit 3: HV overcurrent; HV overcurrent measured by the TTCS; shutdown"
+        })
+      );
+      // A sample written here has no freshness from the source
+      const fresh = window.liveStatus.getFieldFreshness.bind(window.liveStatus);
+      window.liveStatus.getFieldFreshness = (other) => (other === key ? "online" : fresh(other));
+    });
+    const tile = phoneHub.locator('.trackside-tile[data-severity="critical"]:visible', { hasText: "ECU_FaultFlags" });
+    await tile.waitFor();
+    await phoneHub.locator(".trackside-alerts-summary").click();
+    const graded = (items) => items.map((item) => [item.dataset.severity, item.textContent]);
+    assert.deepEqual(await tile.locator("li").evaluateAll(graded), [
+      ["warn", "Warning: Coolant pump not running"],
+      ["critical", "HV overcurrent measured by the TTCS"],
+      ["critical", "Bit 6 (0x40): no name in the DBC"]
+    ]);
+    assert.deepEqual(await phoneHub.locator(".trackside-alerts-detail li").evaluateAll(graded), [
+      ["critical", "CriticalBit 6 (0x40): no name in the DBC"],
+      ["warn", "WarningCoolant pump not running"]
+    ]);
+    await tile.scrollIntoViewIfNeeded();
+    await shotPhone("phone_fault_grades");
+    await phoneHub.getByRole("button", { name: "All tabs", exact: true }).click();
+    const row = phone.locator(".popup-menu--item.menu-row").first();
+    await row.waitFor();
+    assert.equal(await row.evaluate((element) => getComputedStyle(element).textAlign), "left");
+    await shotPhone("phone_all_tabs");
+    await context.close();
+  }
+
   // Check that the live connection imports values. The default layout's ENNOID_CellVoltageMin tile
   // re-points from its cellular path to the mock's field by DBC signal name and subscribes to it.
   await frame
@@ -1017,6 +1086,8 @@ try {
   await linkPage.waitForTimeout(500);
   assert.equal(await reopenedFrame.evaluate(() => window.tabs.saveState().tabs.length), 12);
   await linkContext.close();
+
+  await checkPhoneFaults();
 
   // The hosted server forwards the archive API, including Range requests, to the backend.
   const archiveCheck = await frame.evaluate(async () => {

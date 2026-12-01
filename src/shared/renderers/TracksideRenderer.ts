@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 import { setText } from "../domWrite";
-import { sameTracksideTile, TracksidePatch, TracksideTile } from "../Trackside";
+import { sameTracksideTile, tileFaultRows, TracksidePatch, TracksideTile } from "../Trackside";
 import LineGraphRenderer, { LineGraphRendererCommand } from "./LineGraphRenderer";
 import TabRenderer from "./TabRenderer";
 
@@ -202,10 +202,16 @@ export default class TracksideRenderer implements TabRenderer {
       setText(reading.children[0], tile.text);
       setText(reading.children[1], tile.unit ? " " + tile.unit : "");
       setText(state, freshness === "stale" ? tile.state.replace("◇", "Stale") : tile.state);
-      if (previous?.faultMessages !== tile.faultMessages) {
-        const items = (tile.faultMessages?.split("\n") ?? []).map((message) => {
+      // The prefixes and colours depend on the tile's severity too, which a broken limit can change on its own
+      if (
+        previous?.faultMessages !== tile.faultMessages ||
+        previous?.faultSeverities !== tile.faultSeverities ||
+        previous?.severity !== tile.severity
+      ) {
+        const items = tileFaultRows(tile).map((row) => {
           const item = document.createElement("li");
-          item.textContent = message;
+          item.dataset.severity = row.severity;
+          item.textContent = row.text;
           return item;
         });
         details.replaceChildren(...items);

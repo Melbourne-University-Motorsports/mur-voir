@@ -1189,6 +1189,9 @@ table.metadata-table td.no-data {
 .trackside-details li + li {
   margin-top: 4px;
 }
+.trackside-tile[data-severity="critical"]:not([data-freshness="offline"]) .trackside-details li[data-severity="warn"] {
+  color: var(--trackside-warn);
+}
 .trackside-state {
   height: 18px;
   font-size: clamp(12px, 5cqw, 16px);
