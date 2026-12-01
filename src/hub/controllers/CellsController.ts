@@ -43,6 +43,7 @@ export default class CellsController implements TabController {
   private options: Record<CellsMode, CellsOptions>;
   private syncOptions: (() => void)[] = [];
   private syncedKey = "";
+  private unsubscribe = () => {};
   private lastCommand?: CellsCommand;
 
   constructor(
@@ -101,6 +102,7 @@ export default class CellsController implements TabController {
     };
     this.syncOptions.push(syncLock);
     this.syncOptions.forEach((sync) => sync());
+    this.unsubscribe = layout.subscribe(() => this.syncLayout());
   }
 
   private keys(mode: CellsMode) {
@@ -139,6 +141,7 @@ export default class CellsController implements TabController {
 
   dispose() {
     this.lists().forEach((list) => list.stop());
+    this.unsubscribe();
   }
 
   saveState(): CellsState {

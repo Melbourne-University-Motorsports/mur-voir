@@ -16,6 +16,7 @@ export default class DriverInputsController extends SourceListController {
   // The brake scale is the car profile's. Unfinished input text never reaches it.
   private BRAKE_SCALE: HTMLInputElement;
   private syncedVersion = -1;
+  private unsubscribe = () => {};
 
   constructor(
     root: HTMLElement,
@@ -33,6 +34,7 @@ export default class DriverInputsController extends SourceListController {
       this.syncInputs(true);
     });
     this.syncInputs(true);
+    this.unsubscribe = layout.subscribe(() => this.syncInputs());
   }
 
   /** Shows the car profile, including edits made in another tab. Typing keeps its text. */
@@ -40,6 +42,11 @@ export default class DriverInputsController extends SourceListController {
     if (!edited && (this.syncedVersion === this.layout.version || document.activeElement === this.BRAKE_SCALE)) return;
     this.syncedVersion = this.layout.version;
     this.BRAKE_SCALE.value = this.layout.getCar().brakeScale.toString();
+  }
+
+  dispose() {
+    super.dispose();
+    this.unsubscribe();
   }
 
   protected saveSettings() {
