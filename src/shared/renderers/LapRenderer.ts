@@ -12,9 +12,9 @@ import { attachResizeHandle } from "../input/ResizeHandle";
 import ScrollSensor, { ScrollSensorMouseControl } from "../input/ScrollSensor";
 import { themeColor } from "../ColorScheme";
 import { prepareCanvas, setStyle } from "../domWrite";
+import type { LapComparison } from "../laps/LapComparison";
 import {
   Coordinate,
-  deltaTime,
   Gate,
   gateAt,
   geographicGate,
@@ -22,8 +22,7 @@ import {
   Point,
   project,
   sectorAt,
-  sectorBounds,
-  sectorCrossings
+  sectorBounds
 } from "../laps/LapEngine";
 import { isDarkMode } from "../ThemeMode";
 import { Units } from "../units";
@@ -69,6 +68,10 @@ export type LapCommand = {
   metrics: number[][];
   /** A sector double-clicked on a Line Graph's split bar, to fit on the map. */
   focus?: { lap: number; range: [number, number]; id: number };
+  /** Sector gate indices in the order the reference lap crosses them. */
+  sectorOrder: number[];
+  /** Time gained and lost against the reference, only while the map colours by comparison. */
+  compare: LapComparison | null;
 };
 /**
  * Maps track metres to canvas pixels. At a zoom of 1 the whole track fits with an 8% margin, and pan is in
@@ -879,6 +882,8 @@ export default class LapRenderer implements TabRenderer {
       c.version,
       this.renderContext.colorScheme,
       this.colorMode,
+      c.compare?.lap,
+      c.compare?.changes.length,
       c.field,
       c.selected,
       c.reference,
@@ -1020,13 +1025,7 @@ export default class LapRenderer implements TabRenderer {
     }
     const labels: { x: number; y: number; width: number }[] = [];
     const gates = this.gates();
-    const labelLap =
-      c.result.laps.find((lap) => lap.index === c.reference && lap.complete) ??
-      c.result.laps.find((lap) => lap.complete) ??
-      c.result.laps[0];
-    const sectorOrder = labelLap
-      ? sectorCrossings(ss, labelLap, c.settings.config.sectors ?? []).map((crossing) => crossing.index)
-      : [];
+    const sectorOrder = c.sectorOrder;
     gates.forEach((g, index) => {
       if (!g) return;
       const finish = index === gates.length - 1,
@@ -1212,18 +1211,11 @@ export default class LapRenderer implements TabRenderer {
           max = Math.max(max, v);
         }
     this.range = [min, max];
-    const reference = laps.find((lap) => lap.index === c.reference && lap.valid),
-      compared = laps.find((lap) => lap.index === c.selected && lap.valid) ?? overlaid.find((lap) => lap !== reference),
-      compareStep = compared ? Math.max(1, compared.distance / 512) : 1,
-      changes: number[] = [];
-    if (this.colorMode === "compare" && reference && compared) {
-      for (let distance = 0; distance < compared.distance; distance += compareStep) {
-        changes.push(
-          deltaTime(compared, reference, Math.min(compared.distance, distance + compareStep)) -
-            deltaTime(compared, reference, distance)
-        );
-      }
-    }
+    // The controller compares the laps, so satellites draw its result rather than repeating it
+    const comparison = this.colorMode === "compare" ? c.compare : null,
+      compared = comparison ? laps.find((lap) => lap.index === comparison.lap) : undefined,
+      compareStep = comparison?.step ?? 1,
+      changes = comparison?.changes ?? [];
     const neutral = themeColor("--canvas-muted", dark ? "#9a9a9a" : "#777");
     const paths = new Map<string, { alpha: number; color: string; width: number; path: Path2D }>();
     const stride = Math.max(1, Math.floor(ss.length / 60000));
