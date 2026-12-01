@@ -1012,7 +1012,11 @@ async function handleHubMessage(message: NamedMessage) {
             ? []
             : [
                 {
-                  content: (index === message.data.selected ? "\u2714 " : "") + htmlEncode(label),
+                  // The check column is there on every row, so icons and names line up
+                  content: `<span class="menu-check">${
+                    index === message.data.selected ? "\u2714" : ""
+                  }</span>${htmlEncode(label)}`,
+                  className: "menu-row",
                   callback() {
                     sendMessage(hubPort, "select-tab", index);
                   }
