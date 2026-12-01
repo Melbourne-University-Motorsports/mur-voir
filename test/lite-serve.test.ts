@@ -11,26 +11,10 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import test from "node:test";
-
-async function getFreePort(): Promise<number> {
-  return await new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (!address || typeof address === "string") {
-        server.close();
-        reject(new Error("Unexpected server address"));
-        return;
-      }
-      const { port } = address;
-      server.close(() => resolve(port));
-    });
-  });
-}
+import { freePort } from "../tools/lib/free-port.mjs";
 
 async function startLiteServe(backendUrl: string): Promise<{ child: ChildProcess; port: number }> {
-  const port = await getFreePort();
+  const port = await freePort();
   const args = ["tools/lite-serve/main.mjs", "--port", String(port), "--backend", backendUrl];
   const child = spawn(process.execPath, args, {
     stdio: ["ignore", "pipe", "pipe"]

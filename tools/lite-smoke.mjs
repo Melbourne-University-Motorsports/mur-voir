@@ -32,7 +32,9 @@ async function ready(url, timeoutMs = 10_000) {
   while (Date.now() < deadline) {
     try {
       if ((await fetch(url)).ok) return;
-    } catch {}
+    } catch {
+      // Not listening yet.
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error("Server did not start: " + url);
@@ -1566,6 +1568,7 @@ try {
   await runPage
     .locator(".popup-frame")
     .waitFor({ state: "hidden", timeout: 20000 })
+    // The checks below fail with a better message.
     .catch(() => {});
   const runFrame = () => runPage.frames().find((frame) => frame.url().endsWith("hub.html"));
   await runPage.waitForFunction(() => document.querySelector(".hub-frame").contentWindow.window.log !== undefined);
