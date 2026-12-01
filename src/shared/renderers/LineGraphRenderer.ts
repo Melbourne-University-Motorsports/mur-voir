@@ -703,7 +703,8 @@ export default class LineGraphRenderer implements TabRenderer {
 
     // Calculate vertical layout (based on discrete fields)
     // Lap legend: one opaque row per lap above the plot, so it can never sit on traces
-    const compactWidth = width < 500;
+    // Phone graphs only: a narrow graph on the desktop keeps the stock layout
+    const compactWidth = isMobile && width < 500;
     const hasHeaderTitle = !!(command.leftTitle || command.rightTitle);
     const LEGEND_ROW = 15;
     const legendRows = command.lapLabels?.length ?? 0;
@@ -717,7 +718,16 @@ export default class LineGraphRenderer implements TabRenderer {
     let graphHeight = height - graphTop - 35;
     if (graphHeight < 1) graphHeight = 1;
     let discreteRowCount = command.discreteFields.length + command.alerts.length;
-    let graphHeightOpen = graphHeight - discreteRowCount * 20 - (discreteRowCount > 0 ? 5 : 0);
+    // On a phone, a graph of only discrete fields gives their rows the plot's height instead of leaving it blank
+    const discreteOnly =
+      isMobile &&
+      discreteRowCount > 0 &&
+      !command.leftFields.length &&
+      !command.rightFields.length &&
+      !command.deltaStrip;
+    const rowPitch = discreteOnly ? clampValue(Math.floor((graphHeight - 5) / discreteRowCount), 20, 120) : 20;
+    const rowBar = rowPitch === 20 ? 15 : Math.round(rowPitch * 0.75);
+    let graphHeightOpen = graphHeight - discreteRowCount * rowPitch - (discreteRowCount > 0 ? 5 : 0);
     // Lap mode: a short strip for ΔT under the overlay, sharing the distance axis
     const stripHeight = command.deltaStrip ? Math.max(44, Math.round(graphHeight * 0.22)) : 0;
     const stripGap = stripHeight ? 14 : 0;
@@ -847,7 +857,7 @@ export default class LineGraphRenderer implements TabRenderer {
           endX = graphLeft + graphWidth;
         }
         if (endX > graphLeft + graphWidth) endX = graphLeft + graphWidth;
-        let topY = graphTop + graphHeight - 20 - renderIndex * 20;
+        let topY = graphTop + graphHeight - rowPitch - renderIndex * rowPitch;
 
         // Draw shape
         toggle = !toggle;
@@ -861,10 +871,10 @@ export default class LineGraphRenderer implements TabRenderer {
             : toggle
             ? shiftColor(baseColor, -30)
             : shiftColor(baseColor, 30);
-          context.fillRect(startX, topY, endX - startX, 15);
+          context.fillRect(startX, topY, endX - startX, rowBar);
         } else {
-          let startY = toggle ? topY + 15 : topY;
-          let endY = toggle ? topY : topY + 15;
+          let startY = toggle ? topY + rowBar : topY;
+          let endY = toggle ? topY : topY + rowBar;
           context.moveTo(startX, startY);
           context.lineTo(startX, endY);
           context.lineTo(endX, endY);
@@ -889,7 +899,7 @@ export default class LineGraphRenderer implements TabRenderer {
           context.fillText(
             field.values[i + skippedSamples],
             adjustedStartX + 5,
-            topY + 15 / 2,
+            topY + rowBar / 2,
             endX - adjustedStartX - 10
           );
         }
@@ -902,7 +912,7 @@ export default class LineGraphRenderer implements TabRenderer {
 
     // Render alerts
     command.alerts.forEach((alertsRow, rowIndex) => {
-      let topY = graphTop + graphHeight - 20 - (command.discreteFields.length + rowIndex) * 20;
+      let topY = graphTop + graphHeight - rowPitch - (command.discreteFields.length + rowIndex) * rowPitch;
       alertsRow.forEach((alert) => {
         let startX = scaleValue(alert.range[0], timeRange, [graphLeft, graphLeft + graphWidth]);
         let endX = scaleValue(alert.range[1], timeRange, [graphLeft, graphLeft + graphWidth]);
@@ -925,13 +935,13 @@ export default class LineGraphRenderer implements TabRenderer {
             break;
         }
         context.fillStyle = baseColor;
-        context.fillRect(startX, topY, endX - startX, 15);
+        context.fillRect(startX, topY, endX - startX, rowBar);
 
         // Draw text
         let adjustedStartX = startX < graphLeft ? graphLeft : startX;
         if (endX - adjustedStartX > 10) {
           context.fillStyle = textColor;
-          context.fillText(alert.text, adjustedStartX + 5, topY + 15 / 2, endX - adjustedStartX - 10);
+          context.fillText(alert.text, adjustedStartX + 5, topY + rowBar / 2, endX - adjustedStartX - 10);
         }
       });
     });
