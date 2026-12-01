@@ -105,7 +105,8 @@ export function mergeLayoutFiles(first: LayoutFile, others: LayoutFile[]): Layou
 export interface HubStart {
   version: MainToHub["set-version"];
   preferences: Preferences;
-  assets: AdvantageScopeAssets;
+  /** Lite loads its assets while the hub starts; they go out after the preferences. */
+  assets: AdvantageScopeAssets | Promise<AdvantageScopeAssets>;
   typeMemory: SourceListTypeMemory | null;
   /** The layout to restore, if any. */
   state: HubState | null;
@@ -119,11 +120,11 @@ export interface HubStart {
  * Starts a hub. The layout goes before "show-when-ready", so the hub has restored it before it shows or saves
  * its own layout.
  */
-export function startHub(send: MessageSender<MainToHub>, start: HubStart) {
+export async function startHub(send: MessageSender<MainToHub>, start: HubStart) {
   send("set-version", start.version);
   start.beforePreferences?.();
   send("set-preferences", start.preferences);
-  send("set-assets", start.assets);
+  send("set-assets", await start.assets);
   if (start.typeMemory !== null) send("restore-type-memory", start.typeMemory);
   if (start.state !== null) send("restore-state", start.state);
   start.afterState?.();

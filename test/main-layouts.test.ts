@@ -56,9 +56,9 @@ test("merged layout files keep each pop-out with its hub", () => {
   assert.equal(merged.satellites[0].hubIndex, 2);
 });
 
-test("a hub restores its layout before it shows", () => {
+test("a hub restores its layout before it shows", async () => {
   const sent: string[] = [];
-  startHub(((name: string) => void sent.push(name)) as Parameters<typeof startHub>[0], {
+  await startHub(((name: string) => void sent.push(name)) as Parameters<typeof startHub>[0], {
     version: { platform: "lite", platformRelease: "", platformArch: "", appVersion: "1" },
     preferences: DEFAULT_PREFS,
     assets: { field2ds: [], loadFailures: [] },

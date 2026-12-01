@@ -737,10 +737,10 @@ async function initHub() {
   if (stateStr !== null) {
     state = JSON.parse(stateStr);
   }
-  startHub((name, ...data) => sendMessage(hubPort, name, ...data), {
+  await startHub((name, ...data) => sendMessage(hubPort, name, ...data), {
     version: { platform: "lite", platformRelease: "", platformArch: "", appVersion: LITE_VERSION },
     preferences: readPreferences(liteStore),
-    assets: await assetsPromise,
+    assets: assetsPromise,
     typeMemory: readTypeMemory(liteStore),
     state: state ?? getDefaultLayout("default")?.state ?? null,
     beforePreferences: () => {
