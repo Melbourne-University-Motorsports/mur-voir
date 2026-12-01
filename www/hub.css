@@ -2938,9 +2938,13 @@ body.mobile-layout.mobile-controls-open .mobile-close-confirm-button:not(:disabl
   filter: brightness(0.9);
 }
 
-/* Solid critical fill: the check mark takes the page background colour */
-body.mobile-layout.mobile-controls-open .mobile-close-confirm-button > img {
-  filter: brightness(0) invert(1);
+/* A word, not only a colour, says what the button does. On the solid critical fill it takes the panel colour. */
+body.mobile-layout.mobile-controls-open .mobile-close-confirm-button {
+  width: auto;
+  padding: 0 12px;
+  color: var(--phone-panel);
+  font: inherit;
+  font-weight: 650;
 }
 
 /* A tab with no controls gets a sheet that is only its header */
