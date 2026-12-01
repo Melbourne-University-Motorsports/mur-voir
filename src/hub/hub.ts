@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import { AdvantageScopeAssets } from "../shared/AdvantageScopeAssets";
+import { CONNECT_GRACE_MS, LiveLink, liveLink } from "../shared/ConnectionStatus";
 import { getDefaultLayout, isLayoutOpen } from "../shared/DefaultLayouts";
 import { HubState } from "../shared/HubState";
 import NamedMessage from "../shared/NamedMessage";
@@ -29,6 +30,7 @@ import {
   wakeFrames
 } from "./FrameScheduler";
 import { ConnectDialog } from "./LiveConnectionUI";
+import LiveControl from "./LiveControl";
 import SelectionImpl from "./SelectionImpl";
 import Sidebar from "./Sidebar";
 import SourceList from "./SourceList";
@@ -70,6 +72,7 @@ declare global {
     tabs: Tabs;
     tuner: LiveDataTuner | null;
     liveStatus: LiveStatusProvider | null;
+    getLiveLink(): LiveLink;
     getLoadingFields(): Set<string>;
     requestStateSave(): void;
 
@@ -119,6 +122,13 @@ let isExporting = false;
 let logFriendlyName: string | null = null;
 let liveActive = false;
 let liveConnected = false;
+/**
+ * Set from connecting until a log replaces the session or the user cancels it, so a lost or failed
+ * connection still shows.
+ */
+let liveSession = false;
+/** When the current attempt began or the link was lost, or null while connected. */
+let liveLostAt: number | null = null;
 let liveAutoStartComplete = false;
 /** Lite holds the live auto-start while a ?run= link opens, so live data can't replace the run. */
 let liveAutoStartHeld = false;
@@ -186,7 +196,41 @@ afterFrames(() => {
   setWindowTitle(liveAddress, status?.backend === "connected" && !status.hasFreshData ? "No car data" : undefined);
 }, 500);
 
-window.addEventListener("cancel-live-connect", () => stopLive());
+window.getLiveLink = () => {
+  if (!liveSession) return null;
+  const backend = window.liveStatus?.getLiveStatus().backend;
+  const connected =
+    liveConnection !== null &&
+    liveStatus === LiveDataSourceStatus.Active &&
+    (backend === undefined || backend === "connected");
+  return liveLink(connected, liveConnection !== null, performance.now() - (liveLostAt ?? performance.now()));
+};
+
+/** Starts the grace period of an attempt, with a frame at its end to show the outcome. */
+function awaitLiveLink() {
+  liveLostAt = performance.now();
+  setTimeout(invalidateFrames, CONNECT_GRACE_MS + 50);
+}
+const liveControl = new LiveControl(() => liveAddress);
+const playbackButtons = ["Play", "Pause"].map(
+  (label) => [document.querySelector<HTMLElement>("button." + label.toLowerCase())!, label] as const
+);
+afterFrames(() => {
+  window.sidebar.updateHeader();
+  liveControl.update();
+  // The title bar has no room for a log's name, so the playback button carries it
+  const file = historicalSources.length > 0 ? logFriendlyName : null;
+  playbackButtons.forEach(([button, label]) => {
+    const title = file === null ? label : label + "\n" + file;
+    if (button.title !== title) button.title = title;
+  });
+}, 250);
+
+window.addEventListener("cancel-live-connect", () => {
+  stopLive();
+  liveSession = false; // The user gave up on it, so there is no connection to report
+  invalidateFrames();
+});
 
 let dragActive = false;
 let dragOffsetX = 0;
@@ -204,7 +248,6 @@ function setWindowTitle(name: string, status?: string) {
   if (title === lastWindowTitle) return; // Called twice a second while live
   lastWindowTitle = title;
   document.getElementsByTagName("title")[0].innerHTML = title;
-  document.getElementsByClassName("title-bar-text")[0].innerHTML = title;
 }
 
 /** Shows or hides the loading indicator and updates progress. Pass "null" to disable loading indicator. */
@@ -440,6 +483,7 @@ function startHistorical(path: string, clear = true, merge = false) {
   liveConnection?.stop();
   liveConnection = null;
   liveSource = null;
+  liveSession = false;
   window.tuner = null;
   window.liveStatus = null;
   liveActive = false;
@@ -599,6 +643,7 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
   const source = sourceDefinition.create();
   const connection = new LiveConnection(source);
   liveConnection = connection;
+  liveSession = true;
 
   let address = "";
   if (target !== undefined) {
@@ -612,6 +657,7 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
   if (sourceDefinition.id === "mur") murConnectionAddress = address;
   liveStatus = LiveDataSourceStatus.Connecting;
   window.liveStatus = null;
+  awaitLiveLink();
   source.newSegmentCallback = () => {
     // Time jumped backwards: restart the timeline at the new live edge
     window.selection.resetLiveSegment();
@@ -633,6 +679,7 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
         case LiveDataSourceStatus.Active:
           liveSource = source;
           liveActive = true;
+          liveLostAt = null;
           window.liveStatus = source.getStatusProvider();
           window.tuner = source.getTuner();
           setWindowTitle(address);
@@ -643,6 +690,7 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
       }
 
       if (status !== LiveDataSourceStatus.Active) {
+        if (liveLostAt === null) awaitLiveLink();
         window.selection.setLiveDisconnected();
       }
     },
@@ -737,7 +785,6 @@ function reportViewSource() {
   reportedViewSource = key;
   window.sendMainMessage("set-view-source", viewSource);
   COPY_RUN_LINK.hidden = openRun === null;
-  document.body.classList.toggle("has-run-link", openRun !== null);
 }
 // Most changes report straight away; the interval catches the rest (e.g. a live connection dropping).
 afterFrames(reportViewSource, 250, 1000);
@@ -1052,6 +1099,10 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "close-tab":
       window.tabs.close(window.tabs.getSelectedTab());
+      break;
+
+    case "select-tab":
+      window.tabs.setSelected(message.data);
       break;
 
     case "rename-tab":

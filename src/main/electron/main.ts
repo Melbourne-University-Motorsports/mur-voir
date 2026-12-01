@@ -740,6 +740,29 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       newTabPopup(window, message.data);
       break;
 
+    case "ask-tab-list": {
+      const tabMenu = new Menu();
+      (message.data.tabs as string[]).forEach((label, index) => {
+        tabMenu.append(
+          new MenuItem({
+            label: label,
+            type: "checkbox",
+            checked: index === message.data.selected,
+            click() {
+              sendMessage(window, "select-tab", index);
+            }
+          })
+        );
+      });
+      const tabListRect: ButtonRect = message.data.rect;
+      tabMenu.popup({
+        window: window,
+        x: Math.round(tabListRect.x),
+        y: Math.ceil(tabListRect.y + tabListRect.height)
+      });
+      break;
+    }
+
     case "source-list-type-prompt":
       {
         let uuid: string = message.data.uuid;

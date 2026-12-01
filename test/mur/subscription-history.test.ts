@@ -101,3 +101,16 @@ test("resubscribing requests history again and merges overlapping samples once",
   await pending!;
   assert.match(urls[3], /from_ns=/, "a retired request cannot erase the next resume cursor");
 });
+
+test("a quiet signal's replayed last sample keeps its age", (t) => {
+  // A fixed clock, at an instant where subtracting in float seconds gives just under 60
+  t.mock.timers.enable({ apis: ["Date"], now: 1767225600011 });
+  const path = "vehicles/mur27/gps/latitude";
+  const source = new MURSource() as any;
+  source.log = new Log();
+  source.descriptors.set(path, { path, type: "float64" });
+  const lastNs = BigInt(Date.now() - 60000) * 1000000n;
+  source.availability.set(path, { state: "stale", lastSeenNs: lastNs.toString() });
+  source.handleSample({ path, stream_id: "test", seq: 1, t_ns: lastNs.toString(), value: 1 }, Date.now());
+  assert.equal(source.getFieldAge("/" + path), 60);
+});

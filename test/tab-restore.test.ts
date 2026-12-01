@@ -45,22 +45,80 @@ test("Driver Inputs and Car Dynamics restore under new ids while 8 and 9 stay re
   );
 });
 
-test("renaming a tab refreshes the overflow shadows with the new title width", () => {
-  const titleElement = { innerText: "" };
+test("renaming a tab refreshes the overflow shadows and button, and keeps the selected tab in view", () => {
+  const long = () => titleElement.innerText.length > 30;
+  const rect = (left: number, right: number) => () => ({ left, right });
+  const titleElement = { innerText: "", getBoundingClientRect: () => rect(700, long() ? 2000 : 760)() };
   const tabs = Object.assign(Object.create(Tabs.prototype), {
     tabList: [{ type: TabType.LineGraph, titleElement, title: "" }],
+    selectedTab: 0,
+    TAB_FADE_PX: 44,
+    revealedTab: titleElement,
+    selectedShown: true,
     TAB_BAR: {
       scrollLeft: 0,
       clientWidth: 780,
       get scrollWidth() {
-        return titleElement.innerText.length > 30 ? 2632 : 780;
-      }
+        return long() ? 2632 : 780;
+      },
+      parentElement: { offsetWidth: 784 },
+      getBoundingClientRect: rect(0, 780)
     },
+    TAB_STRIP: { clientWidth: 800 },
+    OVERFLOW_BUTTON: { hidden: true },
     SHADOW_LEFT: { style: { opacity: "0" } },
     SHADOW_RIGHT: { style: { opacity: "0" } }
   });
   tabs.renameTab(0, "A long title ".repeat(20));
+  assert.equal(tabs.OVERFLOW_BUTTON.hidden, false);
   assert.equal(tabs.SHADOW_RIGHT.style.opacity, "1");
+  assert.equal(tabs.TAB_BAR.scrollLeft, 2000 - (780 - 44)); // The tab's end clears the fade
+  tabs.TAB_BAR.scrollLeft = 0;
   tabs.renameTab(0, "Short");
+  assert.equal(tabs.OVERFLOW_BUTTON.hidden, true);
   assert.equal(tabs.SHADOW_RIGHT.style.opacity, "0");
+});
+
+test("a width change leaves the tab bar where it is unless it would hide the selected tab", () => {
+  let right = 780; // The bar's right edge, which the controls beside it move
+  const bar = {
+    scrollLeft: 100,
+    scrollWidth: 2000,
+    get clientWidth() {
+      return right;
+    },
+    parentElement: {
+      get offsetWidth() {
+        return right + 4;
+      }
+    },
+    getBoundingClientRect: () => ({ left: 0, right })
+  };
+  const at = { left: 600, right: 740 };
+  const titleElement = { getBoundingClientRect: () => ({ ...at }) };
+  const tabs = Object.assign(Object.create(Tabs.prototype), {
+    tabList: [{ titleElement }],
+    selectedTab: 0,
+    TAB_FADE_PX: 44,
+    revealedTab: titleElement,
+    selectedShown: true,
+    TAB_BAR: bar,
+    TAB_STRIP: { clientWidth: 800 },
+    OVERFLOW_BUTTON: { hidden: false },
+    SHADOW_LEFT: { style: { opacity: "0" } },
+    SHADOW_RIGHT: { style: { opacity: "0" } }
+  });
+  right = 745; // Under the fade, but all of it still shows
+  tabs.layoutTabBar();
+  assert.equal(bar.scrollLeft, 100);
+  right = 720; // Now part of it would be hidden
+  tabs.layoutTabBar();
+  assert.equal(bar.scrollLeft, 100 + 740 - (720 - 44));
+  // The user scrolled it out of view, so a resize leaves it there
+  Object.assign(at, { left: 900, right: 1040 });
+  tabs.selectedShown = false;
+  bar.scrollLeft = 100;
+  right = 700;
+  tabs.layoutTabBar();
+  assert.equal(bar.scrollLeft, 100);
 });

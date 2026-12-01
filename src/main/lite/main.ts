@@ -38,6 +38,7 @@ import {
   NEW_TAB_TYPES
 } from "../../shared/TabType";
 import { Units } from "../../shared/units";
+import { htmlEncode } from "../../shared/util";
 import { GITHUB_REPOSITORY } from "../github";
 import { loadAssets } from "./assetLoader";
 import { LocalStorageKeys } from "./localStorageKeys";
@@ -929,6 +930,18 @@ async function handleHubMessage(message: NamedMessage) {
         }
       });
       openMenu(message.data.rect, menuItems);
+      break;
+
+    case "ask-tab-list":
+      openMenu(
+        message.data.rect,
+        (message.data.tabs as string[]).map((label, index) => ({
+          content: (index === message.data.selected ? "\u2714 " : "") + htmlEncode(label),
+          callback() {
+            sendMessage(hubPort, "select-tab", index);
+          }
+        }))
+      );
       break;
 
     case "ask-new-tab":

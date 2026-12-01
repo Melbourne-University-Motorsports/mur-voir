@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 import Selection, { SelectionMode } from "../shared/Selection";
-import { setHidden, setRootProperty } from "../shared/domWrite";
+import { setHidden } from "../shared/domWrite";
 import { AKIT_TIMESTAMP_KEYS } from "../shared/log/RobotState";
 
 export default class SelectionImpl implements Selection {
@@ -16,8 +16,6 @@ export default class SelectionImpl implements Selection {
 
   private PLAY_BUTTON = document.getElementsByClassName("play")[0] as HTMLElement;
   private PAUSE_BUTTON = document.getElementsByClassName("pause")[0] as HTMLElement;
-  private LOCK_BUTTON = document.getElementsByClassName("lock")[0] as HTMLElement;
-  private UNLOCK_BUTTON = document.getElementsByClassName("unlock")[0] as HTMLElement;
 
   private mode: SelectionMode = SelectionMode.Idle;
   private hoveredTime: number | null = null;
@@ -39,8 +37,6 @@ export default class SelectionImpl implements Selection {
   constructor() {
     this.PLAY_BUTTON.addEventListener("click", () => this.play());
     this.PAUSE_BUTTON.addEventListener("click", () => this.pause());
-    this.LOCK_BUTTON.addEventListener("click", () => this.lock());
-    this.UNLOCK_BUTTON.addEventListener("click", () => this.unlock());
     [this.PLAY_BUTTON, this.PAUSE_BUTTON].forEach((button) => {
       button.addEventListener("contextmenu", () => {
         let rect = button.getBoundingClientRect();
@@ -103,11 +99,8 @@ export default class SelectionImpl implements Selection {
   private setMode(newMode: SelectionMode) {
     this.mode = newMode;
     // Live output calls this many times a second, so only changes are written
-    setRootProperty("--show-lock-buttons", this.liveConnected ? "1" : "0");
     setHidden(this.PLAY_BUTTON, this.mode === SelectionMode.Playback || this.mode === SelectionMode.Locked);
     setHidden(this.PAUSE_BUTTON, this.mode === SelectionMode.Idle || this.mode === SelectionMode.Static);
-    setHidden(this.LOCK_BUTTON, !this.liveConnected || this.mode === SelectionMode.Locked);
-    setHidden(this.UNLOCK_BUTTON, !this.liveConnected || this.mode !== SelectionMode.Locked);
   }
 
   /** Gets the current the hovered time. */

@@ -190,7 +190,7 @@ try {
     return window.tabs.saveState().tabs.map((tab) => tab.type);
   }, speed);
   for (const type of [13, 15, 16, 17]) assert.ok(tabs.includes(type), `Tab ${type} survives a saved layout`);
-  await hub.locator(".unlock:visible").click();
+  await hub.locator(".live-button:visible").click();
   const timeline = hub.locator(".timeline-scroll");
   const bounds = await timeline.boundingBox();
   assert.ok(bounds);

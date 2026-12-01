@@ -14,7 +14,6 @@
   --tab-controls-height: 200px;
   --show-tab-controls: 1;
   --show-tuning-button: 0;
-  --show-lock-buttons: 0;
   --show-loading-glow: 0;
   --loading-glow-progress: 1;
 }
@@ -44,29 +43,6 @@ body.fancy-title-bar-lite div.title-bar {
   display: initial;
 }
 
-div.title-bar-text {
-  position: absolute;
-  top: 0px;
-  bottom: 0px;
-
-  text-align: left;
-  line-height: 38px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-body.fancy-title-bar-mac div.title-bar-text {
-  left: calc(var(--side-bar-width) + 20px + ((1 - var(--show-side-bar)) * 60px));
-  right: calc(154px + var(--show-lock-buttons) * 28px);
-}
-
-body.fancy-title-bar-lite div.title-bar-text {
-  left: calc(var(--side-bar-width) + 20px + (1 - var(--show-side-bar)) * 40px);
-  right: calc(154px - 33px + var(--show-lock-buttons) * 28px);
-}
-
 button.show-sidebar {
   position: absolute;
   top: 5px;
@@ -75,11 +51,6 @@ button.show-sidebar {
   height: 28px;
   cursor: pointer;
   -webkit-app-region: no-drag;
-}
-
-body.fancy-title-bar-win div.title-bar-text {
-  left: calc(var(--side-bar-width) + 20px);
-  right: 140px;
 }
 
 div.title-bar-menu {
@@ -328,16 +299,10 @@ div.viewer {
   position: absolute;
   left: var(--side-bar-width);
   right: 0px;
-  top: 0px;
+  top: 38px; /* Below the title row */
   bottom: 0px;
   z-index: 4;
   overflow: hidden;
-}
-
-body.fancy-title-bar-mac div.viewer,
-body.fancy-title-bar-win div.viewer,
-body.fancy-title-bar-lite div.viewer {
-  top: 38px;
 }
 
 /* Field selector */
@@ -479,17 +444,11 @@ div.field-item {
   right: calc(var(--value-width));
   top: 0px;
   height: 100%;
-  mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) calc(100% - 10px - 20px), rgba(0, 0, 0, 0) calc(100% - 10px));
-  -webkit-mask-image: linear-gradient(
-    to right,
-    rgba(0, 0, 0, 1) calc(100% - 10px - 20px),
-    rgba(0, 0, 0, 0) calc(100% - 10px)
-  );
 }
 
 div.field-value {
   position: absolute;
-  right: 12px;
+  right: 8px;
   top: 0px;
   height: 100%;
   line-height: 30px;
@@ -573,14 +532,14 @@ svg.field-item-icon {
 div.field-item-label {
   position: absolute;
   left: calc(35px + var(--indent, 0px));
-  max-width: calc(100% - 35px - var(--indent, 0px) - 10px);
+  max-width: calc(100% - 35px - var(--indent, 0px) - 6px); /* Clear of the value and its mark */
   top: 5px;
   height: 20px;
 
   font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: clip;
+  text-overflow: ellipsis;
 }
 
 div.field-item-label.full-key {
@@ -609,36 +568,57 @@ div.field-item.generated span.field-item-type-label {
   opacity: calc(0.3 / 0.6);
 }
 
-/* Live freshness dot and clock flag (mur-voir) */
+/* Stale value marks and clock flag (mur-voir) */
 
-div.field-item-freshness {
+span.field-item-freshness,
+span.field-item-age {
   display: inline-block;
-  position: absolute;
-  left: calc(5px + var(--indent, 0px));
-  top: 7px;
-  width: 12px;
-  height: 16px;
-  font: 12px/16px sans-serif;
-  text-align: center;
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    sans-serif;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #777;
   cursor: help;
-  color: #888;
 }
-div.field-item-freshness.online {
-  color: #2a9d3a;
+span.field-item-freshness[hidden],
+span.field-item-age[hidden] {
+  display: none;
 }
-div.field-item-freshness.stale {
+/* Narrow, so a row without an age still has room for its name */
+span.field-item-freshness {
+  margin-right: 3px;
+  font-size: 11px;
+}
+/* A column as wide as the longest age in seconds, so stale values line up whatever their age */
+span.field-item-age {
+  min-width: 26px;
+  margin-left: 5px;
+  text-align: right;
+}
+div.field-value.stale {
+  color: #777;
+}
+div.field-value.stale svg {
+  opacity: 0.4;
+}
+div.field-value.stale span.field-item-freshness,
+span.field-item-unsync {
   color: #835600;
 }
 span.field-item-unsync {
   cursor: help;
   font-style: normal;
-  color: #835600;
 }
 @media (prefers-color-scheme: dark) {
-  div.field-item-freshness.online {
-    color: lightgreen;
+  span.field-item-freshness,
+  span.field-item-age,
+  div.field-value.stale {
+    color: #999;
   }
-  div.field-item-freshness.stale,
+  div.field-value.stale span.field-item-freshness,
   span.field-item-unsync {
     color: #f5c242;
   }
@@ -659,27 +639,74 @@ span.field-item-unsync {
 }
 
 #dragItem div.tab {
-  margin-top: 0;
-  opacity: 0.5;
+  border: 1px solid #8888;
+  opacity: 0.7;
 }
 
-/* Tab bar */
+/* Title row: the tabs as a segmented control, then the playback and tab buttons (mur-voir). The row
+   itself leaves the title bar draggable; only its controls opt out. */
+
+div.title-row {
+  position: absolute;
+  z-index: 6;
+  top: 0px;
+  left: calc(var(--side-bar-width) + 10px);
+  right: 12px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  user-select: none;
+}
+
+/* Room for the macOS traffic lights when the sidebar is narrow or collapsed */
+body.fancy-title-bar-mac div.title-row {
+  left: max(calc(var(--side-bar-width) + 10px), 80px);
+}
+
+/* Room for the button that reopens a collapsed sidebar */
+body.fancy-title-bar-lite div.title-row {
+  left: max(calc(var(--side-bar-width) + 10px), 56px);
+}
+
+/* Room for the Windows caption buttons */
+body.fancy-title-bar-win div.title-row {
+  right: 140px;
+}
+
+div.tab-strip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Title bar that stays free to drag the window by, however many tabs there are */
+div.title-drag-gutter {
+  flex: 0 0 48px;
+  align-self: stretch;
+  -webkit-app-region: drag;
+}
+
+div.tab-segments {
+  --segment-track: #e3e3e3;
+  --segment-selected: #fff;
+  position: relative;
+  min-width: 0;
+  padding: 2px;
+  border-radius: 7px;
+  background-color: var(--segment-track);
+  -webkit-app-region: no-drag;
+}
 
 div.tab-bar {
-  position: absolute;
-  left: 10px;
-  right: calc(154px + var(--show-lock-buttons) * 28px);
-  top: 0px;
-  height: 50px;
-
+  height: 22px;
+  /* Room for the selected segment's shadow inside the scrolled area */
+  margin: -1px;
+  padding: 1px;
   overflow: auto;
   white-space: nowrap;
   scrollbar-width: none; /* Required for Firefox */
-}
-
-body.fancy-title-bar-mac div.tab-bar,
-body.fancy-title-bar-lite div.tab-bar {
-  right: 10px;
 }
 
 div.tab-bar::-webkit-scrollbar {
@@ -689,64 +716,47 @@ div.tab-bar::-webkit-scrollbar {
 div.tab-bar-shadow-left,
 div.tab-bar-shadow-right {
   position: absolute;
-  width: 60px;
+  width: 44px;
   top: 0px;
-  height: 50px;
+  bottom: 0px;
   opacity: 0;
   transition: opacity 0.2s ease-in-out;
+  pointer-events: none;
 }
 
 div.tab-bar-shadow-left {
-  left: 10px;
-  background-image: linear-gradient(to right, white, rgba(255, 255, 255, 0.75), transparent);
+  left: 0px;
+  border-radius: 7px 0 0 7px;
+  background-image: linear-gradient(to right, var(--segment-track) 15%, transparent);
 }
 
 div.tab-bar-shadow-right {
-  right: calc(154px + var(--show-lock-buttons) * 28px);
-  background-image: linear-gradient(to left, white, rgba(255, 255, 255, 0.75), transparent);
-}
-
-body.fancy-title-bar-mac div.tab-bar-shadow-right,
-body.fancy-title-bar-lite div.tab-bar-shadow-right {
-  right: 10px;
-}
-
-@media (prefers-color-scheme: dark) {
-  div.tab-bar-shadow-left {
-    background-image: linear-gradient(to right, #222, rgba(34, 34, 34, 0.75), transparent);
-  }
-
-  div.tab-bar-shadow-right {
-    background-image: linear-gradient(to left, #222, rgba(34, 34, 34, 0.75), transparent);
-  }
+  right: 0px;
+  border-radius: 0 7px 7px 0;
+  background-image: linear-gradient(to left, var(--segment-track) 15%, transparent);
 }
 
 div.tab-bar-drag-highlight {
   position: absolute;
-  top: 10px;
-  height: 32px;
-  width: 15px;
+  top: 0px;
+  bottom: 0px;
+  width: 8px;
   transform: translateX(-50%);
 
   background-color: lightgreen;
   opacity: 75%;
-  user-select: none;
   pointer-events: none;
+}
+
+div.tab-bar-drag-highlight[hidden] {
+  display: none;
 }
 
 div.tab-bar-scroll {
   position: absolute;
-  left: 10px;
-  right: calc(154px + var(--show-lock-buttons) * 28px);
-  top: 0px;
-  height: 50px;
+  inset: 2px;
   overflow: scroll;
   scrollbar-width: none; /* Required for Firefox */
-}
-
-body.fancy-title-bar-mac div.tab-bar-scroll,
-body.fancy-title-bar-lite div.tab-bar-scroll {
-  right: 10px;
 }
 
 div.tab-bar-scroll::-webkit-scrollbar {
@@ -760,21 +770,18 @@ div.tab-bar-scroll-content {
 
 div.tab {
   display: inline-block;
-  height: 30px;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 5px;
+  vertical-align: top;
 
-  margin-top: 10px;
-  padding-left: 10px;
-  padding-right: 10px;
-
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 22px;
   text-align: center;
-  line-height: 30px;
   white-space: nowrap;
 
-  transition:
-    background-color 0.2s ease-in-out,
-    border 0.2s ease-in-out;
-  background-color: #eee;
-  border: 1px solid #aaa;
+  transition: background-color 0.2s ease-in-out;
 }
 
 div.tab:focus-visible,
@@ -785,93 +792,63 @@ div.setting-blocks div.split div:focus {
   z-index: 10;
 }
 
-div.tab:first-child {
-  border-top-left-radius: 10px;
-  border-bottom-left-radius: 10px;
-}
-
-div.tab:last-child {
-  border-top-right-radius: 10px;
-  border-bottom-right-radius: 10px;
-}
-
 div.tab.tab-hovered {
-  background-color: #ddd;
+  background-color: #0000000f;
 }
 
 div.tab.tab-selected {
-  background-color: #aaa;
-  border: 1px solid #222;
+  background-color: var(--segment-selected, #fff);
+  box-shadow:
+    0 1px 2px #0003,
+    0 0 0 0.5px #00000014;
+}
+
+button.tab-overflow {
+  flex: none;
+  width: 22px;
+  height: 26px;
+  -webkit-app-region: no-drag;
+}
+
+button.tab-overflow[hidden] {
+  display: none;
+}
+
+button.tab-overflow > img {
+  width: 18px;
 }
 
 @media (prefers-color-scheme: dark) {
-  div.tab {
-    background-color: #444;
-    border: 1px solid #666;
+  div.tab-segments {
+    --segment-track: #3a3a3a;
+    --segment-selected: #68686a;
   }
-
   div.tab.tab-hovered {
-    background-color: #555;
+    background-color: #ffffff14;
   }
-
   div.tab.tab-selected {
-    background-color: #888;
-    border: 1px solid #eee;
+    background-color: var(--segment-selected, #68686a);
   }
 }
 
 /* Tab control buttons */
 
-button.tab-control {
-  position: absolute;
-  z-index: 6;
-  top: 11px; /* Center vertically in tab bar when inline */
+div.title-controls {
+  flex: none;
   height: 28px;
-  width: 28px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
   -webkit-app-region: no-drag;
 }
 
-body.fancy-title-bar-mac button.tab-control,
-body.fancy-title-bar-lite button.tab-control {
-  top: 8px;
+button.tab-control {
+  flex: none;
+  height: 28px;
+  width: 28px;
 }
 
-body.fancy-title-bar-win button.tab-control {
-  top: 49px;
-}
-
-button.play,
-button.pause {
-  right: calc(116px + var(--show-lock-buttons) * 28px);
-}
-
-body.fancy-title-bar-lite button.play,
-body.fancy-title-bar-lite button.pause {
-  right: calc(116px + var(--show-lock-buttons) * 28px - 33px);
-}
-
-button.lock,
-button.unlock {
-  right: 116px;
-}
-
-body.fancy-title-bar-lite button.lock,
-body.fancy-title-bar-lite button.unlock {
-  right: calc(116px - 33px);
-}
-
-button.close {
-  right: 78px;
-}
-
-body.fancy-title-bar-lite button.close {
-  right: calc(78px - 33px);
-}
-
-button.popup {
-  right: 45px;
-}
-
+button.tab-control[hidden],
 body.fancy-title-bar-lite button.popup {
   display: none;
 }
@@ -880,43 +857,142 @@ button.close img {
   transform: translate(-50%, -50%);
 }
 
-button.add-tab {
-  right: 12px;
+/* Live status control: each state has its own shape and word, so colour is not the only cue (mur-voir) */
+
+div.live-control {
+  --live-colour: #1d7a2c;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Copy link for an open archive run, left of the tab controls */
-
-button.copy-run-link {
-  right: calc(154px + var(--show-lock-buttons) * 28px);
-}
-
-body.fancy-title-bar-lite button.copy-run-link {
-  right: calc(154px - 33px + var(--show-lock-buttons) * 28px);
-}
-
-button.copy-run-link[hidden] {
+div.live-control[hidden],
+div.live-control [hidden] {
   display: none;
 }
 
-body.has-run-link.fancy-title-bar-mac div.title-bar-text {
-  right: calc(154px + 38px + var(--show-lock-buttons) * 28px);
+div.live-control[data-state="stale"] {
+  --live-colour: #835600;
 }
 
-body.has-run-link.fancy-title-bar-lite div.title-bar-text {
-  right: calc(154px - 33px + 38px + var(--show-lock-buttons) * 28px);
+div.live-control[data-state="replay"] {
+  --live-colour: #555;
 }
 
-body.has-run-link:not(.fancy-title-bar-mac):not(.fancy-title-bar-lite) div.tab-bar,
-body.has-run-link:not(.fancy-title-bar-mac):not(.fancy-title-bar-lite) div.tab-bar-scroll,
-body.has-run-link:not(.fancy-title-bar-mac):not(.fancy-title-bar-lite) div.tab-bar-shadow-right {
-  right: calc(154px + 38px + var(--show-lock-buttons) * 28px);
+div.live-control[data-state="connecting"] {
+  --live-colour: #666;
+}
+
+div.live-control[data-state="offline"] {
+  --live-colour: #c4161c;
+}
+
+button.live-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--live-colour);
+  border-radius: 5px;
+  font: inherit;
+  color: var(--live-colour);
+  background-color: color-mix(in srgb, var(--live-colour) 10%, transparent);
+  cursor: pointer;
+}
+
+button.live-button:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--live-colour) 18%, transparent);
+}
+
+button.live-button:not(:disabled):active {
+  background-color: color-mix(in srgb, var(--live-colour) 28%, transparent);
+}
+
+/* Following the live edge reads as pressed in */
+div.live-control[data-state="live"] button.live-button {
+  background-color: color-mix(in srgb, var(--live-colour) 20%, transparent);
+  box-shadow: inset 0 1px 2px #0003;
+}
+
+div.live-control[data-state="replay"] button.live-button {
+  border-color: #9a9a9a;
+  background-color: #fff;
+}
+
+div.live-control[data-state="replay"] button.live-button:hover {
+  background-color: #eee;
+}
+
+span.live-dot {
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+div.live-control[data-state="stale"] span.live-dot {
+  border: 1.5px solid currentColor;
+  background-color: transparent;
+}
+
+div.live-control[data-state="replay"] span.live-dot {
+  width: 10px;
+  height: 10px;
+  border: 1.5px dotted currentColor;
+  background-color: transparent;
+}
+
+span.live-note {
+  color: var(--live-colour);
+  letter-spacing: 0.03em;
+}
+
+span.live-cursor {
+  min-width: 5ch;
+  font-weight: normal;
+  color: #777;
+}
+
+@media (prefers-color-scheme: dark) {
+  div.live-control {
+    --live-colour: lightgreen;
+  }
+  div.live-control[data-state="stale"] {
+    --live-colour: #f5c242;
+  }
+  div.live-control[data-state="replay"] {
+    --live-colour: #ddd;
+  }
+  div.live-control[data-state="connecting"] {
+    --live-colour: #aaa;
+  }
+  div.live-control[data-state="offline"] {
+    --live-colour: #ff7b72;
+  }
+  div.live-control[data-state="replay"] button.live-button {
+    border-color: #777;
+    background-color: #333;
+  }
+  div.live-control[data-state="replay"] button.live-button:hover {
+    background-color: #444;
+  }
+  span.live-cursor {
+    color: #999;
+  }
 }
 
 /* Timeline */
 
 div.timeline {
   position: absolute;
-  top: 50px;
+  top: 4px;
   height: calc(32px * var(--show-timeline));
   left: 10px;
   right: 10px;
@@ -977,7 +1053,7 @@ div.renderer-content {
   position: absolute;
   left: 0%;
   width: 100%;
-  top: calc(50px + var(--show-timeline) * 42px);
+  top: calc(4px + var(--show-timeline) * 42px);
   bottom: var(--tab-controls-height);
   z-index: 1;
 }
@@ -1935,7 +2011,7 @@ div.trackside-sources {
 }
 .trackside-alerts {
   position: absolute;
-  top: 0;
+  top: 38px;
   left: var(--side-bar-width);
   right: 0;
   height: 28px;
@@ -1952,25 +2028,12 @@ div.trackside-sources {
   color: var(--trackside-warn);
   background: color-mix(in srgb, var(--trackside-warn) 14%, var(--trackside-background));
 }
-body:is(.fancy-title-bar-mac, .fancy-title-bar-win, .fancy-title-bar-lite) .trackside-alerts {
-  top: 38px;
-}
 body.has-trackside-alerts div.viewer {
-  top: 28px;
-}
-body.has-trackside-alerts:is(.fancy-title-bar-mac, .fancy-title-bar-win, .fancy-title-bar-lite) div.viewer {
   top: 66px;
 }
 
 .trackside-alerts {
   z-index: 6;
-}
-body.has-trackside-alerts:not(.fancy-title-bar-mac):not(.fancy-title-bar-lite):not(.fancy-title-bar-win)
-  button.tab-control {
-  top: 39px;
-}
-body.has-trackside-alerts.fancy-title-bar-win button.tab-control {
-  top: 77px;
 }
 
 .trackside-drag-highlight {
