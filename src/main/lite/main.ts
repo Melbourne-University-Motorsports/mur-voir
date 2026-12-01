@@ -34,6 +34,7 @@ import { getNewTabDescriptors, getTabMenuLabel } from "../../shared/TabType";
 import { applyThemeMode, isDarkMode } from "../../shared/ThemeMode";
 import { formatDate, htmlEncode } from "../../shared/util";
 import { ArchivePopup } from "../common/archivePopup";
+import { parseLayoutFile, singleHubLayout, startHub } from "../common/layouts";
 import { EditRangeRequest, MainHost } from "../common/MainHost";
 import {
   cameraMenu,
@@ -445,7 +446,7 @@ function requestLayoutExport() {
 
 function exportLayout(state: HubState) {
   const url = URL.createObjectURL(
-    new Blob([JSON.stringify({ version: LITE_VERSION, hubs: [state], satellites: [] }, null, 2)], {
+    new Blob([JSON.stringify(singleHubLayout(LITE_VERSION, state), null, 2)], {
       type: "application/json"
     })
   );
@@ -459,14 +460,15 @@ function exportLayout(state: HubState) {
 function importLayout() {
   chooseFile(".json", false, async ([file]) => {
     if (!file) return;
+    // Lite has one hub: a desktop layout with several windows opens its first, without pop-outs.
+    let layout: ReturnType<typeof parseLayoutFile>;
     try {
-      const data = JSON.parse(await file.text());
-      const state = data.hubs?.[0];
-      if (!state?.sidebar || !Array.isArray(state.tabs?.tabs)) throw new Error("Unrecognized layout format");
-      sendMessage(hubPort, "restore-state", state);
+      layout = parseLayoutFile(JSON.parse(await file.text()));
     } catch (error) {
-      window.alert("Failed to import layout: " + String(error));
+      layout = { error: String(error) };
     }
+    if ("error" in layout) window.alert("Failed to import layout: " + layout.error);
+    else sendMessage(hubPort, "restore-state", layout.hubs[0].state);
   });
 }
 
@@ -662,41 +664,36 @@ async function initHub() {
     syncTitle();
   }
 
-  // Init messages
-  sendMessage(hubPort, "set-version", {
-    platform: "lite",
-    platformRelease: "",
-    platformArch: "",
-    appVersion: LITE_VERSION
-  });
-  // ?vehicle=<id>&run=<name> opens that run from the archive (below). Hold the live auto-start, which
-  // set-preferences triggers, until it has opened, so live data can never replace it.
-  pendingLinkRun = readRunParam(window.location.href);
-  if (pendingLinkRun !== null) sendMessage(hubPort, "hold-live-auto-start", true);
-  const prefs = readPreferences(liteStore);
-  sendMessage(hubPort, "set-preferences", prefs);
-  const typeMemory = readTypeMemory(liteStore);
-  if (typeMemory !== null) sendMessage(hubPort, "restore-type-memory", typeMemory);
+  // Init messages. A browser with no saved layout starts with the bundled default layout.
   let state: HubState | null = null;
   let stateStr = localStorage.getItem(LocalStorageKeys.STATE);
   if (stateStr !== null) {
     state = JSON.parse(stateStr);
   }
-  // A browser with no saved layout starts with the bundled default layout.
-  if (state === null) state = getDefaultLayout("default")?.state ?? null;
-  if (state !== null) sendMessage(hubPort, "restore-state", state);
-  // ?layout=<id> adds a bundled layout's tabs unless they are already open, then leaves the URL so
-  // a reload doesn't re-run it. The hub applies restore-state first, so it sees the saved tabs.
-  const url = new URL(window.location.href);
-  const layoutId = url.searchParams.get("layout");
-  if (layoutId !== null) {
-    if (getDefaultLayout(layoutId) !== undefined) {
-      sendMessage(hubPort, "add-default-layout", { id: layoutId, ifMissing: true });
+  startHub((name, ...data) => sendMessage(hubPort, name, ...data), {
+    version: { platform: "lite", platformRelease: "", platformArch: "", appVersion: LITE_VERSION },
+    preferences: readPreferences(liteStore),
+    typeMemory: readTypeMemory(liteStore),
+    state: state ?? getDefaultLayout("default")?.state ?? null,
+    beforePreferences: () => {
+      // ?vehicle=<id>&run=<name> opens that run from the archive (below). Hold the live auto-start, which
+      // set-preferences triggers, until it has opened, so live data can never replace it.
+      pendingLinkRun = readRunParam(window.location.href);
+      if (pendingLinkRun !== null) sendMessage(hubPort, "hold-live-auto-start", true);
+    },
+    afterState: () => {
+      // ?layout=<id> adds a bundled layout's tabs unless they are already open, then leaves the URL so
+      // a reload doesn't re-run it. The hub applies restore-state first, so it sees the saved tabs.
+      const url = new URL(window.location.href);
+      const layoutId = url.searchParams.get("layout");
+      if (layoutId === null) return;
+      if (getDefaultLayout(layoutId) !== undefined) {
+        sendMessage(hubPort, "add-default-layout", { id: layoutId, ifMissing: true });
+      }
+      url.searchParams.delete("layout");
+      window.history.replaceState(null, "", url.toString());
     }
-    url.searchParams.delete("layout");
-    window.history.replaceState(null, "", url.toString());
-  }
-  sendMessage(hubPort, "show-when-ready");
+  });
 
   // The parameters stay in the address bar while the run is open.
   if (pendingLinkRun !== null) openDownloadRuns(pendingLinkRun);
