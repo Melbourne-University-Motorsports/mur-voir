@@ -20,6 +20,7 @@ import {
 } from "../shared/Trackside";
 import { setHidden, setText } from "../shared/domWrite";
 import { isMobileLayout } from "./MobileLayout";
+import type Session from "./Session";
 
 export type TracksideAlertSource = { key: string; dbcSignal?: string; low?: number; high?: number };
 
@@ -96,10 +97,14 @@ function alertEntries(configs: TracksideAlertSource[][]) {
   return (cache = { log, fields, metadata, configs, entries });
 }
 
-export function updateTracksideAlerts(element: HTMLElement, configs: TracksideAlertSource[][]) {
+export function updateTracksideAlerts(
+  element: HTMLElement,
+  configs: TracksideAlertSource[][],
+  session: Pick<Session, "liveStatus" | "getLiveLink">
+) {
   const liveTime = window.selection.getCurrentLiveTime();
   const time = liveTime ?? window.selection.getRenderTime() ?? window.log.getTimestampRange()[1];
-  const provider = window.liveStatus;
+  const provider = session.liveStatus;
   const summary = provider?.getLiveStatus();
   const live = isTracksideLive(summary, liveTime);
   const previousState = cache;
@@ -147,7 +152,7 @@ export function updateTracksideAlerts(element: HTMLElement, configs: TracksideAl
     // The same check as the live status in the footer: connected, at the live edge, and the car is silent
     const awaitingCar =
       connectionState(
-        window.getLiveLink?.() ?? null,
+        session.getLiveLink(),
         window.log.getFieldKeys().length > 0,
         window.selection.getMode?.() === SelectionMode.Locked,
         summary?.hasFreshData ?? true

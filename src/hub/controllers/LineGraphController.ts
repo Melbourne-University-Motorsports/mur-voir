@@ -681,12 +681,12 @@ export default class LineGraphController implements TabController {
       if (type === "points" || field === null) return undefined;
       let stats = this.periodStats.get(field);
       if (!stats) this.periodStats.set(field, (stats = new TraceGapCache()));
-      const freshness = window.liveStatus?.getFieldFreshness(logKey);
+      const freshness = window.session.liveStatus?.getFieldFreshness(logKey);
       const gaps = stats.update(log, logKey, edge, freshness === "stale" || freshness === "offline");
       gapsByKey.set(logKey, gaps);
       return gaps;
     });
-    const loadingFields = window.getLoadingFields();
+    const loadingFields = window.session.getLoadingFields();
     const visibleNumericSources = [...leftSources, ...rightSources].filter((source) => source.visible);
     const stillLoading = visibleNumericSources.some(({ logKey }) => loadingFields.has(logKey));
     // Lap overlays and robot mode also depend on their own timeline inputs.

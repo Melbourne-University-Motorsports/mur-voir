@@ -171,7 +171,7 @@ export default class TracksideController implements TabController {
   getCommand(): TracksideRendererCommand {
     const liveTime = window.selection.getCurrentLiveTime();
     const time = liveTime ?? window.log.getTimestampRange()[1];
-    const summary = window.liveStatus?.getLiveStatus();
+    const summary = window.session.liveStatus?.getLiveStatus();
     const liveEdge = isTracksideLive(summary, liveTime, time);
     const sources = this.sourceList.getState();
     const graphSources = JSON.stringify(sources.filter((source) => source.options.showInGraph === "true"));
@@ -204,7 +204,7 @@ export default class TracksideController implements TabController {
   private getTile(
     source: SourceListItemState,
     time: number,
-    summary: ReturnType<NonNullable<typeof window.liveStatus>["getLiveStatus"]> | undefined
+    summary: ReturnType<NonNullable<typeof window.session.liveStatus>["getLiveStatus"]> | undefined
   ) {
     const { logKey, dbcSignal } = source;
     const log = window.log;
@@ -215,10 +215,10 @@ export default class TracksideController implements TabController {
     const metadata = log.getMetadataString(logKey);
     const profile = log.getChannelProfile(logKey);
     const limits = this.layout.getLimits(logKey);
-    const freshness = summary ? window.liveStatus!.getFieldFreshness(logKey) : null;
+    const freshness = summary ? window.session.liveStatus!.getFieldFreshness(logKey) : null;
     const age =
       summary?.backend === "connected" && (freshness === "stale" || freshness === "offline")
-        ? window.liveStatus!.getFieldAge(logKey)
+        ? window.session.liveStatus!.getFieldAge(logKey)
         : null;
     const freshnessKey = summary ? [summary.backend, summary.hasFreshData, freshness, age?.toFixed(1)].join("|") : "";
     const previous = this.tiles.get(source);

@@ -59,6 +59,7 @@ import {
   setMobileCloseConfirm,
   setMobileControlsOpen
 } from "./MobileLayout";
+import type Session from "./Session";
 import SourceList from "./SourceList";
 import LapController from "./controllers/LapController";
 
@@ -138,7 +139,7 @@ export default class Tabs {
   private readonly SATELLITE_SESSION = Math.random().toString(36).slice(2);
   private fieldDragHover: { index: number; timer: number } | null = null;
 
-  constructor() {
+  constructor(private session: Session) {
     // Set up tab configs
     this.FIXED_CONTROL_HEIGHTS.set(TabType.Documentation, 0);
     this.FIXED_CONTROL_HEIGHTS.set(TabType.LineGraph, undefined);
@@ -448,7 +449,8 @@ export default class Tabs {
             alertElement,
             this.tabList.flatMap(({ controller }) =>
               controller instanceof TracksideController ? [controller.getAlertConfiguration()] : []
-            )
+            ),
+            this.session
           );
         }
         this.tabsScrollSensor.periodic();

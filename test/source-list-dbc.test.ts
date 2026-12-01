@@ -229,7 +229,7 @@ test("a catalogue remap schedules a state save without input", () => {
   const log = new Log();
   const { list } = sourceList(log, [item()]);
   let saves = 0;
-  (globalThis as any).window.requestStateSave = () => saves++;
+  (globalThis as any).window.session = { requestSave: () => saves++ };
   list.refresh();
   assert.equal(saves, 0);
   field(log, "INVERTER/INV_MotorTemp");
