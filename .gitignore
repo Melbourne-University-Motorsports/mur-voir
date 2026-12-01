@@ -3,8 +3,6 @@
 /dist
 /bundles
 /lite/static/bundles
-/lite/ipk/build
-/lite/ipk/*.ipk
 /ffmpeg
 /src/licenses.json
 /ThirdPartyLicenses.txt
