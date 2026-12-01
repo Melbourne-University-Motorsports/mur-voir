@@ -5,32 +5,23 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { SourceListItemState, SourceListState } from "../../shared/SourceListConfig";
+import { SourceListItemState } from "../../shared/SourceListConfig";
 import { grabTranslations } from "../../shared/geometry";
 import { getOrDefault } from "../../shared/log/LogUtil";
 import LoggableType from "../../shared/log/LoggableType";
 import { PointsRendererCommand } from "../../shared/renderers/PointsRenderer";
-import { createUUID } from "../../shared/util";
 import SourceList from "../SourceList";
 import PointsController_Config from "./PointsController_Config";
-import TabController from "./TabController";
+import SourceListController from "./SourceListController";
 
-export default class PointsController implements TabController {
-  dispose() {
-    this.sourceList.stop();
-  }
-
-  UUID = createUUID();
-
+export default class PointsController extends SourceListController {
   private WIDTH: HTMLInputElement;
   private HEIGHT: HTMLInputElement;
   private ORIENTATION: HTMLInputElement;
   private ORIGIN: HTMLInputElement;
 
-  private sourceList: SourceList;
-
   constructor(root: HTMLElement) {
-    this.sourceList = new SourceList(root.firstElementChild as HTMLElement, PointsController_Config, []);
+    super(new SourceList(root.firstElementChild as HTMLElement, PointsController_Config, []));
     let settings = root.getElementsByClassName("points-settings")[0] as HTMLElement;
     this.WIDTH = settings.getElementsByClassName("dimensions-width")[0] as HTMLInputElement;
     this.HEIGHT = settings.getElementsByClassName("dimensions-height")[0] as HTMLInputElement;
@@ -50,9 +41,8 @@ export default class PointsController implements TabController {
     });
   }
 
-  saveState(): unknown {
+  protected saveSettings() {
     return {
-      sources: this.sourceList.getState(),
       width: Number(this.WIDTH.value),
       height: Number(this.HEIGHT.value),
       orientation: this.ORIENTATION.value,
@@ -60,12 +50,7 @@ export default class PointsController implements TabController {
     };
   }
 
-  restoreState(state: unknown): void {
-    if (typeof state !== "object" || state === null) return;
-
-    if ("sources" in state) {
-      this.sourceList.setState(state.sources as SourceListState);
-    }
+  protected restoreSettings(state: object) {
     if ("width" in state && typeof state.width === "number") {
       this.WIDTH.value = state.width.toString();
     }
@@ -78,18 +63,6 @@ export default class PointsController implements TabController {
     if ("origin" in state && typeof state.origin === "string") {
       this.ORIGIN.value = state.origin.toString();
     }
-  }
-
-  refresh(): void {
-    this.sourceList.refresh();
-  }
-
-  getActiveFields(): string[] {
-    return this.sourceList.getActiveFields();
-  }
-
-  showTimeline(): boolean {
-    return true;
   }
 
   getCommand(): PointsRendererCommand {
