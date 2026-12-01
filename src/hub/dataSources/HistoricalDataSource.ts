@@ -14,7 +14,6 @@ import {
   isMergePrefix,
   isSchema
 } from "../../shared/log/LogKeyUtils";
-import { getURCLKeys } from "../../shared/log/LogUtil";
 import LoggableType from "../../shared/log/LoggableType";
 import {
   AKIT_TIMESTAMP_KEYS,
@@ -356,7 +355,6 @@ export class HistoricalDataSource {
         // Normal behavior, use active fields
         window.tabs.getActiveFields().forEach((field) => requestFields.add(field));
         window.sidebar.getActiveFields().forEach((field) => requestFields.add(field));
-        getURCLKeys(window.log).forEach((field) => requestFields.add(field));
         if (forwardedRequests) {
           forwardedRequests.forEach((field) => requestFields.add(field));
         }
@@ -439,24 +437,13 @@ export class HistoricalDataSource {
           childSource.updateFieldRequest(loadEverything, localChildRequests);
         }
 
-        // Decode schemas and URCL metadata first
+        // Decode schemas and child logs first
+        const decodeFirst = (field: string) =>
+          isSchema(field) || isChildLog(this.log?.getWpilibType(field), this.log?.getStructuredType(field));
         let requestFieldsArray = Array.from(requestFields);
         requestFieldsArray = [
-          ...requestFieldsArray.filter(
-            (field) =>
-              isSchema(field) ||
-              // A bit of a hack but it works
-              field.includes("URCL/Raw/Aliases") ||
-              field.includes("URCL/Raw/Persistent") ||
-              isChildLog(this.log?.getWpilibType(field), this.log?.getStructuredType(field))
-          ),
-          ...requestFieldsArray.filter(
-            (field) =>
-              !isSchema(field) &&
-              !field.includes("URCL/Raw/Aliases") &&
-              !field.includes("URCL/Raw/Persistent") &&
-              !isChildLog(this.log?.getWpilibType(field), this.log?.getStructuredType(field))
-          )
+          ...requestFieldsArray.filter(decodeFirst),
+          ...requestFieldsArray.filter((field) => !decodeFirst(field))
         ];
 
         // Send requests

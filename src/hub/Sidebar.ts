@@ -26,7 +26,6 @@ import { SelectionMode } from "../shared/Selection";
 import { isDarkMode } from "../shared/ThemeMode";
 import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
 import { Freshness } from "./dataSources/LiveStatus";
-import CustomSchemas from "./dataSources/schema/CustomSchemas";
 import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
 import { openMobileAddField } from "./MobileAddField";
 import { isMobileLayout } from "./MobileLayout";
@@ -562,15 +561,13 @@ export default class Sidebar {
         let isActive = false;
         let type = window.log.getType(field.fullKey);
         let structuredType = window.log.getStructuredType(field.fullKey);
-        let wpilibType = window.log.getWpilibType(field.fullKey);
 
         // Active if expanded and array or structured
         if (
           (type === LoggableType.BooleanArray ||
             type === LoggableType.NumberArray ||
             type === LoggableType.StringArray ||
-            (type !== LoggableType.Empty && structuredType !== null) ||
-            (type === LoggableType.Raw && wpilibType !== null && CustomSchemas.has(wpilibType))) &&
+            (type !== LoggableType.Empty && structuredType !== null)) &&
           isExpanded()
         ) {
           isActive = true;

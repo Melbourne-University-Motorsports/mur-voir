@@ -27,7 +27,6 @@ import {
   HistoricalDataSource_WorkerRequest,
   HistoricalDataSource_WorkerResponse
 } from "../HistoricalDataSource";
-import CustomSchemas from "../schema/CustomSchemas";
 import { WPILOGDecoder } from "./WPILOGDecoder";
 import { CONTROL_ENTRY } from "./WPILOGShared";
 import * as wpilogIndexer from "./indexer/wpilogIndexer";
@@ -286,14 +285,6 @@ function parseField(key: string, skipMessage = false) {
               log.putProto(key, timestamp, record.getRaw(), schemaType);
             } else {
               log.putRaw(key, timestamp, record.getRaw());
-              if (CustomSchemas.has(type)) {
-                try {
-                  CustomSchemas.get(type)!(log, key, timestamp, record.getRaw());
-                } catch {
-                  reportOnce("WPILOG", "Failed to decode a custom schema", type);
-                }
-                log.setGeneratedParent(key);
-              }
             }
             break;
         }
