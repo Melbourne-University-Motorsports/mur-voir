@@ -53,6 +53,7 @@ import { lapService } from "./LapService";
 import {
   isMobileControlsOpen,
   isMobileLayout,
+  isMobileSidebarOpen,
   onMobileLayoutChange,
   setMobileCloseConfirm,
   setMobileControlsOpen
@@ -451,8 +452,12 @@ export default class Tabs {
         const layout = this.controlsLayoutKey();
         if (layout !== this.lastControlsLayout) this.updateControlsHeight();
       });
-      // Render new frame (only the tabs on screen here or in a satellite)
+      // Render new frame (only the tabs on screen here or in a satellite). The phone's sidebar drawer covers the
+      // tab, so the tab pauses until it closes.
+      const covered = isMobileSidebarOpen();
       this.getShownTabs().forEach(({ tab, activeLocal, activeSatellite }) => {
+        if (covered) activeLocal = false;
+        if (!activeLocal && !activeSatellite) return;
         {
           let guard = guards.get(tab);
           if (!guard) {

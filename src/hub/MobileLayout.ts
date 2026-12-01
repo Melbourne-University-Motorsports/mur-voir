@@ -94,6 +94,11 @@ export function isMobileControlsOpen(): boolean {
   return typeof document !== "undefined" && (document.body?.classList?.contains?.("mobile-controls-open") ?? false);
 }
 
+/** Whether the phone's sidebar drawer is open over the tab. */
+export function isMobileSidebarOpen(): boolean {
+  return isMobileLayout() && document.body.classList.contains("mobile-sidebar-open");
+}
+
 /** Opens or closes the mobile slide-over sidebar drawer. */
 export function setMobileSidebarOpen(open: boolean) {
   if (typeof document === "undefined") return;
