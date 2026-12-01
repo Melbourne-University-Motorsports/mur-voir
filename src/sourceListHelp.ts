@@ -6,7 +6,8 @@
 // at the root directory of this project.
 
 import { ensureThemeContrast } from "./shared/Colors";
-import NamedMessage from "./shared/NamedMessage";
+import { MainToSourceListHelp } from "./shared/MainMessages";
+import { NamedMessage } from "./shared/NamedMessage";
 import { SourceListConfig, SourceListOptionValueConfig } from "./shared/SourceListConfig";
 import { isDarkMode } from "./shared/ThemeMode";
 import LoggableType from "./shared/log/LoggableType";
@@ -17,9 +18,9 @@ window.addEventListener("message", (event) => {
   if (event.data === "port") {
     let messagePort = event.ports[0];
     messagePort.onmessage = (event) => {
-      let message: NamedMessage = event.data;
+      const message = event.data as NamedMessage<MainToSourceListHelp>;
       if (message.name !== "set-config") return;
-      let config: SourceListConfig = message.data;
+      const config: SourceListConfig = message.data;
 
       // Update title
       document.title = config.title + " Help \u2014 mur-voir";

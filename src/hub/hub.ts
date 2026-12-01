@@ -8,11 +8,12 @@
 import { CONNECT_GRACE_MS, LiveLink, liveLink } from "../shared/ConnectionStatus";
 import { getDefaultLayout, isLayoutOpen } from "../shared/DefaultLayouts";
 import { HubState } from "../shared/HubState";
-import NamedMessage from "../shared/NamedMessage";
+import { MainToHub } from "../shared/MainMessages";
+import { NamedMessage } from "../shared/NamedMessage";
 import Preferences from "../shared/Preferences";
 import { RenderGuard } from "../shared/RenderGuard";
 import Selection, { SelectionMode } from "../shared/Selection";
-import { SourceListItemState, SourceListTypeMemory } from "../shared/SourceListConfig";
+import { SourceListTypeMemory } from "../shared/SourceListConfig";
 import { IS_LITE } from "../shared/buildConstants";
 import { setHidden, setText } from "../shared/domWrite";
 import Log from "../shared/log/Log";
@@ -76,7 +77,6 @@ declare global {
     requestStateSave(): void;
 
     messagePort: MessagePort | null;
-    sendMainMessage: (name: string, data?: any) => void;
     startDrag: (x: number, y: number, offsetX: number, offsetY: number, data: any) => void;
 
     // Provided by preload script
@@ -733,19 +733,15 @@ document.addEventListener("drop", (event) => {
 
 // MAIN MESSAGE HANDLING
 
-window.sendMainMessage = (name: string, data?: any) => {
-  if (window.messagePort !== null) {
-    let message: NamedMessage = { name: name, data: data };
-    window.messagePort.postMessage(message);
-  }
+window.sendMainMessage = (name: string, data?: unknown) => {
+  window.messagePort?.postMessage({ name, data });
 };
 
 window.addEventListener("message", (event) => {
   if (event.data === "port") {
     window.messagePort = event.ports[0];
     window.messagePort.onmessage = (event) => {
-      let message: NamedMessage = event.data;
-      handleMainMessage(message);
+      handleMainMessage(event.data as NamedMessage<MainToHub>);
       wakeFrames();
     };
 
@@ -805,7 +801,7 @@ afterFrames(() => {
   }
 }, 100);
 
-async function handleMainMessage(message: NamedMessage) {
+async function handleMainMessage(message: NamedMessage<MainToHub>) {
   switch (message.name) {
     case "show-when-ready":
       canSaveState = true;
@@ -816,7 +812,7 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "export-layout":
-      window.sendMainMessage("export-layout", IS_LITE ? { id: message.data, state: saveState() } : saveState());
+      window.sendMainMessage("export-layout", { id: message.data, state: saveState() });
       break;
 
     case "restore-state":
@@ -827,8 +823,7 @@ async function handleMainMessage(message: NamedMessage) {
     case "add-default-layout": {
       // Adds a bundled layout's tabs after the open ones. The menu sends the id and always adds;
       // Lite's ?layout= link sends { id, ifMissing: true } so a bookmarked link doesn't pile up copies.
-      const request: { id: string; ifMissing?: boolean } =
-        typeof message.data === "string" ? { id: message.data } : message.data;
+      const request = typeof message.data === "string" ? { id: message.data } : message.data;
       const layout = getDefaultLayout(request.id);
       if (layout === undefined) break;
       if (request.ifMissing && isLayoutOpen(layout, window.tabs.saveState().tabs)) break;
@@ -883,17 +878,15 @@ async function handleMainMessage(message: NamedMessage) {
       window.tabs.setActiveSatellites(message.data);
       break;
 
-    case "call-selection-setter":
-      let uuid: string = message.data.uuid;
-      let name: string = message.data.name;
-      let args: any[] = message.data.args;
-      if (window.tabs.isValidUUID(uuid)) {
-        switch (name) {
+    case "call-selection-setter": {
+      const call = message.data;
+      if (window.tabs.isValidUUID(call.uuid)) {
+        switch (call.name) {
           case "setHoveredTime":
-            window.selection.setHoveredTime(args[0]);
+            window.selection.setHoveredTime(call.args[0]);
             break;
           case "setSelectedTime":
-            window.selection.setSelectedTime(args[0]);
+            window.selection.setSelectedTime(call.args[0]);
             break;
           case "goIdle":
             window.selection.goIdle();
@@ -917,19 +910,24 @@ async function handleMainMessage(message: NamedMessage) {
             window.selection.toggleLock();
             break;
           case "stepCycle":
-            window.selection.stepCycle(args[0]);
+            window.selection.stepCycle(call.args[0]);
             break;
           case "setGrabZoomRange":
-            window.selection.setGrabZoomRange(args[0]);
+            window.selection.setGrabZoomRange(call.args[0]);
             break;
           case "finishGrabZoom":
             window.selection.finishGrabZoom();
             break;
           case "applyTimelineScroll":
-            window.selection.applyTimelineScroll(args[0], args[1], args[2]);
+            window.selection.applyTimelineScroll(call.args[0], call.args[1], call.args[2]);
             break;
         }
       }
+      break;
+    }
+
+    case "sector-zoom":
+      // Line graph controllers listen on the port for their own UUID
       break;
 
     case "historical-data":
@@ -938,14 +936,9 @@ async function handleMainMessage(message: NamedMessage) {
       });
       break;
 
-    case "live-data":
-      (liveSource ?? liveConnection?.source)?.handleMainMessage(message.data);
-      break;
-
-    case "open-files":
+    case "open-files": {
       if (isMobileLayout()) closeMobileDrawers();
-      let files: string[] = message.data.files;
-      let merge: boolean = message.data.merge;
+      const { files, merge } = message.data;
 
       if (isExporting) {
         window.sendMainMessage("error", {
@@ -973,6 +966,7 @@ async function handleMainMessage(message: NamedMessage) {
         reportViewSource();
       }
       break;
+    }
 
     case "run-link-copied": {
       // Like the other title bar icons: a check for a moment, and the outcome in the tooltip.
@@ -1062,8 +1056,7 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "source-list-type-response":
       {
-        let uuid: string = message.data.uuid;
-        let state: SourceListItemState = message.data.state;
+        const { uuid, state } = message.data;
         if (uuid in SourceList.typePromptCallbacks) {
           SourceList.typePromptCallbacks[uuid](state);
         }
@@ -1072,7 +1065,7 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "source-list-clear-response":
       {
-        let uuid: string = message.data.uuid;
+        const uuid = message.data.uuid;
         if (uuid in SourceList.clearPromptCallbacks) {
           SourceList.clearPromptCallbacks[uuid]();
         }
@@ -1104,7 +1097,7 @@ async function handleMainMessage(message: NamedMessage) {
       window.tabs.processVideoData(message.data);
       break;
 
-    case "start-export":
+    case "start-export": {
       let logPath = historicalSources.length > 0 ? historicalSources[0].path : null;
       if (isExporting) {
         window.sendMainMessage("error", {
@@ -1124,12 +1117,13 @@ async function handleMainMessage(message: NamedMessage) {
         });
       }
       break;
+    }
 
     case "cancel-export":
       setExporting(false);
       break;
 
-    case "prepare-export":
+    case "prepare-export": {
       // Start mock progress
       let mockProgress = 0;
       let mockProgressStart = new Date().getTime();
@@ -1168,12 +1162,13 @@ async function handleMainMessage(message: NamedMessage) {
         setExporting(false);
       }
       break;
+    }
 
     case "finish-export":
       setLoading(null);
       break;
 
-    case "update-touch-bar-slider":
+    case "update-touch-bar-slider": {
       let range = window.log.getTimestampRange();
       let liveTime = window.selection.getCurrentLiveTime();
       if (liveTime !== null) {
@@ -1181,9 +1176,12 @@ async function handleMainMessage(message: NamedMessage) {
       }
       window.selection.setSelectedTime(scaleValue(message.data, [0, 1], range));
       break;
+    }
 
-    default:
-      console.warn("Unknown message from main process", message);
+    default: {
+      const unknown: never = message;
+      console.warn("Unknown message from main process", unknown);
       break;
+    }
   }
 }

@@ -38,7 +38,16 @@ import { DEFAULT_LAYOUTS } from "../../shared/DefaultLayouts";
 import ExportOptions from "../../shared/ExportOptions";
 import LineGraphFilter from "../../shared/LineGraphFilter";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
-import NamedMessage from "../../shared/NamedMessage";
+import {
+  CriticalLimitsPrompt,
+  HubToMain,
+  MainToHub,
+  MainToSatellite,
+  MainToSourceListHelp,
+  SatelliteRender,
+  SatelliteToMain
+} from "../../shared/MainMessages";
+import { MessageData, NamedMessage } from "../../shared/NamedMessage";
 import Preferences, { DEFAULT_PREFS, mergePreferences } from "../../shared/Preferences";
 import { SourceListConfig, SourceListItemState, SourceListTypeMemory } from "../../shared/SourceListConfig";
 import TabType, {
@@ -87,7 +96,6 @@ let hubWindows: BrowserWindow[] = []; // Ordered by last focus time (recent firs
 let prefsWindow: BrowserWindow | null = null;
 let licensesWindow: BrowserWindow | null = null;
 const satelliteWindows = new Set<BrowserWindow>();
-type SatelliteRender = { command: unknown; title: string; revision?: string };
 type SatelliteTab = { windows: Set<BrowserWindow>; latest?: SatelliteRender };
 const satelliteTabs = new WeakMap<BrowserWindow, Map<string, SatelliteTab>>();
 let windowPorts: { [id: number]: MessagePortMain } = {};
@@ -100,18 +108,12 @@ let firstOpenPath: string | null = null; // Cache path to open immediately
 
 // Live sources (from LiveSourceRegistry, reported by the hub)
 let liveSources: LiveSourceInfo[] = [];
-const downloadRuns = new DownloadRuns((window, name, data) => sendMessage(window, name, data));
+const downloadRuns = new DownloadRuns((window, name, ...data) => sendMessage(window, name, ...data));
 
 // WINDOW MESSAGE HANDLING
 
-/**
- * Sends a message to a single window.
- * @param window The window target
- * @param name The name of the message
- * @param data Arbitrary data to include
- * @returns Whether the operation was successful
- */
-function sendMessage(window: BrowserWindow, name: string, data?: any): boolean {
+/** Posts a message to a window's port. Returns whether that worked. */
+function postToWindow(window: BrowserWindow, name: string, data: unknown): boolean {
   try {
     windowPorts[window.id].postMessage({ name: name, data: data });
   } catch (e) {
@@ -119,6 +121,33 @@ function sendMessage(window: BrowserWindow, name: string, data?: any): boolean {
     return false;
   }
   return true;
+}
+
+/** Sends a message to a hub window. Returns whether that worked. */
+function sendMessage<K extends keyof MainToHub & string>(
+  window: BrowserWindow,
+  name: K,
+  ...data: MessageData<MainToHub, K>
+): boolean {
+  return postToWindow(window, name, data[0]);
+}
+
+/** Sends a message to a pop-out window. Returns whether that worked. */
+function sendToSatellite<K extends keyof MainToSatellite & string>(
+  window: BrowserWindow,
+  name: K,
+  ...data: MessageData<MainToSatellite, K>
+): boolean {
+  return postToWindow(window, name, data[0]);
+}
+
+/** Sends a message to a source list help window. */
+function sendToHelp<K extends keyof MainToSourceListHelp & string>(
+  window: BrowserWindow,
+  name: K,
+  ...data: MessageData<MainToSourceListHelp, K>
+) {
+  postToWindow(window, name, data[0]);
 }
 
 /**
@@ -152,7 +181,7 @@ function sendAllPreferences() {
     }
   });
   satelliteWindows.forEach((satellite) => {
-    if (!satellite.isDestroyed()) sendMessage(satellite, "set-preferences", data);
+    if (!satellite.isDestroyed()) sendToSatellite(satellite, "set-preferences", data);
   });
   if (menuTemplate !== null) {
     const selectedLiveSource = getSelectedLiveSourceId(data);
@@ -177,7 +206,7 @@ function replaySatelliteRender(satellite: BrowserWindow, tab: SatelliteTab) {
     !satellite.isDestroyed() &&
     satellite.isVisible() &&
     (latest.revision === undefined || deliveredSatelliteRevisions.get(satellite) !== latest.revision) &&
-    sendMessage(satellite, "render", latest) &&
+    sendToSatellite(satellite, "render", latest) &&
     latest.revision !== undefined
   ) {
     deliveredSatelliteRevisions.set(satellite, latest.revision);
@@ -233,12 +262,175 @@ function installRendererRecovery(window: BrowserWindow, isHub: boolean) {
   window.on("unresponsive", () => void recover("Renderer is unresponsive"));
 }
 
+/** Reads a log file for the hub. A file read once (a temporary copy, or a run from the archive) is deleted after. */
+function startHistorical(window: BrowserWindow, uuid: string, logPath: string, deleteAfterRead: boolean) {
+  // A run opened from the archive is a cache file: read it once, then delete it
+  if (downloadRuns.isCachedRun(logPath)) deleteAfterRead = true;
+  // Record opened files
+  if (!deleteAfterRead) {
+    app.addRecentDocument(logPath);
+    // Writing this file is a supplemental task, so we don't need to block/ensure success
+    fs.writeFile(AKIT_PATH_OUTPUT, logPath, () => {});
+  }
+
+  if (logPath.endsWith(".csv")) {
+    try {
+      const stat = fs.statSync(logPath);
+      fs.accessSync(logPath, fs.constants.R_OK);
+      if (!stat.isFile()) throw new Error("CSV source is not a regular file");
+      if (!Number.isSafeInteger(stat.size)) throw new Error("CSV file exceeds the supported byte offset limit");
+      let sources = csvFiles.get(window);
+      if (!sources) {
+        sources = new Map();
+        csvFiles.set(window, sources);
+        window.once("closed", () => {
+          sources!.forEach((source) => {
+            if (source.remove) fs.rm(source.path, { force: true }, () => {});
+          });
+          sources!.clear();
+        });
+      }
+      sources.set(uuid, {
+        path: logPath,
+        size: stat.size,
+        mtime: stat.mtimeMs,
+        remove: deleteAfterRead
+      });
+      const enumPath = logPath + ".enums.json";
+      const sidecar = fs.existsSync(enumPath) ? fs.readFileSync(enumPath) : null;
+      sendMessage(window, "historical-data", {
+        uuid,
+        files: [new Uint8Array(0), sidecar],
+        csvSize: stat.size,
+        error: null
+      });
+    } catch (error) {
+      sendMessage(window, "historical-data", {
+        uuid,
+        files: [null],
+        error: "Could not open CSV: " + String(error)
+      });
+    }
+    return;
+  }
+
+  // Send data if all file reads finished
+  let completedCount = 0;
+  let targetCount = 0;
+  let errorMessage: null | string = null;
+  const pathsToRemove = deleteAfterRead ? [logPath] : [];
+
+  let sendIfReady = () => {
+    if (completedCount === targetCount) {
+      pathsToRemove.forEach((p) => {
+        if (fs.existsSync(p)) fs.rmSync(p, { force: true });
+      });
+
+      sendMessage(window, "historical-data", {
+        files: results,
+        error: errorMessage,
+        uuid: uuid
+      });
+    }
+  };
+
+  // Read data from file
+  let results: (Buffer | null)[] = [null];
+  let openPath = (path: string, callback: (buffer: Buffer) => void) => {
+    fs.open(path, "r", (error, file) => {
+      if (error) {
+        completedCount++;
+        sendIfReady();
+        return;
+      }
+      fs.readFile(file, (error, buffer) => {
+        completedCount++;
+        if (!error) {
+          callback(buffer);
+        }
+        sendIfReady();
+      });
+    });
+  };
+  if (logPath.endsWith(".wpilogxz")) {
+    // Externally compressed WPILOG, decompress
+    targetCount += 1;
+    if (lzma === null) {
+      errorMessage = "Compressed WPILOG files (.wpilogxz) are not supported on this platform.";
+      completedCount++;
+      sendIfReady();
+    } else {
+      fs.open(logPath, "r", (error, file) => {
+        if (error) {
+          completedCount++;
+          sendIfReady();
+          return;
+        }
+        fs.readFile(file, (error, compressedBuffer) => {
+          if (error) {
+            completedCount++;
+            sendIfReady();
+          }
+          const inputStream = Readable.from(compressedBuffer);
+          const decompressor = lzma.createDecompressor();
+          const chunks: any[] = [];
+          let totalLength = 0;
+          inputStream.pipe(decompressor);
+          decompressor.on("data", (chunk) => {
+            chunks.push(chunk);
+            totalLength += chunk.length;
+          });
+          decompressor.on("error", () => {
+            results[0] = Buffer.concat(chunks, totalLength);
+            completedCount++;
+            sendIfReady();
+          });
+          decompressor.on("end", () => {
+            results[0] = Buffer.concat(chunks, totalLength);
+            completedCount++;
+            sendIfReady();
+          });
+        });
+      });
+    }
+  } else {
+    // Normal log, open normally
+    targetCount += 1;
+    openPath(logPath, (buffer) => (results[0] = buffer));
+    if (logPath.endsWith(".csv")) {
+      const enumPath = logPath + ".enums.json";
+      results.push(fs.existsSync(enumPath) ? fs.readFileSync(enumPath) : null);
+    }
+    if (logPath.endsWith(".log") || /\.(mf4|mdf)$/i.test(logPath)) {
+      // candump sidecars and DBC folder (see importerFiles.ts)
+      let prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
+      results.push(...readCandumpExtras(logPath, prefs.dbcFolder ?? ""));
+    }
+  }
+}
+
+/** Edits one critical limit of a Trackside field. */
+function editCriticalLimit(window: BrowserWindow, prompt: CriticalLimitsPrompt, key: string, side: "low" | "high") {
+  const { uuid, unit, limits } = prompt;
+  createEditRangeWindow<number | null>(
+    window,
+    [limits.low ?? null, limits.high ?? null],
+    (range) =>
+      sendMessage(window, "edit-trackside-limits", {
+        uuid,
+        key,
+        limits: { low: range[0] ?? undefined, high: range[1] ?? undefined }
+      }),
+    { field: key, unit, side }
+  );
+}
+
 /**
  * Process a message from a hub window.
  * @param window The source hub window
  * @param message The received message
  */
-async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
+async function handleHubMessage(window: BrowserWindow, message: NamedMessage<HubToMain>) {
   if (window.isDestroyed()) return;
   let windowId = window.id;
   switch (message.name) {
@@ -290,6 +482,10 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
 
     case "save-state":
       stateTracker.saveRendererState(window, message.data);
+      break;
+
+    case "export-layout":
+      // Lite asks the hub for its layout; Export Layout here saves the whole application state instead
       break;
 
     case "save-type-memory":
@@ -345,14 +541,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
         let tempPath = path.join(app.getPath("temp"), "child_" + createUUID() + "." + extension);
         fs.writeFile(tempPath, data, (err) => {
           if (!err) {
-            handleHubMessage(window, {
-              name: "historical-start",
-              data: {
-                uuid: uuid,
-                path: tempPath,
-                deleteAfterRead: true
-              }
-            });
+            startHistorical(window, uuid, tempPath, true);
           } else {
             sendMessage(window, "historical-data", {
               files: [null],
@@ -405,155 +594,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       break;
     }
     case "historical-start":
-      {
-        // Record opened files
-        const uuid: string = message.data.uuid;
-        const logPath: string = message.data.path;
-        // A run opened from the archive is a cache file: read it once, then delete it
-        if (typeof logPath === "string" && downloadRuns.isCachedRun(logPath)) message.data.deleteAfterRead = true;
-        if (!message.data.deleteAfterRead) {
-          app.addRecentDocument(logPath);
-        }
-
-        if (logPath.endsWith(".csv")) {
-          try {
-            const stat = fs.statSync(logPath);
-            fs.accessSync(logPath, fs.constants.R_OK);
-            if (!stat.isFile()) throw new Error("CSV source is not a regular file");
-            if (!Number.isSafeInteger(stat.size)) throw new Error("CSV file exceeds the supported byte offset limit");
-            let sources = csvFiles.get(window);
-            if (!sources) {
-              sources = new Map();
-              csvFiles.set(window, sources);
-              window.once("closed", () => {
-                sources!.forEach((source) => {
-                  if (source.remove) fs.rm(source.path, { force: true }, () => {});
-                });
-                sources!.clear();
-              });
-            }
-            sources.set(uuid, {
-              path: logPath,
-              size: stat.size,
-              mtime: stat.mtimeMs,
-              remove: !!message.data.deleteAfterRead
-            });
-            const enumPath = logPath + ".enums.json";
-            const sidecar = fs.existsSync(enumPath) ? fs.readFileSync(enumPath) : null;
-            sendMessage(window, "historical-data", {
-              uuid,
-              files: [new Uint8Array(0), sidecar],
-              csvSize: stat.size,
-              error: null
-            });
-          } catch (error) {
-            sendMessage(window, "historical-data", {
-              uuid,
-              files: [null],
-              error: "Could not open CSV: " + String(error)
-            });
-          }
-          break;
-        }
-
-        // Send data if all file reads finished
-        let completedCount = 0;
-        let targetCount = 0;
-        let errorMessage: null | string = null;
-        let paths: string[] = typeof logPath === "string" ? [logPath] : logPath;
-        let pathsToRemove: string[] = [];
-        if (message.data.deleteAfterRead) {
-          pathsToRemove.push(...paths);
-        }
-
-        let sendIfReady = () => {
-          if (completedCount === targetCount) {
-            pathsToRemove.forEach((p) => {
-              if (fs.existsSync(p)) fs.rmSync(p, { force: true });
-            });
-
-            sendMessage(window, "historical-data", {
-              files: results,
-              error: errorMessage,
-              uuid: uuid
-            });
-          }
-        };
-
-        // Read data from file
-        let results: (Buffer | null)[] = [null];
-        let openPath = (path: string, callback: (buffer: Buffer) => void) => {
-          fs.open(path, "r", (error, file) => {
-            if (error) {
-              completedCount++;
-              sendIfReady();
-              return;
-            }
-            fs.readFile(file, (error, buffer) => {
-              completedCount++;
-              if (!error) {
-                callback(buffer);
-              }
-              sendIfReady();
-            });
-          });
-        };
-        if (logPath.endsWith(".wpilogxz")) {
-          // Externally compressed WPILOG, decompress
-          targetCount += 1;
-          if (lzma === null) {
-            errorMessage = "Compressed WPILOG files (.wpilogxz) are not supported on this platform.";
-            completedCount++;
-            sendIfReady();
-          } else {
-            fs.open(logPath, "r", (error, file) => {
-              if (error) {
-                completedCount++;
-                sendIfReady();
-                return;
-              }
-              fs.readFile(file, (error, compressedBuffer) => {
-                if (error) {
-                  completedCount++;
-                  sendIfReady();
-                }
-                const inputStream = Readable.from(compressedBuffer);
-                const decompressor = lzma.createDecompressor();
-                const chunks: any[] = [];
-                let totalLength = 0;
-                inputStream.pipe(decompressor);
-                decompressor.on("data", (chunk) => {
-                  chunks.push(chunk);
-                  totalLength += chunk.length;
-                });
-                decompressor.on("error", () => {
-                  results[0] = Buffer.concat(chunks, totalLength);
-                  completedCount++;
-                  sendIfReady();
-                });
-                decompressor.on("end", () => {
-                  results[0] = Buffer.concat(chunks, totalLength);
-                  completedCount++;
-                  sendIfReady();
-                });
-              });
-            });
-          }
-        } else {
-          // Normal log, open normally
-          targetCount += 1;
-          openPath(logPath, (buffer) => (results[0] = buffer));
-          if (logPath.endsWith(".csv")) {
-            const enumPath = logPath + ".enums.json";
-            results.push(fs.existsSync(enumPath) ? fs.readFileSync(enumPath) : null);
-          }
-          if (logPath.endsWith(".log") || /\.(mf4|mdf)$/i.test(logPath)) {
-            // candump sidecars and DBC folder (see importerFiles.ts)
-            let prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
-            results.push(...readCandumpExtras(logPath, prefs.dbcFolder ?? ""));
-          }
-        }
-      }
+      startHistorical(window, message.data.uuid, message.data.path, false);
       break;
 
     case "open-link":
@@ -694,10 +735,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
               new MenuItem({
                 label: side === "low" ? "Set critical minimum" : "Set critical maximum",
                 click() {
-                  handleHubMessage(window, {
-                    name: "ask-edit-critical-limit",
-                    data: { ...critical, key: state.logKey, side }
-                  });
+                  editCriticalLimit(window, critical, state.logKey, side);
                 }
               })
             );
@@ -902,36 +940,20 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       openSourceListHelp(window, message.data);
       break;
 
-    case "ask-edit-critical-limit": {
-      const { uuid, key, unit, limits, side } = message.data;
-      if (side !== "low" && side !== "high") break;
-      createEditRangeWindow<number | null>(
-        window,
-        [limits.low ?? null, limits.high ?? null],
-        (range) =>
-          sendMessage(window, "edit-trackside-limits", {
-            uuid,
-            key,
-            limits: { low: range[0] ?? undefined, high: range[1] ?? undefined }
-          }),
-        { field: key, unit, side }
-      );
-      break;
-    }
-
     case "ask-edit-axis":
       {
-        let legend: string = message.data.legend;
+        const prompt = message.data;
+        const legend = prompt.legend;
         const editAxisMenu = new Menu();
 
         if (legend !== "discrete") {
           // Left and right controls
-          let lockedRange: [number, number] | null = message.data.lockedRange;
-          let autoUnitGroup: string | "none" | "inconsistent" = message.data.autoUnitGroup;
-          let autoUnitSelected: string | null = message.data.autoUnitSelected;
-          let autoUnitDefault: string | null = message.data.autoUnitDefault;
-          let unitConversion: Units.UIUnitOptions = message.data.unitConversion;
-          let filter: LineGraphFilter = message.data.filter;
+          let lockedRange: [number, number] | null = prompt.lockedRange;
+          let autoUnitGroup: string | "none" | "inconsistent" = prompt.autoUnitGroup;
+          let autoUnitSelected: string | null = prompt.autoUnitSelected;
+          let autoUnitDefault: string | null = prompt.autoUnitDefault;
+          let unitConversion: Units.UIUnitOptions = prompt.unitConversion;
+          let filter: LineGraphFilter = prompt.filter;
 
           editAxisMenu.append(
             new MenuItem({
@@ -1223,7 +1245,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       if (tab === undefined) break;
       const previous = tab.latest;
       if (patch && (previous === undefined || previous.revision !== baseRevision)) break;
-      const latest = {
+      const latest: SatelliteRender = {
         command: patch && previous ? applyTracksidePatch(previous.command as TracksideRendererCommand, patch) : command,
         title,
         revision
@@ -1232,11 +1254,11 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       tab.latest = latest;
       tab.windows.forEach((satellite) => {
         if (!satellite.isVisible()) return;
-        const update =
-          patch && deliveredSatelliteRevisions.get(satellite) === baseRevision
+        const update: SatelliteRender =
+          patch && baseRevision !== undefined && deliveredSatelliteRevisions.get(satellite) === baseRevision
             ? { patch, baseRevision, title, revision }
             : latest;
-        if (sendMessage(satellite, "render", update)) deliveredSatelliteRevisions.set(satellite, revision);
+        if (sendToSatellite(satellite, "render", update)) deliveredSatelliteRevisions.set(satellite, revision);
       });
       break;
     }
@@ -1310,9 +1332,11 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       }
       break;
 
-    default:
-      console.warn("Unknown message from hub renderer process", message);
+    default: {
+      const unknown: never = message;
+      console.warn("Unknown message from hub renderer process", unknown);
       break;
+    }
   }
 }
 
@@ -2358,7 +2382,7 @@ function createSatellite({
     satellite.webContents.postMessage("port", null, [port1]);
     windowPorts[satellite.id] = port2;
     port2.on("message", (event) => {
-      let message: NamedMessage = event.data;
+      const message = event.data as NamedMessage<SatelliteToMain>;
       switch (message.name) {
         case "set-aspect-ratio":
           let aspectRatio = message.data.aspectRatio;
@@ -2409,18 +2433,25 @@ function createSatellite({
           shell.openExternal(message.data);
           break;
 
+        case "error":
+        case "export-console":
+          // Not handled for pop-outs yet
+          console.warn("Unhandled message from satellite renderer process", message);
+          break;
+
         default:
-          console.warn("Unknown message from satellite renderer process", message);
+          const unknown: never = message;
+          console.warn("Unknown message from satellite renderer process", unknown);
           break;
       }
     });
     port2.start();
-    sendMessage(satellite, "set-battery", powerMonitor.isOnBatteryPower());
+    sendToSatellite(satellite, "set-battery", powerMonitor.isOnBatteryPower());
     const rendererState = (firstLoad ? undefined : stateTracker.getRendererState(satellite)) ?? state?.state;
     if (rendererState !== undefined) {
-      sendMessage(satellite, "restore-state", rendererState);
+      sendToSatellite(satellite, "restore-state", rendererState);
     } else {
-      sendMessage(satellite, "set-type", type);
+      sendToSatellite(satellite, "set-type", type);
     }
     sendAllPreferences();
     replaySatelliteRender(satellite, tab);
@@ -2431,8 +2462,8 @@ function createSatellite({
     shell.openExternal(details.url);
     return { action: "deny" };
   });
-  powerMonitor.on("on-ac", () => sendMessage(satellite, "set-battery", false));
-  powerMonitor.on("on-battery", () => sendMessage(satellite, "set-battery", true));
+  powerMonitor.on("on-ac", () => sendToSatellite(satellite, "set-battery", false));
+  powerMonitor.on("on-battery", () => sendToSatellite(satellite, "set-battery", true));
 
   tab.windows.add(satellite);
   satelliteWindows.add(satellite);
@@ -2597,7 +2628,7 @@ function openSourceListHelp(parentWindow: Electron.BrowserWindow, config: Source
     port2.start();
 
     // Init messages
-    sendMessage(helpWindow, "set-config", config);
+    sendToHelp(helpWindow, "set-config", config);
     sendAllPreferences();
   });
   helpWindow.loadFile(path.join(__dirname, "../www/sourceListHelp.html"));

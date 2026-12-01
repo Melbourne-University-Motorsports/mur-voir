@@ -8,6 +8,7 @@
 import { DEFAULT_LAYOUTS } from "../shared/DefaultLayouts";
 import { TabState, TabsState } from "../shared/HubState";
 import LineGraphFilter from "../shared/LineGraphFilter";
+import { SatelliteUpdate, VideoData } from "../shared/MainMessages";
 import { RenderGuard, inlineStatus } from "../shared/RenderGuard";
 import { SATELLITE_TABS, SatelliteEncoding } from "../shared/SatelliteTabs";
 import TabType, {
@@ -732,7 +733,7 @@ export default class Tabs {
     }
     const saved = encoding ? command : JSON.stringify(command);
     if (last !== undefined && last.command === saved && last.title === title) return;
-    let update: object = { command };
+    let update: Omit<SatelliteUpdate, "uuid" | "title" | "revision"> = { command };
     if (encoding && last) {
       const patch = encoding.diff(last.command, saved);
       if (patch !== null) {
@@ -1117,7 +1118,7 @@ export default class Tabs {
   /** Adjusts the locked range and unit conversion for an axis on the selected tab. */
   editAxis(
     legend: string,
-    lockedRange: [number, number] | null,
+    lockedRange: [number, number] | [null, null] | null,
     unitConversion: Units.UIUnitOptions,
     filter: LineGraphFilter
   ) {
@@ -1142,7 +1143,7 @@ export default class Tabs {
   }
 
   /** Sends video data to all tabs that take it. */
-  processVideoData(data: unknown) {
+  processVideoData(data: VideoData) {
     this.tabList.forEach((tab) => tab.controller.processVideoData?.(data));
   }
 

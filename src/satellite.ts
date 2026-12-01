@@ -5,7 +5,8 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import NamedMessage from "./shared/NamedMessage";
+import { MainToSatellite, SatelliteRender } from "./shared/MainMessages";
+import { NamedMessage } from "./shared/NamedMessage";
 import Preferences from "./shared/Preferences";
 import { RenderGuard, inlineStatus } from "./shared/RenderGuard";
 import { SATELLITE_TABS } from "./shared/SatelliteTabs";
@@ -32,7 +33,6 @@ declare global {
     preferences: Preferences | null;
     isBattery: boolean;
     selection: Selection;
-    sendMainMessage: (name: string, data?: any) => void;
   }
 }
 
@@ -60,11 +60,8 @@ function updateVisualizer() {
   renderer = SATELLITE_TABS[type].createRenderer(document.getElementById(rendererTemplateId(type)) as HTMLElement);
 }
 
-window.sendMainMessage = (name: string, data?: any) => {
-  if (messagePort !== null) {
-    let message: NamedMessage = { name: name, data: data };
-    messagePort.postMessage(message);
-  }
+window.sendMainMessage = (name: string, data?: unknown) => {
+  messagePort?.postMessage({ name, data });
 };
 
 window.addEventListener("sector-zoom", (event) => {
@@ -75,7 +72,7 @@ window.addEventListener("message", (event) => {
   if (event.data === "port") {
     messagePort = event.ports[0];
     messagePort.onmessage = (event) => {
-      let message: NamedMessage = event.data;
+      const message = event.data as NamedMessage<MainToSatellite>;
       switch (message.name) {
         case "set-preferences":
           window.preferences = message.data;
@@ -102,17 +99,18 @@ window.addEventListener("message", (event) => {
           scheduleSaveState();
           break;
 
-        case "render":
+        case "render": {
+          const frame: SatelliteRender = message.data;
           // A replayed revision (window shown or restored) is already on screen
-          if (message.data.revision !== undefined && message.data.revision === lastRevision) break;
-          const patch = message.data.patch;
+          if (frame.revision !== undefined && frame.revision === lastRevision) break;
+          const patch = frame.patch;
           // Only a tab with a satellite encoding sends patches, each against the command drawn before it
           const encoding = type !== null ? SATELLITE_TABS[type]?.encoding : undefined;
-          if (patch && (!encoding || lastCommand === null || lastRevision !== message.data.baseRevision)) break;
-          lastRevision = message.data.revision;
+          if (patch && (!encoding || lastCommand === null || lastRevision !== frame.baseRevision)) break;
+          lastRevision = frame.revision;
           // Update title
           let titleElement = document.getElementsByTagName("title")[0] as HTMLElement;
-          let newTitle = message.data.title;
+          let newTitle = frame.title;
           if (newTitle !== title) {
             titleElement.innerHTML =
               (type !== null ? getTabIcon(type) + " " : "") + htmlEncode(newTitle) + " &mdash; mur-voir";
@@ -122,7 +120,7 @@ window.addEventListener("message", (event) => {
           // Render frame
           // Commands change a visualizer's saved state only when it first draws; input covers the rest
           if (lastCommand === null) scheduleSaveState();
-          lastCommand = patch ? encoding!.apply(lastCommand, patch) : message.data.command;
+          lastCommand = patch ? encoding!.apply(lastCommand, patch) : frame.command;
           if (renderer) {
             guardedRender(() => renderer!.render(lastCommand, patch));
             let aspectRatio = renderer.getAspectRatio();
@@ -131,9 +129,11 @@ window.addEventListener("message", (event) => {
           }
           break;
 
-        default:
-          console.warn("Unknown message from main process", message);
+        default: {
+          const unknown: never = message;
+          console.warn("Unknown message from main process", unknown);
           break;
+        }
       }
     };
   }

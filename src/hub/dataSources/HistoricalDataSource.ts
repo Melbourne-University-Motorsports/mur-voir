@@ -5,6 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { HistoricalData } from "../../shared/MainMessages";
 import Log from "../../shared/log/Log";
 import LogField from "../../shared/log/LogField";
 import {
@@ -175,17 +176,15 @@ export class HistoricalDataSource {
   }
 
   /** Processes a message from the main process. */
-  handleMainMessage(message: any) {
+  handleMainMessage(message: HistoricalData) {
     if (message.uuid !== this.UUID) {
       this.childSources.forEach((child) => child.handleMainMessage(message));
       return;
     }
 
-    if (message.csvRead) {
-      this.worker?.postMessage(
-        { type: "csvRead", ...message.csvRead },
-        message.csvRead.data ? [message.csvRead.data.buffer] : []
-      );
+    if ("csvRead" in message) {
+      const read = message.csvRead;
+      this.worker?.postMessage({ type: "csvRead", ...read }, "data" in read ? [read.data.buffer] : []);
       return;
     }
     if (this.status !== HistoricalDataSourceStatus.Reading) return;

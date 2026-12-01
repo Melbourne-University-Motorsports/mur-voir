@@ -400,7 +400,7 @@ export default class LineGraphController implements TabController {
   /** Adjusts the locked range and unit conversion for an axis. */
   editAxis(
     legend: string,
-    lockedRange: [number, number] | null,
+    lockedRange: [number, number] | [null, null] | null,
     unitConversion: Units.UIUnitOptions,
     filter: LineGraphFilter
   ) {
