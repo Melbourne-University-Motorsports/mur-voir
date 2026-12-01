@@ -14,6 +14,7 @@ import { CarDynamicsRendererCommand } from "../../shared/renderers/CarDynamicsRe
 import { Orientation } from "../../shared/renderers/Field2dRenderer";
 import { Units } from "../../shared/units";
 import { clampValue, createUUID } from "../../shared/util";
+import LayoutStore from "../LayoutStore";
 import SourceList from "../SourceList";
 import CarDynamicsController_Config from "./CarDynamicsController_Config";
 import { numberPreview, sourceNumberAt } from "./DbcFields";
@@ -25,10 +26,11 @@ const G_CIRCLE_FULL_SCALE = 2;
 export default class CarDynamicsController implements TabController {
   UUID = createUUID();
 
-  // Last valid values of the tab settings, so unfinished input text never reaches a command or layout
+  // Last valid values of the tab settings, so unfinished input text never reaches a command or layout.
+  // Wheel radius and steering ratio are the car profile's, shared with every tab.
   private damperRange = 50;
-  private wheelRadius = 0.203;
-  private steeringRatio = 3.827;
+  private syncedVersion = -1;
+  private unsubscribe = () => {};
   private DAMPER_RANGE: HTMLInputElement;
   private MAX_SPEED: HTMLInputElement;
   private WHEEL_RADIUS: HTMLInputElement;
@@ -40,7 +42,10 @@ export default class CarDynamicsController implements TabController {
   private sourceList: SourceList;
   private orientation = Orientation.DEG_90;
 
-  constructor(root: HTMLElement) {
+  constructor(
+    root: HTMLElement,
+    private layout = new LayoutStore()
+  ) {
     this.sourceList = new SourceList(
       root.firstElementChild as HTMLElement,
       CarDynamicsController_Config,
@@ -59,26 +64,24 @@ export default class CarDynamicsController implements TabController {
 
     // Enforce ranges
     this.damperRange = Number(this.DAMPER_RANGE.value);
-    this.wheelRadius = Number(this.WHEEL_RADIUS.value);
-    this.steeringRatio = Number(this.STEERING_RATIO.value);
+    this.syncInputs(true);
+    this.unsubscribe = layout.subscribe(() => this.syncInputs());
     this.DAMPER_RANGE.addEventListener("change", () => {
       if (!Number.isFinite(Number(this.DAMPER_RANGE.value)) || Number(this.DAMPER_RANGE.value) <= 0)
         this.DAMPER_RANGE.value = this.damperRange.toString();
       else this.damperRange = Number(this.DAMPER_RANGE.value);
     });
     this.WHEEL_RADIUS.addEventListener("change", () => {
-      if (!Number.isFinite(Number(this.WHEEL_RADIUS.value)) || Number(this.WHEEL_RADIUS.value) <= 0)
-        this.WHEEL_RADIUS.value = "0.203";
-      this.wheelRadius = Number(this.WHEEL_RADIUS.value);
+      this.layout.setCar({ wheelRadius: Number(this.WHEEL_RADIUS.value) });
+      this.syncInputs(true);
     });
     this.MAX_SPEED.addEventListener("change", () => {
       if (!Number.isFinite(Number(this.MAX_SPEED.value)) || Number(this.MAX_SPEED.value) <= 0)
         this.MAX_SPEED.value = "0.1";
     });
     this.STEERING_RATIO.addEventListener("change", () => {
-      if (!Number.isFinite(Number(this.STEERING_RATIO.value)) || Number(this.STEERING_RATIO.value) <= 0)
-        this.STEERING_RATIO.value = "3.827";
-      this.steeringRatio = Number(this.STEERING_RATIO.value);
+      this.layout.setCar({ steeringRatio: Number(this.STEERING_RATIO.value) });
+      this.syncInputs(true);
     });
     this.SIZE_X.addEventListener("change", () => {
       if (!Number.isFinite(Number(this.SIZE_X.value)) || Number(this.SIZE_X.value) <= 0) this.SIZE_X.value = "0.1";
@@ -100,8 +103,24 @@ export default class CarDynamicsController implements TabController {
     });
   }
 
+  /** Shows the car profile, including edits made in another tab. An input being typed in keeps its text. */
+  private syncInputs(edited = false) {
+    if (!edited && this.syncedVersion === this.layout.version) return;
+    const car = this.layout.getCar();
+    let typing = false;
+    for (const [input, value] of [
+      [this.WHEEL_RADIUS, car.wheelRadius],
+      [this.STEERING_RATIO, car.steeringRatio]
+    ] as const) {
+      if (edited || document.activeElement !== input) input.value = value.toString();
+      else typing = true;
+    }
+    if (!typing) this.syncedVersion = this.layout.version;
+  }
+
   dispose() {
     this.sourceList.stop();
+    this.unsubscribe();
   }
 
   saveState(): unknown {
@@ -109,8 +128,6 @@ export default class CarDynamicsController implements TabController {
       sources: this.sourceList.getState(),
       maxSpeed: Number(this.MAX_SPEED.value),
       damperRange: this.damperRange,
-      wheelRadius: this.wheelRadius,
-      steeringRatio: this.steeringRatio,
       sizeX: Number(this.SIZE_X.value),
       sizeY: Number(this.SIZE_Y.value),
       orientation: this.orientation
@@ -134,15 +151,6 @@ export default class CarDynamicsController implements TabController {
       this.sourceList.setState(state.sources as SourceListState);
     }
     if (
-      "wheelRadius" in state &&
-      typeof state.wheelRadius === "number" &&
-      Number.isFinite(state.wheelRadius) &&
-      state.wheelRadius > 0
-    ) {
-      this.WHEEL_RADIUS.value = state.wheelRadius.toString();
-    }
-    this.wheelRadius = Number(this.WHEEL_RADIUS.value);
-    if (
       "maxSpeed" in state &&
       typeof state.maxSpeed === "number" &&
       Number.isFinite(state.maxSpeed) &&
@@ -150,15 +158,8 @@ export default class CarDynamicsController implements TabController {
     ) {
       this.MAX_SPEED.value = state.maxSpeed.toString();
     }
-    if (
-      "steeringRatio" in state &&
-      typeof state.steeringRatio === "number" &&
-      Number.isFinite(state.steeringRatio) &&
-      state.steeringRatio > 0
-    ) {
-      this.STEERING_RATIO.value = state.steeringRatio.toString();
-    }
-    this.steeringRatio = Number(this.STEERING_RATIO.value);
+    // Wheel radius and steering ratio are the layout's, which restores before the tabs.
+    this.syncInputs(true);
     if ("sizeX" in state && typeof state.sizeX === "number" && Number.isFinite(state.sizeX) && state.sizeX > 0) {
       this.SIZE_X.value = state.sizeX.toString();
     }
@@ -178,6 +179,7 @@ export default class CarDynamicsController implements TabController {
 
   refresh(): void {
     this.sourceList.refresh();
+    this.syncInputs();
   }
 
   newAssets(): void {}
@@ -191,6 +193,8 @@ export default class CarDynamicsController implements TabController {
   }
 
   getCommand(): CarDynamicsRendererCommand {
+    this.syncInputs();
+    const car = this.layout.getCar();
     let time = window.selection.getRenderTime();
     if (time === null) time = window.log.getTimestampRange()[1];
 
@@ -206,7 +210,7 @@ export default class CarDynamicsController implements TabController {
       const unit = key === undefined ? null : window.log.getUnit(key);
       if (unit !== null && Units.GROUP_BY_UNIT[unit] === Units.GROUP_BY_UNIT["radians/second"]) {
         const angular = read(slot, "radians/second");
-        return angular === null ? null : Units.convert(angular * this.wheelRadius, "meters/second", "kilometers/hour");
+        return angular === null ? null : Units.convert(angular * car.wheelRadius, "meters/second", "kilometers/hour");
       }
       return read(slot, "kilometers/hour");
     };
@@ -214,7 +218,7 @@ export default class CarDynamicsController implements TabController {
     let speedFR = wheelSpeed("speedFR");
     let moduleVelocities: CarDynamicsRendererCommand["moduleVelocities"] = [];
     if (steering !== null || speedFL !== null || speedFR !== null) {
-      let roadWheelAngle = steering === null ? null : ((steering / this.steeringRatio) * Math.PI) / 180;
+      let roadWheelAngle = steering === null ? null : ((steering / car.steeringRatio) * Math.PI) / 180;
       let normalize = (speed: number | null) =>
         speed === null ? null : clampValue(speed / Number(this.MAX_SPEED.value), -1, 1);
       moduleVelocities.push({

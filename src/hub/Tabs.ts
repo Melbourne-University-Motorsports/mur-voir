@@ -7,6 +7,7 @@
 
 import { DEFAULT_LAYOUTS } from "../shared/DefaultLayouts";
 import { TabState, TabsState } from "../shared/HubState";
+import { LayoutState, migrateLayoutState } from "../shared/LayoutState";
 import LineGraphFilter from "../shared/LineGraphFilter";
 import { RenderGuard, inlineStatus } from "../shared/RenderGuard";
 import TabType, { filterRestorableTabs, getDefaultTabTitle, getTabIcon } from "../shared/TabType";
@@ -49,7 +50,7 @@ import VideoController from "./controllers/VideoController";
 import { setHidden, setRootProperty, setStyle, setText } from "../shared/domWrite";
 import LapRenderer from "../shared/renderers/LapRenderer";
 import { invalidateFrames, isInteractive, requestFrame } from "./FrameScheduler";
-import { lapService } from "./LapService";
+import LayoutStore from "./LayoutStore";
 import {
   isMobileControlsOpen,
   isMobileLayout,
@@ -58,6 +59,7 @@ import {
   setMobileCloseConfirm,
   setMobileControlsOpen
 } from "./MobileLayout";
+import type Session from "./Session";
 import SourceList from "./SourceList";
 import LapController from "./controllers/LapController";
 
@@ -120,6 +122,8 @@ export default class Tabs {
   private lastControlsLayout = "";
   private shownTabsRevision = 0;
   private lapTabs = new Set<TabController>();
+  /** The car profile, channel limits and lap setup that every tab of this layout shares. */
+  readonly layout = new LayoutStore();
   private activeSatellites: string[] = [];
   /** Satellites redraw from every command, so commands go out only when they change, and at most this often. */
   private SATELLITE_INTERVAL_MS = 100;
@@ -135,7 +139,7 @@ export default class Tabs {
   private readonly SATELLITE_SESSION = Math.random().toString(36).slice(2);
   private fieldDragHover: { index: number; timer: number } | null = null;
 
-  constructor() {
+  constructor(private session: Session) {
     // Set up tab configs
     this.FIXED_CONTROL_HEIGHTS.set(TabType.Documentation, 0);
     this.FIXED_CONTROL_HEIGHTS.set(TabType.LineGraph, undefined);
@@ -426,7 +430,7 @@ export default class Tabs {
 
     // Add timeline
     this.timeline = new Timeline(this.TIMELINE_CONTAINER);
-    this.setTimelineBandSupplier(() => lapService.bands());
+    this.setTimelineBandSupplier(() => this.layout.laps.bands());
 
     const alertElement = document.createElement("div");
     alertElement.className = "trackside-alerts";
@@ -445,7 +449,8 @@ export default class Tabs {
             alertElement,
             this.tabList.flatMap(({ controller }) =>
               controller instanceof TracksideController ? [controller.getAlertConfiguration()] : []
-            )
+            ),
+            this.session
           );
         }
         this.tabsScrollSensor.periodic();
@@ -634,11 +639,13 @@ export default class Tabs {
    * Documentation tab is skipped (the hub keeps exactly one) and each tab gets a fresh controller
    * UUID, so adding the same layout twice doesn't share satellites or log subscriptions.
    */
-  appendState(state: TabsState) {
+  appendState(state: TabsState, layout?: Partial<LayoutState>) {
     const tabs = filterRestorableTabs(state.tabs, state.selected).tabs.filter(
       (tab) => tab.type !== TabType.Documentation
     );
     if (tabs.length === 0) return;
+    // The open layout keeps its car and lap setup. Fields it has no limits for take the added layout's.
+    this.layout.addLimits(migrateLayoutState(layout, tabs).channels);
     const first = this.tabList.length;
     tabs.forEach((tabState) => {
       this.selectedTab = this.tabList.length - 1;
@@ -650,8 +657,12 @@ export default class Tabs {
     this.updateControlsHeight();
   }
 
-  /** Restores to the provided state. */
-  restoreState(state: TabsState) {
+  /**
+   * Restores to the provided state. The layout state comes first, so each tab reads it as it restores.
+   * A layout saved before layout-level state is lifted from its tabs.
+   */
+  restoreState(state: TabsState, layout?: Partial<LayoutState>) {
+    this.layout.restore(migrateLayoutState(layout, state.tabs));
     this.tabList.forEach((tab) => {
       tab.controller.dispose?.();
       tab.renderer.dispose?.();
@@ -818,7 +829,7 @@ export default class Tabs {
     const keys = new Set<string>();
     const byTab = new Map<Tabs["tabList"][number], Set<string>>();
     shown.forEach(({ tab }) => {
-      const fields = [...tab.controller.getActiveFields(), ...(this.showsLaps(tab) ? lapService.fields() : [])];
+      const fields = [...tab.controller.getActiveFields(), ...(this.showsLaps(tab) ? this.layout.laps.fields() : [])];
       const related = new Set<string>();
       fields.forEach((field) => {
         for (let key = field; key.length > 0 && !related.has(key); key = key.substring(0, key.lastIndexOf("/"))) {
@@ -849,7 +860,7 @@ export default class Tabs {
   getActiveFields(onlyVisible = false): Set<string> {
     const tabs = onlyVisible ? this.getShownTabs().map(({ tab }) => tab) : this.tabList;
     const hasLapView = this.lapTabs.size > 0;
-    let activeFields = new Set<string>([...this.getDbcFields(), ...(hasLapView ? lapService.fields() : [])]);
+    let activeFields = new Set<string>([...this.getDbcFields(), ...(hasLapView ? this.layout.laps.fields() : [])]);
     tabs.forEach((tab) => {
       tab.controller.getActiveFields().forEach((field) => {
         activeFields.add(field);
@@ -870,9 +881,9 @@ export default class Tabs {
     return activeFields;
   }
 
-  editTracksideLimits(uuid: string, key: string, limits: { low?: number; high?: number }) {
-    const controller = this.tabList.find((tab) => tab.controller.UUID === uuid)?.controller;
-    if (controller instanceof TracksideController) controller.limits[key] = limits;
+  /** Limits are the channel's, so an edit from any Trackside tile shows in every tab. */
+  editChannelLimits(key: string, limits: { low?: number; high?: number }) {
+    this.layout.setLimits(key, limits);
   }
 
   /** Toggles the visibility of the tab controls. */
@@ -922,7 +933,7 @@ export default class Tabs {
         renderer = new DocumentationRenderer(rendererElement);
         break;
       case TabType.LineGraph:
-        const lineGraph = new LineGraphController(controlsElement);
+        const lineGraph = new LineGraphController(controlsElement, this.layout.laps);
         lineGraph.onLapModeChanged = () => {
           if (lineGraph.getLapMode() === "time") this.lapTabs.delete(lineGraph);
           else this.lapTabs.add(lineGraph);
@@ -952,11 +963,11 @@ export default class Tabs {
         renderer = new VideoRenderer(rendererElement);
         break;
       case TabType.Cells:
-        controller = new CellsController(controlsElement);
+        controller = new CellsController(controlsElement, this.layout);
         renderer = new CellsRenderer(rendererElement);
         break;
       case TabType.Trackside:
-        controller = new TracksideController(controlsElement);
+        controller = new TracksideController(controlsElement, this.layout);
         renderer = new TracksideRenderer(rendererElement, (from, to) =>
           (controller as TracksideController).reorderTiles(from, to)
         );
@@ -966,16 +977,16 @@ export default class Tabs {
         renderer = new PointsRenderer(rendererElement);
         break;
       case TabType.DriverInputs:
-        controller = new DriverInputsController(controlsElement);
+        controller = new DriverInputsController(controlsElement, this.layout);
         renderer = new DriverInputsRenderer(rendererElement);
         break;
       case TabType.CarDynamics:
-        controller = new CarDynamicsController(controlsElement);
+        controller = new CarDynamicsController(controlsElement, this.layout);
         renderer = new CarDynamicsRenderer(rendererElement);
         break;
       case TabType.TrackMap:
       case TabType.Laps:
-        controller = new LapController(rendererElement, type === TabType.TrackMap, controlsElement);
+        controller = new LapController(rendererElement, type === TabType.TrackMap, controlsElement, this.layout);
         renderer = new LapRenderer(rendererElement);
         break;
       case TabType.Metadata:

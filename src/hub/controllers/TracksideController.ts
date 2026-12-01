@@ -12,7 +12,6 @@ import { SourceListItemState, SourceListState } from "../../shared/SourceListCon
 import {
   dbcDefinition,
   isTracksideLive,
-  Limits,
   limitUnit,
   sameTracksideTile,
   tileLabel,
@@ -21,6 +20,7 @@ import {
 } from "../../shared/Trackside";
 import { createUUID } from "../../shared/util";
 import { isTextFrame } from "../FrameScheduler";
+import LayoutStore from "../LayoutStore";
 import SourceList from "../SourceList";
 import type { TracksideAlertSource } from "../TracksideAlerts";
 import LineGraphController from "./LineGraphController";
@@ -66,7 +66,6 @@ export function tracksideGraphSources(sources: SourceListState) {
 
 export default class TracksideController implements TabController {
   UUID = createUUID();
-  limits: { [logKey: string]: Limits } = {};
   private sourceList: SourceList;
   private graphController: LineGraphController;
   private graphSources = "";
@@ -92,7 +91,11 @@ export default class TracksideController implements TabController {
     }
   >();
 
-  constructor(root: HTMLElement) {
+  /** Limits are the layout's, keyed by field, so every tab and the alert strip share them. */
+  constructor(
+    root: HTMLElement,
+    private layout = new LayoutStore()
+  ) {
     // Use the stock graph pipeline for units, gaps and axes.
     const graphRoot = document.createElement("div");
     for (const axis of ["left", "right", "discrete"]) {
@@ -100,37 +103,29 @@ export default class TracksideController implements TabController {
       element.className = "line-graph-" + axis;
       graphRoot.append(element);
     }
-    this.graphController = new LineGraphController(graphRoot);
+    this.graphController = new LineGraphController(graphRoot, layout.laps);
     this.sourceList = new SourceList(root.firstElementChild as HTMLElement, TracksideController_Config, []);
     this.sourceList.getCriticalLimits = (key) => ({
       uuid: this.UUID,
       unit: limitUnit(window.log.getChannelProfile(key)),
-      limits: this.limits[key] ?? {}
+      limits: layout.getLimits(key) ?? {}
     });
     // Limits follow a tile when the DBC fallback moves it, e.g. from a cellular path to an MF4 key.
-    this.sourceList.onFieldRemapped = (from, to) => this.moveLimits(from, to);
+    this.sourceList.onFieldRemapped = (from, to) => layout.moveLimits(from, to);
   }
   dispose() {
     this.sourceList.stop();
     this.graphController.dispose();
   }
-  /** Moves a tile's limits to its new key, unless that key already has its own. */
-  moveLimits(from: string, to: string) {
-    if (!(from in this.limits) || to in this.limits) return;
-    this.limits[to] = this.limits[from];
-    delete this.limits[from];
-  }
   reorderTiles(from: number, to: number) {
     this.sourceList.setState(reorderTiles(this.sourceList.getState(), from, to));
   }
   saveState() {
-    return { sources: this.sourceList.getState(), limits: this.limits };
+    return { sources: this.sourceList.getState() };
   }
   restoreState(state: unknown) {
     if (typeof state !== "object" || state === null) return;
-    // Limits first: setting the sources can re-point tiles, which moves their limits.
-    if ("limits" in state && typeof state.limits === "object" && state.limits !== null)
-      this.limits = { ...(state.limits as typeof this.limits) };
+    // The layout restores its limits before the tabs, so a re-pointed tile moves them here.
     if ("sources" in state) this.sourceList.setState(state.sources as SourceListState);
   }
   refresh() {
@@ -146,7 +141,7 @@ export default class TracksideController implements TabController {
       sources.length === this.alertConfig.length &&
       sources.every(({ logKey, dbcSignal }, index) => {
         const entry = this.alertConfig[index];
-        const limits = this.limits[logKey];
+        const limits = this.layout.getLimits(logKey);
         return (
           entry.key === logKey &&
           entry.dbcSignal === dbcSignal &&
@@ -159,8 +154,8 @@ export default class TracksideController implements TabController {
     return (this.alertConfig = sources.map(({ logKey, dbcSignal }) => ({
       key: logKey,
       dbcSignal,
-      low: this.limits[logKey]?.low,
-      high: this.limits[logKey]?.high
+      low: this.layout.getLimits(logKey)?.low,
+      high: this.layout.getLimits(logKey)?.high
     })));
   }
 
@@ -176,7 +171,7 @@ export default class TracksideController implements TabController {
   getCommand(): TracksideRendererCommand {
     const liveTime = window.selection.getCurrentLiveTime();
     const time = liveTime ?? window.log.getTimestampRange()[1];
-    const summary = window.liveStatus?.getLiveStatus();
+    const summary = window.session.liveStatus?.getLiveStatus();
     const liveEdge = isTracksideLive(summary, liveTime, time);
     const sources = this.sourceList.getState();
     const graphSources = JSON.stringify(sources.filter((source) => source.options.showInGraph === "true"));
@@ -209,7 +204,7 @@ export default class TracksideController implements TabController {
   private getTile(
     source: SourceListItemState,
     time: number,
-    summary: ReturnType<NonNullable<typeof window.liveStatus>["getLiveStatus"]> | undefined
+    summary: ReturnType<NonNullable<typeof window.session.liveStatus>["getLiveStatus"]> | undefined
   ) {
     const { logKey, dbcSignal } = source;
     const log = window.log;
@@ -219,11 +214,11 @@ export default class TracksideController implements TabController {
     const sampleTime = Math.min(time, field?.getTimestamp(field.getTimestampCount() - 1) ?? -Infinity);
     const metadata = log.getMetadataString(logKey);
     const profile = log.getChannelProfile(logKey);
-    const limits = this.limits[logKey];
-    const freshness = summary ? window.liveStatus!.getFieldFreshness(logKey) : null;
+    const limits = this.layout.getLimits(logKey);
+    const freshness = summary ? window.session.liveStatus!.getFieldFreshness(logKey) : null;
     const age =
       summary?.backend === "connected" && (freshness === "stale" || freshness === "offline")
-        ? window.liveStatus!.getFieldAge(logKey)
+        ? window.session.liveStatus!.getFieldAge(logKey)
         : null;
     const freshnessKey = summary ? [summary.backend, summary.hasFreshData, freshness, age?.toFixed(1)].join("|") : "";
     const previous = this.tiles.get(source);

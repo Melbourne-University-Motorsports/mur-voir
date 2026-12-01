@@ -12,12 +12,12 @@ import {
   LineGraphController_DiscreteConfig,
   LineGraphController_NumericConfig
 } from "../src/hub/controllers/LineGraphController_Config";
-import TracksideController from "../src/hub/controllers/TracksideController";
 import TracksideController_Config from "../src/hub/controllers/TracksideController_Config";
 import { BUNDLED_DBCS } from "../src/hub/dataSources/can/BundledDBCs";
 import { parseDBC } from "../src/hub/dataSources/can/DBC";
 import { isLiveSentinel } from "../src/hub/dataSources/mur/LiveSentinels";
 import { createField, writeValue } from "../src/hub/dataSources/mur/MURLogAdapter";
+import LayoutStore from "../src/hub/LayoutStore";
 import SourceList from "../src/hub/SourceList";
 import { DEFAULT_LAYOUTS, getDefaultLayout, isLayoutOpen } from "../src/shared/DefaultLayouts";
 import { channelProfile, convertChannelValue } from "../src/shared/display/ChannelProfile";
@@ -115,12 +115,17 @@ test("every default layout field is a cellular path whose DBC signal exists on t
   assert.ok(count >= 90, String(count));
 });
 
-test("default layout limits belong to tiles in the same tab", () => {
-  for (const tab of getDefaultLayout("default")!.state.tabs.tabs) {
-    const limits = (tab.controller as any)?.limits ?? {};
-    const keys = new Set(sources(tab.controller).map((item) => item.logKey));
-    for (const key of Object.keys(limits)) assert.ok(keys.has(key), key);
-  }
+test("default layout limits are the layout's and belong to Trackside tiles", () => {
+  const state = getDefaultLayout("default")!.state;
+  const keys = new Set(
+    state.tabs.tabs
+      .filter((tab) => tab.type === TabType.Trackside)
+      .flatMap((tab) => sources(tab.controller).map((item) => item.logKey))
+  );
+  const limits = Object.keys(state.layout?.channels ?? {});
+  assert.ok(limits.length >= 4);
+  for (const key of limits) assert.ok(keys.has(key), key);
+  for (const tab of state.tabs.tabs) assert.equal((tab.controller as any)?.limits, undefined, "tabs carry no limits");
 });
 
 const sentinelDescriptor = (signal: string, message: string, unit: string): SignalDescriptor => ({
@@ -206,22 +211,23 @@ test("a DBC fallback re-point reports the old and new keys, and Trackside limits
   list.updateItem = () => {};
   list.updatePreview = () => {};
 
-  const controller: TracksideController = Object.assign(Object.create(TracksideController.prototype), {
-    limits: { [cellular]: { low: 2.5 } }
-  });
+  const layout = new LayoutStore();
+  layout.setLimits(cellular, { low: 2.5 });
   const moves: string[][] = [];
   list.onFieldRemapped = (from: string, to: string) => {
     moves.push([from, to]);
-    controller.moveLimits(from, to);
+    layout.moveLimits(from, to);
   };
   list.refresh();
   assert.deepEqual(moves, [[cellular, "ENNOID/ENNOID_CellVoltageMin"]]);
-  assert.deepEqual(controller.limits, { "ENNOID/ENNOID_CellVoltageMin": { low: 2.5 } });
+  assert.deepEqual(layout.save().channels, { "ENNOID/ENNOID_CellVoltageMin": { low: 2.5 } });
 
   // A limit already set on the new key wins.
-  controller.limits = { a: { low: 1 }, b: { low: 2 } };
-  controller.moveLimits("a", "b");
-  assert.deepEqual(controller.limits, { a: { low: 1 }, b: { low: 2 } });
+  layout.setLimits("a", { low: 1 });
+  layout.setLimits("b", { low: 2 });
+  layout.moveLimits("a", "b");
+  assert.deepEqual(layout.getLimits("a"), { low: 1 });
+  assert.deepEqual(layout.getLimits("b"), { low: 2 });
 });
 
 test("the ?layout= link skips a layout whose tabs are already open, the menu always adds", () => {

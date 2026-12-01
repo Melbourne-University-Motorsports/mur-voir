@@ -10,6 +10,7 @@ import { SourceListConfig, SourceListState } from "../../shared/SourceListConfig
 import { isTracksideLive } from "../../shared/Trackside";
 import { Units } from "../../shared/units";
 import { createUUID } from "../../shared/util";
+import LayoutStore from "../LayoutStore";
 import SourceList from "../SourceList";
 import TabController from "./TabController";
 
@@ -33,19 +34,27 @@ const sourceConfig = (title: string): SourceListConfig => ({
   ]
 });
 
-type CellsState = Record<CellsMode, { sources: SourceListState; options: CellsOptions }>;
+/** Segment sizes and limits belong to the layout, so a tab saves only its sources and locked range. */
+type CellsState = Record<CellsMode, { sources: SourceListState; options: Pick<CellsOptions, "lockedRange"> }>;
 
 export default class CellsController implements TabController {
   UUID = createUUID();
   private sources: Record<CellsMode, SourceList>;
-  private options: Record<CellsMode, CellsOptions> = {
-    voltages: { segmentSize: 18 },
-    temperatures: { segmentSize: 18 }
-  };
+  private options: Record<CellsMode, CellsOptions>;
   private syncOptions: (() => void)[] = [];
+  private syncedKey = "";
+  private unsubscribe = () => {};
   private lastCommand?: CellsCommand;
 
-  constructor(root: HTMLElement) {
+  constructor(
+    root: HTMLElement,
+    private layout = new LayoutStore()
+  ) {
+    const segments = layout.getCar().cellSegmentSize;
+    this.options = {
+      voltages: { segmentSize: segments.voltages },
+      temperatures: { segmentSize: segments.temperatures }
+    };
     this.sources = {
       voltages: new SourceList(root.querySelector(".cells-voltage-sources")!, sourceConfig("Voltages"), []),
       temperatures: new SourceList(root.querySelector(".cells-temperature-sources")!, sourceConfig("Temperatures"), [])
@@ -54,21 +63,23 @@ export default class CellsController implements TabController {
       const section = root.querySelector<HTMLElement>('[data-cells-options="' + mode + '"]')!;
       for (const input of section.querySelectorAll<HTMLInputElement>(".cells-options input")) {
         const key = input.name as "low" | "high" | "segmentSize";
-        const sync = () => (input.value = this.options[mode][key]?.toString() ?? "");
+        const sync = (edited = false) => {
+          // Another tab can change the layout while this one is open. Typing keeps its text.
+          if (!edited && document.activeElement === input) return;
+          const value =
+            key === "segmentSize" ? this.layout.getCar().cellSegmentSize[mode] : this.sharedLimit(mode, key);
+          input.value = value?.toString() ?? "";
+        };
         this.syncOptions.push(sync);
         input.onchange = () => {
           const value = input.valueAsNumber;
+          const next = Number.isFinite(value) ? value : undefined;
           if (input.checkValidity()) {
-            const options = this.options[mode];
-            const next = Number.isFinite(value) ? value : undefined;
-            if (
-              (key !== "low" || next === undefined || next <= (options.high ?? Infinity)) &&
-              (key !== "high" || next === undefined || next >= (options.low ?? -Infinity))
-            ) {
-              this.options[mode] = { ...options, [key]: next ?? (key === "segmentSize" ? 18 : undefined) };
-            }
+            if (key === "segmentSize") {
+              if (next !== undefined) this.layout.setCar({ cellSegmentSize: { [mode]: next } });
+            } else this.setSharedLimit(mode, key, next);
           }
-          sync();
+          sync(true);
         };
       }
     }
@@ -91,6 +102,37 @@ export default class CellsController implements TabController {
     };
     this.syncOptions.push(syncLock);
     this.syncOptions.forEach((sync) => sync());
+    this.unsubscribe = layout.subscribe(() => this.syncLayout());
+  }
+
+  private keys(mode: CellsMode) {
+    return this.sources[mode].getState().map((source) => source.logKey);
+  }
+
+  /** The limit every cell of a view shares, or undefined if they differ or have none. */
+  private sharedLimit(mode: CellsMode, side: "low" | "high") {
+    const values = this.keys(mode).map((key) => this.layout.getLimits(key)?.[side]);
+    return values.every((value) => value === values[0]) ? values[0] : undefined;
+  }
+
+  /** The low and high boxes set that limit on every cell of the view, keeping each cell's other limit. */
+  private setSharedLimit(mode: CellsMode, side: "low" | "high", value: number | undefined) {
+    const keys = this.keys(mode);
+    const limits = keys.map((key) => ({ ...this.layout.getLimits(key), [side]: value }));
+    if (limits.some(({ low, high }) => low !== undefined && high !== undefined && low > high)) return;
+    keys.forEach((key, i) => this.layout.setLimits(key, limits[i]));
+  }
+
+  /** Shows layout edits made elsewhere, and limits for fields just added to the lists. */
+  private syncLayout() {
+    const key = JSON.stringify([this.layout.version, this.keys("voltages"), this.keys("temperatures")]);
+    if (key === this.syncedKey) return;
+    this.syncedKey = key;
+    const segments = this.layout.getCar().cellSegmentSize;
+    for (const mode of CELLS_MODES)
+      if (this.options[mode].segmentSize !== segments[mode])
+        this.options[mode] = { ...this.options[mode], segmentSize: segments[mode] };
+    this.syncOptions.forEach((sync) => sync());
   }
 
   private lists() {
@@ -99,12 +141,17 @@ export default class CellsController implements TabController {
 
   dispose() {
     this.lists().forEach((list) => list.stop());
+    this.unsubscribe();
   }
 
   saveState(): CellsState {
+    const options = (mode: CellsMode) => {
+      const range = this.options[mode].lockedRange;
+      return range ? { lockedRange: range } : {};
+    };
     return {
-      voltages: { sources: this.sources.voltages.getState(), options: this.options.voltages },
-      temperatures: { sources: this.sources.temperatures.getState(), options: this.options.temperatures }
+      voltages: { sources: this.sources.voltages.getState(), options: options("voltages") },
+      temperatures: { sources: this.sources.temperatures.getState(), options: options("temperatures") }
     };
   }
 
@@ -115,17 +162,18 @@ export default class CellsController implements TabController {
       const view = saved[mode];
       if (!view) continue;
       this.sources[mode].setState(view.sources);
-      const { low, high, segmentSize, lockedRange } = view.options ?? {};
+      const lockedRange = view.options?.lockedRange;
       this.options[mode] = {
-        ...(mode === "temperatures" ? { low, high, lockedRange } : {}),
-        segmentSize: Math.max(1, Math.floor(segmentSize || 18))
+        segmentSize: this.options[mode].segmentSize,
+        ...(mode === "temperatures" && lockedRange ? { lockedRange } : {})
       };
     }
-    this.syncOptions.forEach((sync) => sync());
+    this.syncLayout();
   }
 
   refresh() {
     this.lists().forEach((list) => list.refresh());
+    this.syncLayout();
   }
 
   newAssets() {}
@@ -139,9 +187,10 @@ export default class CellsController implements TabController {
   }
 
   getCommand(): CellsCommand {
+    this.syncLayout();
     const log = window.log;
     const time = window.selection.getRenderTime() ?? log.getTimestampRange()[1];
-    const live = window.liveStatus;
+    const live = window.session.liveStatus;
     const liveTime = window.selection.getCurrentLiveTime();
     const atLiveEdge = live && isTracksideLive(live.getLiveStatus(), liveTime, time);
     const read = (key: string, temperature: boolean): Omit<Cell, "number" | "key"> => {
@@ -167,7 +216,8 @@ export default class CellsController implements TabController {
         if (!source.visible) return [];
         const key = source.logKey;
         const sample = read(key, mode === "temperatures");
-        return [{ number: index + 1, key, ...sample }];
+        const limits = this.layout.getLimits(key);
+        return [{ number: index + 1, key, ...sample, ...limits }];
       });
       const options = this.options[mode];
       if (
@@ -179,6 +229,8 @@ export default class CellsController implements TabController {
             cell.number === last.number &&
             cell.key === last.key &&
             cell.value === last.value &&
+            cell.low === last.low &&
+            cell.high === last.high &&
             cell.staleAge === last.staleAge
           );
         })

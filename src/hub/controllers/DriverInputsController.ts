@@ -8,6 +8,7 @@
 import { SourceListState } from "../../shared/SourceListConfig";
 import { DriverInputsRendererCommand } from "../../shared/renderers/DriverInputsRenderer";
 import { createUUID } from "../../shared/util";
+import LayoutStore from "../LayoutStore";
 import SourceList from "../SourceList";
 import { numberPreview, sourceNumberAt } from "./DbcFields";
 import DriverInputsController_Config from "./DriverInputsController_Config";
@@ -16,13 +17,17 @@ import TabController from "./TabController";
 export default class DriverInputsController implements TabController {
   UUID = createUUID();
 
-  // Last valid brake scale, so unfinished input text never reaches a command or layout
-  private brakeScale = 1000;
+  // The brake scale is the car profile's. Unfinished input text never reaches it.
   private BRAKE_SCALE: HTMLInputElement;
+  private syncedVersion = -1;
+  private unsubscribe = () => {};
 
   private sourceList: SourceList;
 
-  constructor(root: HTMLElement) {
+  constructor(
+    root: HTMLElement,
+    private layout = new LayoutStore()
+  ) {
     this.sourceList = new SourceList(
       root.firstElementChild as HTMLElement,
       DriverInputsController_Config,
@@ -34,23 +39,28 @@ export default class DriverInputsController implements TabController {
     this.BRAKE_SCALE = settings.getElementsByClassName("brake-scale")[0] as HTMLInputElement;
 
     // Enforce ranges
-    this.brakeScale = Number(this.BRAKE_SCALE.value);
     this.BRAKE_SCALE.addEventListener("change", () => {
-      if (!Number.isFinite(Number(this.BRAKE_SCALE.value)) || Number(this.BRAKE_SCALE.value) <= 0)
-        this.BRAKE_SCALE.value = "1000";
-      this.brakeScale = Number(this.BRAKE_SCALE.value);
+      this.layout.setCar({ brakeScale: Number(this.BRAKE_SCALE.value) });
+      this.syncInputs(true);
     });
+    this.syncInputs(true);
+    this.unsubscribe = layout.subscribe(() => this.syncInputs());
+  }
+
+  /** Shows the car profile, including edits made in another tab. Typing keeps its text. */
+  private syncInputs(edited = false) {
+    if (!edited && (this.syncedVersion === this.layout.version || document.activeElement === this.BRAKE_SCALE)) return;
+    this.syncedVersion = this.layout.version;
+    this.BRAKE_SCALE.value = this.layout.getCar().brakeScale.toString();
   }
 
   dispose() {
     this.sourceList.stop();
+    this.unsubscribe();
   }
 
   saveState(): unknown {
-    return {
-      sources: this.sourceList.getState(),
-      brakeScale: this.brakeScale
-    };
+    return { sources: this.sourceList.getState() };
   }
 
   restoreState(state: unknown): void {
@@ -59,19 +69,13 @@ export default class DriverInputsController implements TabController {
     if ("sources" in state) {
       this.sourceList.setState(state.sources as SourceListState);
     }
-    if (
-      "brakeScale" in state &&
-      typeof state.brakeScale === "number" &&
-      Number.isFinite(state.brakeScale) &&
-      state.brakeScale > 0
-    ) {
-      this.BRAKE_SCALE.value = state.brakeScale.toString();
-    }
-    this.brakeScale = Number(this.BRAKE_SCALE.value);
+    // The brake scale is the layout's, which restores before the tabs.
+    this.syncInputs(true);
   }
 
   refresh(): void {
     this.sourceList.refresh();
+    this.syncInputs();
   }
 
   newAssets(): void {}
@@ -85,6 +89,7 @@ export default class DriverInputsController implements TabController {
   }
 
   getCommand(): DriverInputsRendererCommand {
+    this.syncInputs();
     let time = window.selection.getRenderTime();
     if (time === null) time = window.log.getTimestampRange()[1];
 
@@ -94,7 +99,7 @@ export default class DriverInputsController implements TabController {
       throttle: sourceNumberAt(sources, "throttle", time, "percent"),
       brakeFront: sourceNumberAt(sources, "brakeFront", time, "psi"),
       brakeRear: sourceNumberAt(sources, "brakeRear", time, "psi"),
-      brakeScale: this.brakeScale
+      brakeScale: this.layout.getCar().brakeScale
     };
   }
 }

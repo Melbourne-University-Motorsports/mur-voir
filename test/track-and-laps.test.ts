@@ -9,7 +9,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import LapController from "../src/hub/controllers/LapController";
 import { LapSourceConfigs } from "../src/hub/controllers/LapController_Config";
-import { lapService } from "../src/hub/LapService";
+import LayoutStore from "../src/hub/LayoutStore";
 import { analyze, Sample } from "../src/shared/laps/LapEngine";
 import Log from "../src/shared/log/Log";
 import LapRenderer, { lapSummary } from "../src/shared/renderers/LapRenderer";
@@ -20,6 +20,8 @@ function controllerFor(legacyMap: boolean, log = new Log()): any {
     selection: { getRenderTime: () => null, getSelectedTime: () => null, getCurrentLiveTime: () => null }
   };
   const controller: any = Object.create(LapController.prototype);
+  controller.layout = new LayoutStore();
+  controller.laps = controller.layout.laps;
   controller.sources = LapSourceConfigs.map(() => {
     let state: unknown[] = [];
     return { getState: () => state, setState: (next: unknown[]) => (state = next) };
@@ -92,7 +94,7 @@ test("switching to Laps fills the table metric without changing the map colour",
     log.putNumber("gps/speed", t, 10);
   }
   const controller = controllerFor(true, log);
-  lapService.invalidate();
+  controller.laps.invalidate();
   let command = controller.getCommand();
   assert.equal(command.field, "");
   assert.equal(controller.tableField, "", "the map view leaves the metric alone");
@@ -189,7 +191,7 @@ test("cached lap commands do not copy full metric history on every frame", () =>
   const log = new Log();
   for (let t = 0; t < 1000; t++) log.putNumber("gps/speed", t, t % 20);
   const controller = controllerFor(false, log);
-  lapService.invalidate();
+  controller.laps.invalidate();
   controller.getCommand();
   let reads = 0;
   const get = log.getNumber.bind(log);

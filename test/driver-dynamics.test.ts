@@ -11,6 +11,7 @@ import CarDynamicsController from "../src/hub/controllers/CarDynamicsController"
 import CarDynamicsController_Config from "../src/hub/controllers/CarDynamicsController_Config";
 import { numberPreview } from "../src/hub/controllers/DbcFields";
 import DriverInputsController from "../src/hub/controllers/DriverInputsController";
+import LayoutStore from "../src/hub/LayoutStore";
 import { formatNumericPreview } from "../src/shared/display/NumericPreview";
 import Log from "../src/shared/log/Log";
 import CarDynamicsRenderer from "../src/shared/renderers/CarDynamicsRenderer";
@@ -20,6 +21,7 @@ import { SourceListState } from "../src/shared/SourceListConfig";
 function controller() {
   const log = new Log();
   (globalThis as any).window = { log, selection: { getRenderTime: () => 2 } };
+  (globalThis as any).document = { activeElement: null };
   const controller = Object.create(CarDynamicsController.prototype) as any;
   let sources: SourceListState = [];
   Object.assign(controller, {
@@ -33,8 +35,8 @@ function controller() {
     SIZE_X: { value: "2" },
     SIZE_Y: { value: "3" },
     damperRange: 50,
-    wheelRadius: 0.203,
-    steeringRatio: 3.827
+    layout: new LayoutStore(),
+    syncedVersion: -1
   });
   const put = (signal: string, value: number) => {
     const slots: Record<string, string> = {
@@ -133,7 +135,7 @@ test("a missing wheel speed draws its direction but no speed arrow", () => {
 test("restoring invalid scales and dimensions preserves the current defaults", () => {
   const { controller: c } = controller();
   const driver = Object.create(DriverInputsController.prototype) as any;
-  Object.assign(driver, { BRAKE_SCALE: { value: "1000" }, brakeScale: 1000 });
+  Object.assign(driver, { BRAKE_SCALE: { value: "1000" }, layout: c.layout, syncedVersion: -1 });
   for (const invalid of [0, -1, NaN, Infinity, -Infinity, "12", null]) {
     c.restoreState({ maxSpeed: invalid, steeringRatio: invalid, wheelRadius: invalid, sizeX: invalid, sizeY: invalid });
     driver.restoreState({ brakeScale: invalid });
@@ -230,7 +232,7 @@ test("angular wheel speeds produce proportional arrows through the controller an
   const log = (globalThis as any).window.log as Log;
   c.MAX_SPEED.value = "120";
   c.SIZE_Y.value = "2";
-  c.restoreState({ wheelRadius: 0.2 });
+  c.layout.setCar({ wheelRadius: 0.2 });
   for (const [slot, value] of [
     ["FL", 63.2],
     ["FR", 69.8]
@@ -271,16 +273,19 @@ for (const [unit, value] of [
       "DASH_SpeedFL",
       JSON.stringify({ dbcSignal: "DASH_SpeedFL", unit })
     );
-    c.restoreState({ wheelRadius: 0.2 });
+    c.layout.setCar({ wheelRadius: 0.2 });
     assert.ok(Math.abs(c.getCommand().moduleVelocities[0].values[0].velocity - 0.45504) < 1e-9);
   });
 }
 
-test("wheel radius is saved and restored", () => {
+test("wheel radius and steering ratio come from the layout's car profile, not the tab", () => {
   const { controller: c } = controller();
-  c.restoreState({ wheelRadius: 0.2 });
+  c.layout.restore({ ...c.layout.save(), car: { ...c.layout.getCar(), wheelRadius: 0.2, steeringRatio: 4 } });
+  c.restoreState({ wheelRadius: 0.3 });
   assert.equal(c.WHEEL_RADIUS.value, "0.2");
-  assert.equal(c.saveState().wheelRadius, 0.2);
+  assert.equal(c.STEERING_RATIO.value, "4");
+  assert.equal(c.saveState().wheelRadius, undefined, "the tab no longer saves its own copy");
+  assert.equal(c.layout.save().car.wheelRadius, 0.2);
 });
 
 test("empty source lists stay empty even when matching DBC signals exist", () => {
@@ -348,7 +353,8 @@ test("Driver Inputs steering Invert survives saveState and restoreState", () => 
   Object.assign(driver, {
     UUID: "test",
     BRAKE_SCALE: { value: "1000" },
-    brakeScale: 1000,
+    layout: new LayoutStore(),
+    syncedVersion: -1,
     sourceList: { getState: () => sources, setState: (state: any) => (sources = state) }
   });
   const saved = JSON.parse(JSON.stringify(driver.saveState()));
@@ -392,19 +398,20 @@ function realControllers() {
     requestAnimationFrame: () => 0,
     cancelAnimationFrame() {}
   });
-  const car = new CarDynamicsController(root as any);
-  const driver = new DriverInputsController(root as any);
+  const layout = new LayoutStore();
+  const car = new CarDynamicsController(root as any, layout);
+  const driver = new DriverInputsController(root as any, layout);
   const cleanup = () => {
     car.dispose();
     driver.dispose();
     (globalThis as any).document = previousDocument;
     (globalThis as any).window = previousWindow;
   };
-  return { inputs, car, driver, cleanup };
+  return { inputs, car, driver, layout, cleanup };
 }
 
 test("invalid setting changes use their own fallback values", () => {
-  const { inputs, car, driver, cleanup } = realControllers();
+  const { inputs, car, driver, layout, cleanup } = realControllers();
   assert.equal((car as any).sourceList.getNumberPreview, numberPreview);
   assert.equal((driver as any).sourceList.getNumberPreview, numberPreview);
   try {
@@ -417,12 +424,15 @@ test("invalid setting changes use their own fallback values", () => {
       }
       const saved = car.saveState() as any;
       assert.equal(saved.damperRange, 80);
-      assert.equal(saved.steeringRatio, 3.827, `steering ratio after ${invalid}`);
-      assert.equal(saved.wheelRadius, 0.203);
+      assert.equal(layout.getCar().steeringRatio, 3.827, `steering ratio after ${invalid}`);
+      assert.equal(layout.getCar().wheelRadius, 0.203);
+      assert.equal(inputs["steering-ratio"].value, "3.827");
+      assert.equal(inputs["wheel-radius"].value, "0.203");
       assert.equal(saved.maxSpeed, 0.1);
       assert.equal(saved.sizeX, 0.1);
       assert.equal(saved.sizeY, 0.1);
-      assert.equal((driver.saveState() as any).brakeScale, 1000);
+      assert.equal(layout.getCar().brakeScale, 1000);
+      assert.equal(inputs["brake-scale"].value, "1000");
     }
   } finally {
     cleanup();
@@ -430,7 +440,7 @@ test("invalid setting changes use their own fallback values", () => {
 });
 
 test("tab settings keep their last valid value while the input holds unfinished text", () => {
-  const { inputs, car, driver, cleanup } = realControllers();
+  const { inputs, car, driver, layout, cleanup } = realControllers();
   try {
     const log = new Log();
     Object.assign((globalThis as any).window, { log, selection: { getRenderTime: () => 2 } });
@@ -464,10 +474,42 @@ test("tab settings keep their last valid value while the input holds unfinished 
       assert.deepEqual(driver.getCommand(), driverCommand, `driver command while typing "${typing}"`);
       const saved = car.saveState() as any;
       assert.equal(saved.damperRange, 80, `damper range while typing "${typing}"`);
-      assert.equal(saved.steeringRatio, 5, `steering ratio while typing "${typing}"`);
-      assert.equal(saved.wheelRadius, 0.25, `wheel radius while typing "${typing}"`);
-      assert.equal((driver.saveState() as any).brakeScale, 2000, `brake scale while typing "${typing}"`);
+      assert.equal(layout.getCar().steeringRatio, 5, `steering ratio while typing "${typing}"`);
+      assert.equal(layout.getCar().wheelRadius, 0.25, `wheel radius while typing "${typing}"`);
+      assert.equal(layout.getCar().brakeScale, 2000, `brake scale while typing "${typing}"`);
     }
+  } finally {
+    cleanup();
+  }
+});
+
+test("a car profile edit in one tab shows in every tab of the layout", () => {
+  const { inputs, car, layout, cleanup } = realControllers();
+  try {
+    (globalThis as any).window.log = new Log();
+    (globalThis as any).window.selection = { getRenderTime: () => 2 };
+    const other = new CarDynamicsController(
+      {
+        firstElementChild: inputs["max-speed"],
+        getElementsByClassName: () => [
+          {
+            getElementsByClassName: (name: string) => [
+              name === "orientation-switcher"
+                ? { children: [inputs["size-x"], inputs["size-y"]] }
+                : Object.assign(new EventTarget(), { value: name === "wheel-radius" ? "0.203" : "1" })
+            ]
+          }
+        ]
+      } as any,
+      layout
+    );
+    inputs["wheel-radius"].value = "0.25";
+    inputs["wheel-radius"].dispatchEvent(new Event("change"));
+    other.refresh();
+    assert.equal((other as any).WHEEL_RADIUS.value, "0.25");
+    assert.equal(layout.laps.setup().radius, 0.25, "Track and laps reads the same wheel radius");
+    car.dispose();
+    other.dispose();
   } finally {
     cleanup();
   }

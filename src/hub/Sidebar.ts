@@ -31,6 +31,7 @@ import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
 import { openMobileAddField } from "./MobileAddField";
 import { isMobileLayout } from "./MobileLayout";
 import { attachResizeHandle } from "./ResizeHandle";
+import type Session from "./Session";
 
 export default class Sidebar {
   private DEFAULT_SIDEBAR_WIDTH = 300;
@@ -114,7 +115,10 @@ export default class Sidebar {
   private updateMetadataCallbacks: (() => void)[] = [];
   private updateLoadingCallbacks: ((loadingFields: Set<string>) => void)[] = [];
 
-  constructor(getFilenames: () => string[]) {
+  constructor(
+    private session: Session,
+    getFilenames: () => string[]
+  ) {
     this.getFilenames = getFilenames;
 
     // Set up handle for resizing
@@ -282,7 +286,7 @@ export default class Sidebar {
 
   /** The filter applied to the tree. Live state only filters while a live source reports it. */
   private getEffectiveFilter(): FieldFilter {
-    return { query: this.filter.query, live: window.liveStatus ? this.filter.live : "all" };
+    return { query: this.filter.query, live: this.session.liveStatus ? this.filter.live : "all" };
   }
 
   /** Filters the field tree, or returns null when no filter is active. */
@@ -290,7 +294,7 @@ export default class Sidebar {
     const filter = this.getEffectiveFilter();
     if (!isFilterActive(filter)) return null;
     return filterFieldTree(tree, filter, {
-      freshness: (key) => window.liveStatus?.getFieldFreshness(key) ?? null,
+      freshness: (key) => this.session.liveStatus?.getFieldFreshness(key) ?? null,
       aliases: (key) => this.getAliases(key),
       isGenerated: (key) => window.log.isGenerated(key),
       hiddenKeys: this.HIDDEN_KEYS
@@ -331,7 +335,7 @@ export default class Sidebar {
 
   /** Enables the live state filter only while a live source reports field freshness. */
   private updateLiveFilterControl() {
-    const available = window.liveStatus !== null;
+    const available = this.session.liveStatus !== null;
     if (this.LIVE_FILTER.disabled === !available) return;
     this.LIVE_FILTER.disabled = !available;
     this.LIVE_FILTER.title = available
@@ -461,7 +465,7 @@ export default class Sidebar {
     } else if (selectedTime !== null) {
       time = selectedTime;
     }
-    this.sourceStale = window.liveStatus?.getLiveStatus().hasFreshData === false;
+    this.sourceStale = this.session.liveStatus?.getLiveStatus().hasFreshData === false;
     this.updateValueCallbacks.forEach((callback) => callback(time));
   }
 
@@ -568,7 +572,7 @@ export default class Sidebar {
       // Update type warnings and metadata
       this.updateTypeWarningCallbacks.forEach((callback) => callback());
       this.updateMetadataCallbacks.forEach((callback) => callback());
-      this.updateLoadingCallbacks.forEach((callback) => callback(window.getLoadingFields()));
+      this.updateLoadingCallbacks.forEach((callback) => callback(this.session.getLoadingFields()));
     }
   }
 
@@ -737,7 +741,7 @@ export default class Sidebar {
         // Built on hover: the sample age changes every frame, and nobody reads it until then
         [freshnessMark, ageElement].forEach((element) => {
           element.addEventListener("pointerenter", () => {
-            const age = window.liveStatus?.getFieldAge(field.fullKey!);
+            const age = this.session.liveStatus?.getFieldAge(field.fullKey!);
             element.title = `${lastFreshness ?? "unknown"} · ${
               age === null || age === undefined ? "No sample received" : `sample age ${age.toFixed(1)} s`
             }`;
@@ -745,10 +749,10 @@ export default class Sidebar {
         });
         this.updateValueCallbacks.push(() => {
           if (!this.isRowOnScreen(fieldElement)) return;
-          let freshness = window.liveStatus?.getFieldFreshness(field.fullKey!) ?? null;
+          let freshness = this.session.liveStatus?.getFieldFreshness(field.fullKey!) ?? null;
           let age: number | null = null;
           if (!this.sourceStale && (freshness === "stale" || freshness === "offline")) {
-            age = window.liveStatus!.getFieldAge(field.fullKey!);
+            age = this.session.liveStatus!.getFieldAge(field.fullKey!);
           }
           let ageText = age === null ? "" : formatDuration(age);
           let resized = false;
@@ -767,7 +771,7 @@ export default class Sidebar {
             ageElement!.textContent = ageText;
           }
           if (resized) this.updateValueWidth(fieldElementContainer, valueElement);
-          let unsync = window.liveStatus?.isFieldUnsynchronised(field.fullKey!) ?? false;
+          let unsync = this.session.liveStatus?.isFieldUnsynchronised(field.fullKey!) ?? false;
           if (unsync !== lastUnsync) {
             lastUnsync = unsync;
             unsyncSpan.hidden = !unsync;
@@ -1140,7 +1144,7 @@ export default class Sidebar {
         lastLoading = isLoading;
       };
       this.updateLoadingCallbacks.push(updateLoading);
-      updateLoading(window.getLoadingFields());
+      updateLoading(this.session.getLoadingFields());
     }
 
     // Add children

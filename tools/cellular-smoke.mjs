@@ -93,7 +93,7 @@ try {
   await hub.locator(".connect-address").fill(address);
   await hub.locator(".connect-confirm").click();
   await hub.locator(".connect-dialog-backdrop").waitFor({ state: "hidden" });
-  await hub.waitForFunction(() => window.liveStatus?.getLiveStatus().backend === "connected");
+  await hub.waitForFunction(() => window.session.liveStatus?.getLiveStatus().backend === "connected");
   const speed = "/vehicles/mur27/dynamics/vehicle_speed";
   await hub.evaluate((key) => {
     const tab = window.tabs.tabList.find((tab) => tab.type === 1);
@@ -121,14 +121,14 @@ try {
   // Stop the backend to exercise failed retries, then restart it on the same address with a new epoch.
   await backend.close();
   backend = undefined;
-  await hub.waitForFunction(() => window.liveStatus?.getLiveStatus().backend !== "connected");
+  await hub.waitForFunction(() => window.session.liveStatus?.getLiveStatus().backend !== "connected");
   await hub.waitForTimeout(2200);
   const before = await hub.evaluate((key) => window.log.getNumber(key, -Infinity, Infinity).timestamps.at(-1), speed);
   assert.equal(await hub.evaluate(() => document.querySelector(".connect-dialog-backdrop").hidden), true);
   const helloCount = sent.filter((op) => op.op === "hello").length;
   const historyCount = history.length;
   backend = await startServer({ port, host: "127.0.0.1", quiet: true, lapCounter: true, duplicate: true });
-  await hub.waitForFunction(() => window.liveStatus?.getLiveStatus().backend === "connected");
+  await hub.waitForFunction(() => window.session.liveStatus?.getLiveStatus().backend === "connected");
   await hub.waitForFunction(
     ({ key, before }) => window.log.getNumber(key, -Infinity, Infinity)?.timestamps.at(-1) > before,
     { key: speed, before }
@@ -158,7 +158,7 @@ try {
     for (const tab of window.tabs.tabList.filter((tab) => tab.type === 13 || tab.type === 14))
       window.tabs.close(window.tabs.tabList.indexOf(tab));
   });
-  await hub.waitForFunction((key) => !window.liveStatus.subscribedPaths.includes(key.slice(1)), speed);
+  await hub.waitForFunction((key) => !window.session.liveStatus.subscribedPaths.includes(key.slice(1)), speed);
   assert.ok(
     sent.some((op) => op.op === "unsubscribe" || (op.op === "subscribe" && !op.paths.includes(speed.slice(1))))
   );
@@ -252,7 +252,7 @@ try {
         start: window.log.getTimestampRange()[0],
         lapStart: result.samples[0]?.t,
         tasks: window.__releaseTasks.splice(0),
-        backend: window.liveStatus.getLiveStatus().backend
+        backend: window.session.liveStatus.getLiveStatus().backend
       };
     });
     assert.equal(row.backend, "connected");

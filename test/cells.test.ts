@@ -41,9 +41,8 @@ test("voltage shading uses the axis bounds and clamps readings outside them", ()
 });
 
 test("stale temperature colours take precedence over limit colours", () => {
-  const options = { low: 25, high: 50, segmentSize: 18 };
   const color = (value?: number, staleAge?: number) =>
-    classifyCell({ number: 1, key: "temp", value, staleAge }, options);
+    classifyCell({ number: 1, key: "temp", value, staleAge, low: 25, high: 50 });
   assert.equal(color(), "missing");
   assert.equal(color(25), "normal");
   assert.equal(color(50), "normal");

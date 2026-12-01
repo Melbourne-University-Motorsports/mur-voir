@@ -7,7 +7,6 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { lapService } from "../src/hub/LapService";
 import Tabs from "../src/hub/Tabs";
 import LineGraphController from "../src/hub/controllers/LineGraphController";
 import TabType from "../src/shared/TabType";
@@ -15,7 +14,6 @@ import Log from "../src/shared/log/Log";
 
 test("lap inputs follow open lap views, including unselected satellite tabs", () => {
   const previousWindow = globalThis.window;
-  const fields = lapService.fields;
   let calls = 0;
   const log = new Log();
   log.putNumber("imd", 0, 0);
@@ -24,12 +22,13 @@ test("lap inputs follow open lap views, including unselected satellite tabs", ()
     JSON.stringify({ dbcSignal: "TTCS_IMDState", enumLabels: { "0": "Normal", "4": "Earth Fault" } })
   );
   (globalThis as any).window = { log };
-  lapService.fields = () => {
+  const fields = () => {
     calls++;
     return ["latitude", "longitude", "lap_count"];
   };
   try {
     const tabs = Object.create(Tabs.prototype) as any;
+    tabs.layout = { laps: { fields } };
     const plain = { type: TabType.Table, controller: { getActiveFields: () => ["table"] } };
     tabs.tabList = [plain];
     tabs.selectedTab = 0;
@@ -80,7 +79,6 @@ test("lap inputs follow open lap views, including unselected satellite tabs", ()
     tabs.lapTabs.delete(graph);
     check(false);
   } finally {
-    lapService.fields = fields;
     globalThis.window = previousWindow;
   }
 });
