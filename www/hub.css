@@ -11,6 +11,7 @@
   --side-bar-width: 300px;
   --show-side-bar: 1;
   --show-timeline: 1;
+  --title-bar-height: 42px;
   --tab-controls-height: 200px;
   --show-tab-controls: 1;
   --show-tuning-button: 0;
@@ -61,7 +62,7 @@ div.title-bar {
   left: 0px;
   right: 0px;
   top: 0px;
-  height: 38px;
+  height: var(--title-bar-height);
 
   display: none;
   z-index: 5;
@@ -81,7 +82,7 @@ body.fancy-title-bar-lite div.title-bar {
 
 button.show-sidebar {
   position: absolute;
-  top: 5px;
+  top: 7px;
   left: 20px;
   width: 28px;
   height: 28px;
@@ -94,7 +95,7 @@ div.title-bar-menu {
   left: calc(var(--side-bar-width) * 0.5);
   width: calc(var(--side-bar-width) - 20px);
   max-width: 250px;
-  top: 19px;
+  top: calc(var(--title-bar-height) * 0.5);
   height: 36px;
   padding: 4px;
   box-sizing: border-box;
@@ -233,7 +234,7 @@ div.side-bar-shadow {
   left: 0px;
   width: var(--side-bar-width);
   top: 0px;
-  height: 38px;
+  height: var(--title-bar-height);
 
   display: none;
   box-shadow: 0px 0px 3px 0px #777;
@@ -269,7 +270,7 @@ body.fancy-title-bar-mac div.side-bar,
 body.fancy-title-bar-win div.side-bar,
 body.fancy-title-bar-linux div.side-bar,
 body.fancy-title-bar-lite div.side-bar {
-  top: 38px;
+  top: var(--title-bar-height);
 }
 
 body.fancy-title-bar-win div.side-bar::-webkit-scrollbar,
@@ -335,7 +336,7 @@ div.viewer {
   position: absolute;
   left: var(--side-bar-width);
   right: 0px;
-  top: 38px; /* Below the title row */
+  top: var(--title-bar-height); /* Below the title row */
   bottom: 0px;
   z-index: 4;
   overflow: hidden;
@@ -676,7 +677,7 @@ div.title-row {
   top: 0px;
   left: calc(var(--side-bar-width) + 10px);
   right: 12px;
-  height: 38px;
+  height: var(--title-bar-height);
   display: flex;
   align-items: center;
   user-select: none;
@@ -716,13 +717,13 @@ div.tab-segments {
   position: relative;
   min-width: 0;
   padding: 2px;
-  border-radius: 7px;
+  border-radius: 8px;
   background-color: var(--tab-track);
   -webkit-app-region: no-drag;
 }
 
 div.tab-bar {
-  height: 22px;
+  height: 30px;
   /* Room for the selected segment's shadow inside the scrolled area */
   margin: -1px;
   padding: 1px;
@@ -748,13 +749,13 @@ div.tab-bar-shadow-right {
 
 div.tab-bar-shadow-left {
   left: 0px;
-  border-radius: 7px 0 0 7px;
+  border-radius: 8px 0 0 8px;
   background-image: linear-gradient(to right, var(--tab-track) 15%, transparent);
 }
 
 div.tab-bar-shadow-right {
   right: 0px;
-  border-radius: 0 7px 7px 0;
+  border-radius: 0 8px 8px 0;
   background-image: linear-gradient(to left, var(--tab-track) 15%, transparent);
 }
 
@@ -792,14 +793,14 @@ div.tab-bar-scroll-content {
 
 div.tab {
   display: inline-block;
-  height: 22px;
-  padding: 0 10px;
-  border-radius: 5px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 6px;
   vertical-align: top;
 
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 22px;
+  line-height: 30px;
   text-align: center;
   white-space: nowrap;
 
@@ -827,8 +828,8 @@ div.tab.tab-selected {
 
 button.tab-overflow {
   flex: none;
-  width: 22px;
-  height: 26px;
+  width: 24px;
+  height: 30px;
   -webkit-app-region: no-drag;
 }
 
@@ -837,14 +838,14 @@ button.tab-overflow[hidden] {
 }
 
 button.tab-overflow > img {
-  width: 18px;
+  width: 20px;
 }
 
 /* Tab control buttons */
 
 div.title-controls {
   flex: none;
-  height: 28px;
+  height: 30px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -853,8 +854,8 @@ div.title-controls {
 
 button.tab-control {
   flex: none;
-  height: 28px;
-  width: 28px;
+  height: 30px;
+  width: 30px;
 }
 
 button.tab-control[hidden],
@@ -874,7 +875,7 @@ div.live-control {
   align-items: center;
   gap: 6px;
   margin-right: 5px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -905,10 +906,10 @@ button.live-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 22px;
-  padding: 0 9px;
+  height: 30px;
+  padding: 0 10px;
   border: 1px solid var(--live-colour);
-  border-radius: 5px;
+  border-radius: 6px;
   font: inherit;
   color: var(--live-colour);
   background-color: color-mix(in srgb, var(--live-colour) 10%, transparent);
@@ -1992,7 +1993,7 @@ div.trackside-sources {
 }
 .trackside-alerts {
   position: absolute;
-  top: 38px;
+  top: var(--title-bar-height);
   left: var(--side-bar-width);
   right: 0;
   height: 28px;
@@ -2010,7 +2011,7 @@ div.trackside-sources {
   background: color-mix(in srgb, var(--trackside-warn) 14%, var(--trackside-background));
 }
 body.has-trackside-alerts div.viewer {
-  top: 66px;
+  top: calc(var(--title-bar-height) + 28px); /* Title row and alert strip */
 }
 
 .trackside-alerts {

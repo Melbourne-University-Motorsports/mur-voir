@@ -2137,7 +2137,7 @@ function createHubWindow(state?: WindowState, layoutOverride?: any) {
       let overlayOptions: TitleBarOverlay = {
         color: "#00000000",
         symbolColor: nativeTheme.shouldUseDarkColors ? "#ffffff" : "#000000",
-        height: 38
+        height: 42 // --title-bar-height in hub.css
       };
       prefs.titleBarOverlay = overlayOptions;
       nativeTheme.addListener("updated", () => {
