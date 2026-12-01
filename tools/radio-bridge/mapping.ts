@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { bmsKey, enumLabel, RAW_SUFFIX, resolveSignalName } from "../../src/hub/dataSources/can/SignalCatalogue";
+import { enumLabel, RAW_SUFFIX, resolveSampleName } from "../../src/hub/dataSources/can/SignalCatalogue";
 import { mqttTimestamp } from "../../src/hub/dataSources/mqtt/MQTTPayload";
 
 /**
@@ -41,9 +41,9 @@ export function sampleToMessages(sample: any): BridgeMessage[] {
   if (typeof value === "number" && !Number.isFinite(value)) return [];
   const t = mqttTimestamp(sample.time);
   if (t === null) return [];
-  const resolved = /^can\d+\./.test(sample.signal) ? resolveSignalName(sample.signal) : undefined;
-  const key = (resolved?.key ?? bmsKey(sample.signal)).slice(1);
-  const dbc = resolved?.field?.signal;
+  const resolved = resolveSampleName(sample.signal);
+  const key = resolved.key.replace(/^\//, "");
+  const dbc = resolved.field?.signal;
   const send = (path: string, v: number | string | boolean): BridgeMessage => ({
     topic: TOPIC_PREFIX + path,
     payload: JSON.stringify({ t, v })

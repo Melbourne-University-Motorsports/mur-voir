@@ -9,7 +9,7 @@ import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
 import { runLazyWorker, sendProgress, setMetadata } from "../ImporterUtil";
 import { DBCSignal } from "../can/DBC";
-import { bmsKey, enumLabel, RAW_SUFFIX, resolveSignalName, signalMetadata } from "../can/SignalCatalogue";
+import { enumLabel, RAW_SUFFIX, resolveSampleName, signalMetadata } from "../can/SignalCatalogue";
 
 /**
  * Base-station JSONL importer. Each line is one radio packet:
@@ -90,10 +90,8 @@ function start(files: (Uint8Array | null)[]): Log {
 
 /** Creates the field for a signal name and returns its key. */
 function createField(signal: string, unit: string, firstValue: unknown): string {
-  const resolved = /^can\d+\./.test(signal) ? resolveSignalName(signal) : undefined;
-  const dbc = resolved?.field;
+  const { key, field: dbc } = resolveSampleName(signal);
   if (dbc !== undefined) {
-    const key = resolved!.key;
     const metadata = {
       ...signalMetadata(dbc.message, dbc.signal),
       unit: unit || dbc.signal.unit,
@@ -113,8 +111,7 @@ function createField(signal: string, unit: string, firstValue: unknown): string 
     }
     return key;
   }
-  // A CAN signal the bundled DBCs lack keeps its live path; anything else is a BMS value.
-  const key = resolved?.key ?? bmsKey(signal);
+  // A CAN signal the bundled DBCs lack, or a BMS value
   const type =
     typeof firstValue === "string"
       ? LoggableType.String
