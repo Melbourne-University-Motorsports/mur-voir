@@ -156,8 +156,9 @@ export default class VideoController implements TabController {
     this.updateButtons();
   }
 
-  isLocked(): boolean {
-    return this.locked;
+  /** Unlocked, the arrow keys step through the video's frames. */
+  capturesArrowKeys(): boolean {
+    return !this.locked;
   }
 
   private hasData(): boolean {

@@ -17,8 +17,19 @@ export default interface TabRenderer {
   /** Get the desired window aspect ratio for satellites. */
   getAspectRatio(): number | null;
 
-  /** Called once per frame. */
-  render(command: unknown): void;
+  /** Called once per frame. A satellite passes the patch it applied when the tab has a satellite encoding. */
+  render(command: unknown, patch?: unknown): void;
+
+  // Optional capabilities. The hub and satellites use these instead of checking the tab type.
+
+  /** Identifies this renderer to a controller that loads data for the time range it shows (Table). */
+  readonly UUID?: string;
+
+  /** The time range shown, for a controller that loads only that range. Needs `UUID`. */
+  getTimestampRange?(): [number, number] | null;
+
+  /** Takes the phone footer's measurement button and readout (Line Graph). */
+  attachMeasurement?(button: HTMLButtonElement, readout: HTMLOutputElement): void;
 }
 
 export class NoopRenderer implements TabRenderer {

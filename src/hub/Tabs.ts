@@ -9,44 +9,31 @@ import { DEFAULT_LAYOUTS } from "../shared/DefaultLayouts";
 import { TabState, TabsState } from "../shared/HubState";
 import LineGraphFilter from "../shared/LineGraphFilter";
 import { RenderGuard, inlineStatus } from "../shared/RenderGuard";
-import TabType, { filterRestorableTabs, getDefaultTabTitle, getTabIcon } from "../shared/TabType";
-import { dbcDefinition, diffTrackside } from "../shared/Trackside";
-import CarDynamicsRenderer from "../shared/renderers/CarDynamicsRenderer";
-import CellsRenderer from "../shared/renderers/CellsRenderer";
-import ConsoleRenderer from "../shared/renderers/ConsoleRenderer";
-import DocumentationRenderer from "../shared/renderers/DocumentationRenderer";
-import DriverInputsRenderer from "../shared/renderers/DriverInputsRenderer";
-import LineGraphRenderer from "../shared/renderers/LineGraphRenderer";
-import MetadataRenderer from "../shared/renderers/MetadataRenderer";
-import PointsRenderer from "../shared/renderers/PointsRenderer";
-import StatisticsRenderer from "../shared/renderers/StatisticsRenderer";
+import { SATELLITE_TABS, SatelliteEncoding } from "../shared/SatelliteTabs";
+import TabType, {
+  STARTUP_TABS,
+  TAB_DESCRIPTORS,
+  controlsTemplateId,
+  filterRestorableTabs,
+  getDefaultTabTitle,
+  getTabDescriptor,
+  getTabIcon,
+  getTabName,
+  rendererTemplateId
+} from "../shared/TabType";
+import { dbcDefinition } from "../shared/Trackside";
 import TabRenderer, { NoopRenderer } from "../shared/renderers/TabRenderer";
-import TableRenderer from "../shared/renderers/TableRenderer";
-import TracksideRenderer, { TracksideRendererCommand } from "../shared/renderers/TracksideRenderer";
-import VideoRenderer from "../shared/renderers/VideoRenderer";
 import { Units } from "../shared/units";
 import { clampValue } from "../shared/util";
 import { attachResizeHandle } from "./ResizeHandle";
 import ScrollSensor, { ScrollSensorMouseControl } from "./ScrollSensor";
+import { HUB_TABS, HubTabEntry } from "./TabRegistry";
 import Timeline, { TimelineBand } from "./Timeline";
 import { updateTracksideAlerts } from "./TracksideAlerts";
-import CarDynamicsController from "./controllers/CarDynamicsController";
-import CellsController from "./controllers/CellsController";
-import ConsoleController from "./controllers/ConsoleController";
-import DriverInputsController from "./controllers/DriverInputsController";
-import LineGraphController from "./controllers/LineGraphController";
-import MetadataController from "./controllers/MetadataController";
-import PointsController from "./controllers/PointsController";
-import StatisticsController from "./controllers/StatisticsController";
 import TabController, { NoopController } from "./controllers/TabController";
-import TableController from "./controllers/TableController";
-import TracksideController from "./controllers/TracksideController";
-import VideoController from "./controllers/VideoController";
 
 import { setHidden, setRootProperty, setStyle, setText } from "../shared/domWrite";
-import LapRenderer from "../shared/renderers/LapRenderer";
 import { invalidateFrames, isInteractive, requestFrame } from "./FrameScheduler";
-import { lapService } from "./LapService";
 import {
   isMobileControlsOpen,
   isMobileLayout,
@@ -56,7 +43,12 @@ import {
   setMobileControlsOpen
 } from "./MobileLayout";
 import SourceList from "./SourceList";
-import LapController from "./controllers/LapController";
+
+/** A type without a registry entry (none restore) gets an empty tab. */
+const NOOP_TAB: HubTabEntry = {
+  create: () => ({ controller: new NoopController(), renderer: new NoopRenderer() })
+};
+const NO_BANDS: TimelineBand[] = [];
 
 export default class Tabs {
   private TAB_DRAG_THRESHOLD_PX = 5;
@@ -91,8 +83,6 @@ export default class Tabs {
   private MOBILE_CLOSE_CONFIRM = document.querySelector<HTMLElement>(".mobile-close-confirm-button")!;
   private MOBILE_CLOSE_CANCEL = document.querySelector<HTMLElement>(".mobile-close-cancel")!;
 
-  private FIXED_CONTROL_HEIGHTS: Map<TabType, number | undefined> = new Map();
-
   private tabsScrollSensor: ScrollSensor;
   private timeline: Timeline;
 
@@ -106,25 +96,23 @@ export default class Tabs {
     sectionTitleElement: HTMLElement;
     sectionTimeElement: HTMLElement;
     sectionReadoutElement: HTMLElement;
-    /** Line Graph's phone measurement controls, shown in the footer above the tabs. */
+    /** The phone measurement controls of a renderer that takes them, shown in the footer above the tabs. */
     measureElement: HTMLElement | null;
     lastReadoutKey: string;
     controller: TabController;
     renderer: TabRenderer;
+    satelliteEncoding: SatelliteEncoding | undefined;
     controlsHeight: number;
   }[] = [];
   private selectedTab = 0;
   private lastControlsLayout = "";
   private shownTabsRevision = 0;
-  private lapTabs = new Set<TabController>();
   private activeSatellites: string[] = [];
   /** Satellites redraw from every command, so commands go out only when they change, and at most this often. */
   private SATELLITE_INTERVAL_MS = 100;
   private SATELLITE_INTERACTIVE_INTERVAL_MS = 1000 / 30;
-  private satelliteSends = new Map<
-    string,
-    { time: number; title: string; command: string | TracksideRendererCommand; revision: string }
-  >();
+  /** The last command sent to each satellite: a JSON string, or the command itself when the tab encodes its own. */
+  private satelliteSends = new Map<string, { time: number; title: string; command: unknown; revision: string }>();
   private satelliteRetry: ReturnType<typeof setTimeout> | null = null;
   private refreshRevision = 0;
   private refreshedRevision = new WeakMap<object, number>();
@@ -133,21 +121,6 @@ export default class Tabs {
   private fieldDragHover: { index: number; timer: number } | null = null;
 
   constructor() {
-    // Set up tab configs
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.Documentation, 0);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.LineGraph, undefined);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.Table, 0);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.Console, 0);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.Statistics, undefined);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.Video, 85);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.Points, undefined);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.Trackside, undefined);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.DriverInputs, undefined);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.CarDynamics, undefined);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.Metadata, 0);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.TrackMap, undefined);
-    this.FIXED_CONTROL_HEIGHTS.set(TabType.Laps, undefined);
-
     // Hover and click handling
     let mouseDownInfo: [number, number] | null = null;
     this.SCROLL_OVERLAY.addEventListener("mousedown", (event) => {
@@ -377,9 +350,7 @@ export default class Tabs {
     });
 
     // Add default tabs
-    this.addTab(TabType.Documentation);
-    this.addTab(TabType.LineGraph);
-    this.addTab(TabType.TrackMap);
+    STARTUP_TABS.forEach((type) => this.addTab(type));
     if (isMobileLayout()) this.selectMobileDefault();
     else this.setSelected(1);
 
@@ -412,8 +383,8 @@ export default class Tabs {
         tabs: this.tabList.map((tab) =>
           tab.titleElement.hidden
             ? null
-            : tab.type === TabType.Documentation
-            ? getTabIcon(tab.type) + " Documentation"
+            : getTabDescriptor(tab.type).home
+            ? getTabIcon(tab.type) + " " + getTabName(tab.type)
             : tab.titleElement.innerText.trim()
         ),
         selected: this.selectedTab
@@ -422,7 +393,7 @@ export default class Tabs {
 
     // Add timeline
     this.timeline = new Timeline(this.TIMELINE_CONTAINER);
-    this.setTimelineBandSupplier(() => lapService.bands());
+    this.timeline.setBandSupplier(() => this.getTimelineBands());
 
     const alertElement = document.createElement("div");
     alertElement.className = "trackside-alerts";
@@ -440,7 +411,7 @@ export default class Tabs {
           updateTracksideAlerts(
             alertElement,
             this.tabList.flatMap(({ controller }) =>
-              controller instanceof TracksideController ? [controller.getAlertConfiguration()] : []
+              controller.getAlertConfiguration ? [controller.getAlertConfiguration()] : []
             )
           );
         }
@@ -470,27 +441,18 @@ export default class Tabs {
                 this.refreshedRevision.set(tab, this.refreshRevision);
                 tab.controller.refresh();
               }
-              if (tab.type === TabType.Table) {
-                // Update range from renderer
-                let renderer = tab.renderer as TableRenderer;
-                let controller = tab.controller as TableController;
+              const { controller, renderer } = tab;
+              if (controller.addRendererRange && renderer.getTimestampRange && renderer.UUID !== undefined) {
+                // Load the range the renderer shows
                 controller.addRendererRange(renderer.UUID, activeLocal ? renderer.getTimestampRange() : null);
               }
-              let command = tab.controller.getCommand();
+              let command = controller.getCommand();
               if (activeLocal) {
-                tab.renderer.render(command);
-                if (isMobileLayout() && tab.type === TabType.LineGraph) {
-                  this.updateLineGraphMobileUI(tab);
-                }
+                renderer.render(command);
+                if (isMobileLayout() && controller.getHeaderReadouts) this.updateMobileReadouts(tab);
               }
               if (activeSatellite) {
-                let title =
-                  tab.type === TabType.Documentation
-                    ? "Documentation"
-                    : tab.title === ""
-                    ? getDefaultTabTitle(tab.type)
-                    : tab.title;
-                this.sendSatelliteCommand(tab.controller.UUID, command, title, tab.type === TabType.Trackside);
+                this.sendSatelliteCommand(controller.UUID, command, this.tabDisplayName(tab), tab.satelliteEncoding);
               }
             },
             () =>
@@ -563,7 +525,7 @@ export default class Tabs {
       setHidden(this.CONTROLS_CONTENT, !isMobileControlsOpen());
       // Tabs without controls get a sheet with only its header
       const selected = this.tabList[this.selectedTab];
-      const noControls = selected !== undefined && this.FIXED_CONTROL_HEIGHTS.get(selected.type) === 0;
+      const noControls = selected !== undefined && getTabDescriptor(selected.type).controlsHeight === 0;
       if (document.body.classList.contains("mobile-controls-empty") !== noControls) {
         document.body.classList.toggle("mobile-controls-empty", noControls);
       }
@@ -575,7 +537,7 @@ export default class Tabs {
     if (this.selectedTab < 0 || this.selectedTab >= this.tabList.length) return;
     let selectedTab = this.tabList[this.selectedTab];
 
-    let fixedHeight = this.FIXED_CONTROL_HEIGHTS.get(selectedTab.type);
+    let fixedHeight = getTabDescriptor(selectedTab.type).controlsHeight;
     let appliedHeight = clampValue(selectedTab.controlsHeight, 0, availableHeight);
     if (fixedHeight !== undefined) {
       appliedHeight = appliedHeight > 30 ? fixedHeight : 0;
@@ -614,25 +576,21 @@ export default class Tabs {
     this.tabList[index].controller.restoreState(tabState.controller);
     this.tabList[index].renderer.restoreState(tabState.renderer);
 
-    let tabConfig = this.FIXED_CONTROL_HEIGHTS.get(tabState.type);
-    // Layouts from before the lap tabs had source lists saved a height of 0.
-    let oldLapTab =
-      tabState.controlsHeight === 0 &&
-      (tabState.type === TabType.TrackMap || tabState.type === TabType.Laps) &&
-      !(tabState.controller as { sourceLists?: boolean } | null)?.sourceLists;
-    if (!oldLapTab && (tabState.controlsHeight === 0 || tabConfig === undefined)) {
+    const fixedHeight = getTabDescriptor(tabState.type).controlsHeight;
+    const outdated = HUB_TABS[tabState.type]?.ignoreSavedControlsHeight?.(tabState) ?? false;
+    if (!outdated && (tabState.controlsHeight === 0 || fixedHeight === undefined)) {
       this.tabList[index].controlsHeight = tabState.controlsHeight;
     }
   }
 
   /**
    * Adds a layout's tabs after the open ones and selects the first added tab. The layout's
-   * Documentation tab is skipped (the hub keeps exactly one) and each tab gets a fresh controller
+   * home tab is skipped (the hub keeps exactly one) and each tab gets a fresh controller
    * UUID, so adding the same layout twice doesn't share satellites or log subscriptions.
    */
   appendState(state: TabsState) {
     const tabs = filterRestorableTabs(state.tabs, state.selected).tabs.filter(
-      (tab) => tab.type !== TabType.Documentation
+      (tab) => !getTabDescriptor(tab.type).home
     );
     if (tabs.length === 0) return;
     const first = this.tabList.length;
@@ -656,7 +614,6 @@ export default class Tabs {
       this.CONTROLS_CONTENT.removeChild(tab.controlsElement);
     });
     this.tabList = [];
-    this.lapTabs.clear();
     this.shownTabsCache = null;
     this.selectedTab = 0;
     const restored = filterRestorableTabs(state.tabs, state.selected);
@@ -665,7 +622,7 @@ export default class Tabs {
       this.tabList[index].controller.UUID = tabState.controllerUUID;
       this.restoreTab(index, tabState);
     });
-    if (this.tabList.length === 0) this.addTab(TabType.Documentation);
+    if (this.tabList.length === 0) this.addTab(STARTUP_TABS[0]);
     this.selectedTab = restored.selected;
     if (isMobileLayout()) this.selectMobileDefault();
     this.updateElements();
@@ -751,7 +708,7 @@ export default class Tabs {
   }
 
   /** Sends changes at the satellite cadence. A held-back change gets a trailing frame. */
-  private sendSatelliteCommand(uuid: string, command: unknown, title: string, trackside: boolean) {
+  private sendSatelliteCommand(uuid: string, command: unknown, title: string, encoding?: SatelliteEncoding) {
     const last = this.satelliteSends.get(uuid);
     if (last?.title === title && last.command === command) return;
     const now = performance.now();
@@ -767,28 +724,28 @@ export default class Tabs {
         );
       return;
     }
-    const saved = trackside ? (command as TracksideRendererCommand) : JSON.stringify(command);
-    if (last?.command === saved && last.title === title) return;
+    const saved = encoding ? command : JSON.stringify(command);
+    if (last !== undefined && last.command === saved && last.title === title) return;
     let update: object = { command };
-    if (
-      typeof saved !== "string" &&
-      last &&
-      typeof last.command !== "string" &&
-      last.command.tiles.length === saved.tiles.length
-    ) {
-      const patch = diffTrackside(last.command, saved);
-      if (!patch.tiles.length && patch.graph === undefined && patch.message === undefined && last.title === title)
-        return;
-      update = { patch, baseRevision: last.revision };
+    if (encoding && last) {
+      const patch = encoding.diff(last.command, saved);
+      if (patch !== null) {
+        if (encoding.isEmpty(patch) && last.title === title) return;
+        update = { patch, baseRevision: last.revision };
+      }
     }
     const revision = this.SATELLITE_SESSION + ":" + (++this.satelliteRevision).toString();
     this.satelliteSends.set(uuid, { time: now, title, command: saved, revision });
     window.sendMainMessage("update-satellite", { uuid, title, revision, ...update });
   }
 
-  /** Whether a tab draws laps, so it needs the lap service's fields. */
-  private showsLaps(tab: { controller: TabController }): boolean {
-    return this.lapTabs.has(tab.controller);
+  /** The first open tab's timeline bands. */
+  private getTimelineBands(): TimelineBand[] {
+    for (const { controller } of this.tabList) {
+      const bands = controller.getTimelineBands?.();
+      if (bands) return bands;
+    }
+    return NO_BANDS;
   }
 
   private visibleFields: {
@@ -807,7 +764,7 @@ export default class Tabs {
     const keys = new Set<string>();
     const byTab = new Map<Tabs["tabList"][number], Set<string>>();
     shown.forEach(({ tab }) => {
-      const fields = [...tab.controller.getActiveFields(), ...(this.showsLaps(tab) ? lapService.fields() : [])];
+      const fields = [...tab.controller.getActiveFields(), ...(tab.controller.getBackgroundFields?.() ?? [])];
       const related = new Set<string>();
       fields.forEach((field) => {
         for (let key = field; key.length > 0 && !related.has(key); key = key.substring(0, key.lastIndexOf("/"))) {
@@ -833,12 +790,12 @@ export default class Tabs {
   /**
    * Returns the set of fields currently being displayed. With `onlyVisible`, fields of tabs that are
    * not on screen are left out; live sources use it to stream only what is drawn and backfill a tab's
-   * history when it is shown. Alerts and laps are background features and always count.
+   * history when it is shown. Alerts and each open tab's background fields (laps) always count.
    */
   getActiveFields(onlyVisible = false): Set<string> {
     const tabs = onlyVisible ? this.getShownTabs().map(({ tab }) => tab) : this.tabList;
-    const hasLapView = this.lapTabs.size > 0;
-    let activeFields = new Set<string>([...this.getDbcFields(), ...(hasLapView ? lapService.fields() : [])]);
+    let activeFields = new Set<string>(this.getDbcFields());
+    this.tabList.forEach((tab) => tab.controller.getBackgroundFields?.().forEach((field) => activeFields.add(field)));
     tabs.forEach((tab) => {
       tab.controller.getActiveFields().forEach((field) => {
         activeFields.add(field);
@@ -848,8 +805,7 @@ export default class Tabs {
   }
 
   editTracksideLimits(uuid: string, key: string, limits: { low?: number; high?: number }) {
-    const controller = this.tabList.find((tab) => tab.controller.UUID === uuid)?.controller;
-    if (controller instanceof TracksideController) controller.limits[key] = limits;
+    this.tabList.find((tab) => tab.controller.UUID === uuid)?.controller.editLimits?.(key, limits);
   }
 
   /** Toggles the visibility of the tab controls. */
@@ -865,7 +821,7 @@ export default class Tabs {
       this.updateControlsHeight();
       return;
     }
-    let fixedHeight = this.FIXED_CONTROL_HEIGHTS.get(this.tabList[this.selectedTab].type);
+    let fixedHeight = getTabDescriptor(this.tabList[this.selectedTab].type).controlsHeight;
     if (this.tabList[this.selectedTab].controlsHeight === 0) {
       this.tabList[this.selectedTab].controlsHeight =
         fixedHeight === undefined ? this.DEFAULT_CONTROLS_HEIGHT : fixedHeight;
@@ -877,9 +833,10 @@ export default class Tabs {
 
   /** Creates a new tab. */
   addTab(type: TabType, interactive = false) {
-    // Select existing metadata tab
-    if (type === TabType.Metadata) {
-      let existingIndex = this.tabList.findIndex((tab) => tab.type === TabType.Metadata);
+    const descriptor = getTabDescriptor(type);
+    // Select the open tab of a type that opens once
+    if (descriptor.single) {
+      let existingIndex = this.tabList.findIndex((tab) => tab.type === type);
       if (existingIndex >= 0) {
         this.setSelected(existingIndex);
         return;
@@ -887,79 +844,11 @@ export default class Tabs {
     }
 
     // Add tab
-    let controlsElement = document.getElementById("controller" + type.toString())?.cloneNode(true) as HTMLElement;
-    let rendererElement = document.getElementById("renderer" + type.toString())?.cloneNode(true) as HTMLElement;
+    let controlsElement = document.getElementById(controlsTemplateId(type))?.cloneNode(true) as HTMLElement;
+    let rendererElement = document.getElementById(rendererTemplateId(type))?.cloneNode(true) as HTMLElement;
     controlsElement.removeAttribute("id");
     rendererElement.removeAttribute("id");
-    let controller: TabController;
-    let renderer: TabRenderer;
-    switch (type) {
-      case TabType.Documentation:
-        controller = new NoopController();
-        renderer = new DocumentationRenderer(rendererElement);
-        break;
-      case TabType.LineGraph:
-        const lineGraph = new LineGraphController(controlsElement);
-        lineGraph.onLapModeChanged = () => {
-          if (lineGraph.getLapMode() === "time") this.lapTabs.delete(lineGraph);
-          else this.lapTabs.add(lineGraph);
-          this.visibleFields = null;
-        };
-        controller = lineGraph;
-        renderer = new LineGraphRenderer(rendererElement, true);
-        break;
-      case TabType.Table:
-        controller = new TableController(rendererElement);
-        renderer = new TableRenderer(rendererElement, true);
-        break;
-      case TabType.Console:
-        controller = new ConsoleController(rendererElement);
-        renderer = new ConsoleRenderer(rendererElement, true);
-        break;
-      case TabType.Statistics:
-        controller = new StatisticsController(controlsElement);
-        renderer = new StatisticsRenderer(rendererElement);
-        break;
-      case TabType.Video:
-        controller = new VideoController(controlsElement);
-        renderer = new VideoRenderer(rendererElement);
-        break;
-      case TabType.Cells:
-        controller = new CellsController(controlsElement);
-        renderer = new CellsRenderer(rendererElement);
-        break;
-      case TabType.Trackside:
-        controller = new TracksideController(controlsElement);
-        renderer = new TracksideRenderer(rendererElement, (from, to) =>
-          (controller as TracksideController).reorderTiles(from, to)
-        );
-        break;
-      case TabType.Points:
-        controller = new PointsController(controlsElement);
-        renderer = new PointsRenderer(rendererElement);
-        break;
-      case TabType.DriverInputs:
-        controller = new DriverInputsController(controlsElement);
-        renderer = new DriverInputsRenderer(rendererElement);
-        break;
-      case TabType.CarDynamics:
-        controller = new CarDynamicsController(controlsElement);
-        renderer = new CarDynamicsRenderer(rendererElement);
-        break;
-      case TabType.TrackMap:
-      case TabType.Laps:
-        controller = new LapController(rendererElement, type === TabType.TrackMap, controlsElement);
-        renderer = new LapRenderer(rendererElement);
-        break;
-      case TabType.Metadata:
-        controller = new MetadataController();
-        renderer = new MetadataRenderer(rendererElement);
-        break;
-      default:
-        controller = new NoopController();
-        renderer = new NoopRenderer();
-        break;
-    }
+    const { controller, renderer } = (HUB_TABS[type] ?? NOOP_TAB).create(controlsElement, rendererElement);
 
     // Create title element
     let titleElement = document.createElement("div");
@@ -1001,7 +890,7 @@ export default class Tabs {
 
     sectionHeader.append(sectionTitleElement, sectionTimeElement);
     let measureElement: HTMLElement | null = null;
-    if (renderer instanceof LineGraphRenderer) {
+    if (renderer.attachMeasurement) {
       const measure = document.createElement("button");
       measure.type = "button";
       measure.className = "tab-section-measure";
@@ -1030,9 +919,8 @@ export default class Tabs {
     if (this.tabList.length === 0) {
       this.selectedTab = -1;
     }
-    let controlsHeightConfig = this.FIXED_CONTROL_HEIGHTS.get(type);
+    let controlsHeightConfig = descriptor.controlsHeight;
     this.shownTabsCache = null;
-    if (type === TabType.TrackMap || type === TabType.Laps) this.lapTabs.add(controller);
     this.tabList.splice(this.selectedTab + 1, 0, {
       type: type,
       title: "",
@@ -1047,13 +935,14 @@ export default class Tabs {
       lastReadoutKey: "",
       controller: controller,
       renderer: renderer,
+      satelliteEncoding: SATELLITE_TABS[type]?.encoding,
       controlsHeight: controlsHeightConfig === undefined ? this.DEFAULT_CONTROLS_HEIGHT : controlsHeightConfig
     });
     this.selectedTab += 1;
     this.CONTROLS_CONTENT.appendChild(controlsElement);
     this.RENDERER_CONTENT.appendChild(sectionElement);
     this.updateElements();
-    if (interactive && isMobileLayout() && this.FIXED_CONTROL_HEIGHTS.get(type) !== 0) {
+    if (interactive && isMobileLayout() && controlsHeightConfig !== 0) {
       setMobileControlsOpen(true, this.tabDisplayName(this.tabList[this.selectedTab]));
       this.updateControlsHeight();
     }
@@ -1069,11 +958,11 @@ export default class Tabs {
     }
   }
 
-  /** Whether the selected tab can be closed. The first tab (Documentation) stays, and so does the last other tab. */
+  /** Whether the selected tab can be closed. The first tab (the home tab) stays, and so does the last other tab. */
   canCloseSelectedTab(): boolean {
     const tab = this.tabList[this.selectedTab];
-    if (!tab || this.selectedTab < 1 || tab.type === TabType.Documentation) return false;
-    return this.tabList.some((other, index) => index !== this.selectedTab && other.type !== TabType.Documentation);
+    if (!tab || this.selectedTab < 1 || getTabDescriptor(tab.type).home) return false;
+    return this.tabList.some((other, index) => index !== this.selectedTab && !getTabDescriptor(other.type).home);
   }
 
   /** The selected tab's name and the source lists that can take a field, for the phone's add-field prompt. */
@@ -1082,7 +971,7 @@ export default class Tabs {
     if (!tab) return null;
     return {
       type: tab.type,
-      name: this.tabDisplayName(tab) || "Documentation",
+      name: this.tabDisplayName(tab),
       lists: SourceList.within(tab.controlsElement)
     };
   }
@@ -1092,7 +981,7 @@ export default class Tabs {
    * field is closed again, with the earlier selection restored, so the person is left where they were.
    */
   addTabWithField(type: TabType, key: string): { added: boolean; name: string } {
-    const name = getDefaultTabTitle(type) || "Documentation";
+    const name = getTabName(type);
     const count = this.tabList.length;
     const previous = this.selectedTab;
     this.addTab(type);
@@ -1121,7 +1010,6 @@ export default class Tabs {
     this.RENDERER_CONTENT.removeChild(this.tabList[index].sectionElement);
     this.tabList[index].measureElement?.remove();
     this.CONTROLS_CONTENT.removeChild(this.tabList[index].controlsElement);
-    this.lapTabs.delete(this.tabList[index].controller);
     this.tabList.splice(index, 1);
     this.shownTabsCache = null;
     if (this.selectedTab > index) this.selectedTab--;
@@ -1164,11 +1052,6 @@ export default class Tabs {
     this.tabList.splice(index + shift, 0, tab);
     this.shownTabsCache = null;
     this.updateElements();
-  }
-
-  /** Sets the source of bands drawn behind the timeline (e.g. laps). */
-  setTimelineBandSupplier(supplier: () => TimelineBand[]) {
-    this.timeline.setBandSupplier(supplier);
   }
 
   /** Updates the list of active satellites for data publishing. */
@@ -1215,77 +1098,58 @@ export default class Tabs {
     element.replaceChildren(icon, " ", label);
   }
 
-  /** Adjusts the locked range and unit conversion for an axis on the selected line graph. */
+  /** Adjusts the locked range and unit conversion for an axis on the selected tab. */
   editAxis(
     legend: string,
     lockedRange: [number, number] | null,
     unitConversion: Units.UIUnitOptions,
     filter: LineGraphFilter
   ) {
-    if (this.tabList[this.selectedTab].type === TabType.LineGraph) {
-      (this.tabList[this.selectedTab].controller as LineGraphController).editAxis(
-        legend,
-        lockedRange,
-        unitConversion,
-        filter
-      );
-    }
+    this.tabList[this.selectedTab].controller.editAxis?.(legend, lockedRange, unitConversion, filter);
   }
 
-  /** Clear the fields for an axis on the selected line graph. */
+  /** Clear the fields for an axis on the selected tab. */
   clearAxis(legend: string) {
-    if (this.tabList[this.selectedTab].type === TabType.LineGraph) {
-      (this.tabList[this.selectedTab].controller as LineGraphController).clearAxis(legend);
-    }
+    this.tabList[this.selectedTab].controller.clearAxis?.(legend);
   }
 
-  /** Adds a timestamp range for a table renderer. */
+  /** Adds a satellite renderer's time range to the controller it belongs to. */
   addTableRange(controllerUUID: string, rendererUUID: string, range: [number, number] | null) {
-    this.tabList.forEach((tab) => {
-      if (tab.type === TabType.Table && tab.controller.UUID === controllerUUID) {
-        (this.tabList[this.selectedTab].controller as TableController).addRendererRange(rendererUUID, range);
-      }
-    });
+    this.tabList
+      .find((tab) => tab.controller.UUID === controllerUUID)
+      ?.controller.addRendererRange?.(rendererUUID, range);
   }
 
-  /** Returns whether the selected tab is a video which
-   * is unlocked (and thus requires access to the left
-   * and right arrow keys) */
-  isUnlockedVideoSelected(): boolean {
-    if (this.tabList[this.selectedTab].type === TabType.Video) {
-      return !(this.tabList[this.selectedTab].controller as VideoController).isLocked();
-    } else {
-      return false;
-    }
+  /** Whether the selected tab uses the left and right arrow keys itself (an unlocked video). */
+  selectedTabCapturesArrowKeys(): boolean {
+    return this.tabList[this.selectedTab].controller.capturesArrowKeys?.() ?? false;
   }
 
-  /** Sends video data to all video controllers. */
-  processVideoData(data: any) {
-    this.tabList.forEach((tab) => {
-      if (tab.type === TabType.Video) {
-        (tab.controller as VideoController).processVideoData(data);
-      }
-    });
+  /** Sends video data to all tabs that take it. */
+  processVideoData(data: unknown) {
+    this.tabList.forEach((tab) => tab.controller.processVideoData?.(data));
   }
 
   private tabDisplayName(tab: Tabs["tabList"][number]): string {
-    return tab.title === "" ? getDefaultTabTitle(tab.type) : tab.title;
+    return tab.title === "" ? getTabName(tab.type) : tab.title;
   }
 
   private selectMobileDefault() {
-    const index = this.tabList.findIndex((tab) => tab.type === TabType.Trackside);
+    const type = TAB_DESCRIPTORS.find((descriptor) => descriptor.phoneDefault)?.type;
+    if (type === undefined) return;
+    const index = this.tabList.findIndex((tab) => tab.type === type);
     if (index >= 0) {
       this.selectedTab = index;
       return;
     }
-    this.addTab(TabType.Trackside);
-    const defaults = DEFAULT_LAYOUTS[0].state.tabs.tabs.find((tab) => tab.type === TabType.Trackside);
+    this.addTab(type);
+    const defaults = DEFAULT_LAYOUTS[0].state.tabs.tabs.find((tab) => tab.type === type);
     if (defaults) this.restoreTab(this.selectedTab, defaults);
   }
 
-  private updateLineGraphMobileUI(tab: Tabs["tabList"][number]) {
-    const controller = tab.controller as LineGraphController;
-    const readout = controller.getHeaderReadouts();
+  /** The phone's section header shows the selected time and current values of a tab that reports them. */
+  private updateMobileReadouts(tab: Tabs["tabList"][number]) {
+    const readout = tab.controller.getHeaderReadouts!();
     const key = JSON.stringify(readout);
     if (key === tab.lastReadoutKey) return;
     tab.lastReadoutKey = key;
@@ -1326,8 +1190,10 @@ export default class Tabs {
       this.tabList.forEach((item) => this.RENDERER_CONTENT.appendChild(item.sectionElement));
     }
 
-    if (mobile && this.tabList[this.selectedTab]?.type === TabType.Documentation && this.tabList.length > 1) {
-      this.selectedTab = this.tabList.findIndex((tab) => tab.type !== TabType.Documentation);
+    const isHome = (tab: Tabs["tabList"][number] | undefined) =>
+      tab !== undefined && getTabDescriptor(tab.type).home === true;
+    if (mobile && isHome(this.tabList[this.selectedTab]) && this.tabList.length > 1) {
+      this.selectedTab = this.tabList.findIndex((tab) => !isHome(tab));
     }
 
     const titles = this.tabList.map((tab) => tab.titleElement);
@@ -1339,7 +1205,7 @@ export default class Tabs {
     }
     this.tabList.forEach((item, index) => {
       const selected = index === this.selectedTab;
-      const hideDoc = mobile && item.type === TabType.Documentation && this.tabList.length > 1;
+      const hideDoc = mobile && isHome(item) && this.tabList.length > 1;
       setHidden(item.titleElement, hideDoc);
       item.titleElement.classList.toggle("tab-selected", selected);
       if (selected) {
@@ -1369,16 +1235,13 @@ export default class Tabs {
     );
   }
 
-  /** Line Graph uses its plot for time navigation. The phone still needs playback controls. */
+  /** A tab can navigate time itself (Line Graph's plot). The phone still needs playback controls for it. */
   private updateTimelineVisibility() {
     const tab = this.tabList[this.selectedTab];
     const mobile = isMobileLayout();
-    const hasMobileData =
-      mobile &&
-      tab.type !== TabType.Documentation &&
-      tab.type !== TabType.Metadata &&
-      window.log.getFieldKeys().length > 0;
-    const show = tab.controller.showTimeline() || (hasMobileData && tab.type !== TabType.LineGraph);
+    const footer = getTabDescriptor(tab.type).phoneFooter;
+    const hasMobileData = mobile && footer !== "none" && window.log.getFieldKeys().length > 0;
+    const show = tab.controller.showTimeline() || (hasMobileData && footer === "timeline");
     setRootProperty("--show-timeline", show ? "1" : "0");
     setHidden(this.TIMELINE_CONTAINER, !show);
     // The phone's footer also holds playback and the live status, so it stays while either has something to show

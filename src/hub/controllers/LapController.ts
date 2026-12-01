@@ -232,6 +232,12 @@ export default class LapController implements TabController {
     // Both fields stay subscribed, so switching view in live shows a colour scale and metrics with their history.
     return [...lapService.fields(), ...[this.mapField, this.tableField].filter((field) => field)];
   }
+  getBackgroundFields() {
+    return lapService.fields();
+  }
+  getTimelineBands() {
+    return lapService.bands();
+  }
   showTimeline() {
     return true;
   }
