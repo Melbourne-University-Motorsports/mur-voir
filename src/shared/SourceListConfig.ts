@@ -35,18 +35,7 @@ export type SourceListTypeConfig = {
   parentKey?: string;
   /** Parent key this child is attached to */
   childOf?: string;
-  previewType?:
-    | "Rotation2d"
-    | "Translation2d"
-    | "Pose2d"
-    | "Transform2d"
-    | "Rotation3d"
-    | "Translation3d"
-    | "Pose3d"
-    | "Transform3d"
-    | "ModuleVelocities"
-    | "RobotVelocities"
-    | null; // Don't use preview
+  previewType?: null; // Don't use preview
   initialSelectionOption?: string;
   showDocs: boolean;
   options: SourceListOptionConfig[];
