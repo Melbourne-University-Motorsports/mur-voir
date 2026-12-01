@@ -133,7 +133,6 @@ export default class LineGraphController implements TabController {
   private rightUnitCache: Units.UnitConfig | null = null;
   private showRobotMode = false;
   private lapMode = "time";
-  onLapModeChanged?: () => void;
   private lapSelect: HTMLSelectElement;
 
   constructor(root: HTMLElement) {
@@ -148,7 +147,6 @@ export default class LineGraphController implements TabController {
     ].forEach(([value, label]) => mode.add(new Option(label, value)));
     mode.onchange = () => {
       this.lapMode = mode.value;
-      this.onLapModeChanged?.();
       this.updateAxisLabels();
     };
     const controls = document.createElement("div");
@@ -328,7 +326,6 @@ export default class LineGraphController implements TabController {
     }
     if ("lapMode" in state && ["time", "lapTime", "distance"].includes(String(state.lapMode))) {
       this.lapMode = String(state.lapMode);
-      this.onLapModeChanged?.();
       this.lapSelect.value = this.lapMode;
     }
     this.updateAxisLabels();
@@ -478,6 +475,15 @@ export default class LineGraphController implements TabController {
       ...this.discreteSourceList.getActiveFields(),
       ...this.rightSourceList.getActiveFields()
     ];
+  }
+
+  /** The lap axes need the lap detection inputs. */
+  getBackgroundFields(): string[] {
+    return this.lapMode === "time" ? [] : lapService.fields();
+  }
+
+  getTimelineBands() {
+    return this.lapMode === "time" ? undefined : lapService.bands();
   }
 
   showTimeline(): boolean {

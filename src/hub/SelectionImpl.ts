@@ -78,7 +78,7 @@ export default class SelectionImpl implements Selection {
         case "ArrowRight":
           // Unlocked video uses arrow keys to navigate by frame
           if (
-            window.tabs.isUnlockedVideoSelected() ||
+            window.tabs.selectedTabCapturesArrowKeys() ||
             this.mode !== SelectionMode.Static ||
             (window.platform === "darwin" ? event.metaKey : event.ctrlKey)
           ) {

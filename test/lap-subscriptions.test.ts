@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { lapService } from "../src/hub/LapService";
 import Tabs from "../src/hub/Tabs";
+import LapController from "../src/hub/controllers/LapController";
 import LineGraphController from "../src/hub/controllers/LineGraphController";
 import TabType from "../src/shared/TabType";
 import Log from "../src/shared/log/Log";
@@ -33,7 +34,6 @@ test("lap inputs follow open lap views, including unselected satellite tabs", ()
     const plain = { type: TabType.Table, controller: { getActiveFields: () => ["table"] } };
     tabs.tabList = [plain];
     tabs.selectedTab = 0;
-    tabs.lapTabs = new Set();
     const check = (lap: boolean) => {
       const before = calls;
       assert.deepEqual(
@@ -44,40 +44,30 @@ test("lap inputs follow open lap views, including unselected satellite tabs", ()
     };
     check(false);
     for (const type of [TabType.TrackMap, TabType.Laps]) {
-      const controller = { UUID: "satellite", getActiveFields: () => [] };
+      // A lap view open only in a satellite still keeps the lap inputs
+      const controller = Object.create(LapController.prototype);
+      controller.UUID = "satellite";
+      controller.getActiveFields = () => [];
       tabs.tabList.push({ type, controller });
-      tabs.lapTabs.add(controller);
       tabs.activeSatellites = ["satellite"];
       check(true);
       tabs.tabList.pop();
-      tabs.lapTabs.delete(controller);
       check(false);
     }
     const graph = Object.create(LineGraphController.prototype) as any;
     graph.getActiveFields = () => [];
     graph.lapMode = "time";
-    graph.onLapModeChanged = () => {
-      if (graph.getLapMode() === "time") tabs.lapTabs.delete(graph);
-      else tabs.lapTabs.add(graph);
-    };
-    const setMode = (mode: string) => {
-      graph.lapMode = mode;
-      graph.onLapModeChanged();
-    };
     tabs.tabList.push({ type: TabType.LineGraph, controller: graph });
     check(false);
     for (const mode of ["lapTime", "distance"]) {
-      setMode(mode);
+      graph.lapMode = mode;
       check(true);
-      setMode("time");
+      graph.lapMode = "time";
       check(false);
     }
-    setMode("lapTime");
-    tabs.tabList.push({ type: TabType.TrackMap, controller: { getActiveFields: () => [] } });
-    tabs.tabList.pop();
+    graph.lapMode = "lapTime";
     check(true);
     tabs.tabList.pop();
-    tabs.lapTabs.delete(graph);
     check(false);
   } finally {
     lapService.fields = fields;

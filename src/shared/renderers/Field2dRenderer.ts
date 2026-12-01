@@ -16,6 +16,8 @@ import Heatmap from "./Heatmap";
 import TabRenderer from "./TabRenderer";
 
 export default class Field2dRenderer implements TabRenderer {
+  /** The field fills whatever shape the satellite window takes. */
+  readonly lockAspectRatio = false;
   private CONTAINER: HTMLElement;
   private CANVAS: HTMLCanvasElement;
   private IMAGE: HTMLImageElement;
