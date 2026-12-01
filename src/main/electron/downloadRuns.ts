@@ -11,20 +11,19 @@
 import { app, BrowserWindow, clipboard, dialog, MessageChannelMain, MessagePortMain } from "electron";
 import fs from "fs";
 import path from "path";
-import NamedMessage from "../../shared/NamedMessage";
+import { DownloadToMain, MainToDownload, MainToHub, ViewSource } from "../../shared/MainMessages";
+import { MessageData, NamedMessage } from "../../shared/NamedMessage";
 import { archiveBase, ArchiveClient, DEFAULT_VEHICLE, runLink, RunRef } from "../../shared/mur/archive";
 import { ArchiveJob, JobKind, JobSink } from "../../shared/mur/archiveJob";
 import { WINDOW_ICON } from "./ElectronConstants";
 import { availableRunPath, clearRunCache, fileSink, isInRunCache, runCacheFolder } from "./runFiles";
 
-/** What a hub window shows, reported by the hub every time it changes ("set-view-source"). */
-export interface ViewSource {
-  /** Live telemetry is arriving, not just a connection object. */
-  live: boolean;
-  run: RunRef | null;
-  /** The MUR server this window connected to this session, or null before any MUR connection. */
-  archiveAddress: string | null;
-}
+/** Sends a message to a hub window. */
+type SendToHub = <K extends keyof MainToHub & string>(
+  window: BrowserWindow,
+  name: K,
+  ...data: MessageData<MainToHub, K>
+) => void;
 
 /** The popup lists one vehicle, so it only marks the open run when it is that vehicle's. */
 function listedRun(source: ViewSource | undefined): string | null {
@@ -32,7 +31,7 @@ function listedRun(source: ViewSource | undefined): string | null {
 }
 
 export class DownloadRuns {
-  private readonly sendToHub: (window: BrowserWindow, name: string, data?: unknown) => void;
+  private readonly sendToHub: SendToHub;
   private readonly viewSources = new Map<number, ViewSource>();
   private popup: BrowserWindow | null = null;
   private port: MessagePortMain | null = null;
@@ -40,7 +39,7 @@ export class DownloadRuns {
   private parentId: number | null = null;
   private job: ArchiveJob | null = null;
 
-  constructor(sendToHub: (window: BrowserWindow, name: string, data?: unknown) => void) {
+  constructor(sendToHub: SendToHub) {
     this.sendToHub = sendToHub;
   }
 
@@ -121,7 +120,7 @@ export class DownloadRuns {
       const { port1, port2 } = new MessageChannelMain();
       popup.webContents.postMessage("port", null, [port1]);
       this.port = port2;
-      port2.on("message", (event) => void this.handle(event.data as NamedMessage));
+      port2.on("message", (event) => void this.handle(event.data as NamedMessage<DownloadToMain>));
       port2.start();
       const source = this.viewSources.get(parent.id);
       this.send("set-context", { live: source?.live ?? false, run: listedRun(source) });
@@ -130,9 +129,9 @@ export class DownloadRuns {
     popup.loadFile(path.join(__dirname, "../www/download.html"));
   }
 
-  private send(name: string, data?: unknown) {
+  private send<K extends keyof MainToDownload & string>(name: K, ...data: MessageData<MainToDownload, K>) {
     try {
-      this.port?.postMessage({ name, data });
+      this.port?.postMessage({ name, data: data[0] });
     } catch {}
   }
 
@@ -142,7 +141,7 @@ export class DownloadRuns {
     return address ? new ArchiveClient(archiveBase(address)) : null;
   }
 
-  private async handle(message: NamedMessage) {
+  private async handle(message: NamedMessage<DownloadToMain>) {
     const client = this.client();
     if (client === null && ["load", "download", "open"].includes(message.name)) {
       this.send("need-connection");

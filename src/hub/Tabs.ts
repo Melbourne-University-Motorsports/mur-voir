@@ -8,9 +8,10 @@
 import { DEFAULT_LAYOUTS } from "../shared/DefaultLayouts";
 import { TabState, TabsState } from "../shared/HubState";
 import LineGraphFilter from "../shared/LineGraphFilter";
+import { VideoData } from "../shared/MainMessages";
 import { RenderGuard, inlineStatus } from "../shared/RenderGuard";
 import TabType, { filterRestorableTabs, getDefaultTabTitle, getTabIcon } from "../shared/TabType";
-import { dbcDefinition, diffTrackside } from "../shared/Trackside";
+import { TracksidePatch, dbcDefinition, diffTrackside } from "../shared/Trackside";
 import { getAutonomousKey, getEnabledKey, getUtilityKey } from "../shared/log/RobotState";
 import CarDynamicsRenderer from "../shared/renderers/CarDynamicsRenderer";
 import CellsRenderer from "../shared/renderers/CellsRenderer";
@@ -780,7 +781,7 @@ export default class Tabs {
     }
     const saved = trackside ? (command as TracksideRendererCommand) : JSON.stringify(command);
     if (last?.command === saved && last.title === title) return;
-    let update: object = { command };
+    let update: { command: unknown } | { patch: TracksidePatch; baseRevision: string } = { command };
     if (
       typeof saved !== "string" &&
       last &&
@@ -1245,7 +1246,7 @@ export default class Tabs {
   /** Adjusts the locked range and unit conversion for an axis on the selected line graph. */
   editAxis(
     legend: string,
-    lockedRange: [number, number] | null,
+    lockedRange: [number, number] | [null, null] | null,
     unitConversion: Units.UIUnitOptions,
     filter: LineGraphFilter
   ) {
@@ -1301,7 +1302,7 @@ export default class Tabs {
   }
 
   /** Sends video data to all video controllers. */
-  processVideoData(data: any) {
+  processVideoData(data: VideoData) {
     this.tabList.forEach((tab) => {
       if (tab.type === TabType.Video) {
         (tab.controller as VideoController).processVideoData(data);

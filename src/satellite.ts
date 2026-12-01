@@ -6,7 +6,8 @@
 // at the root directory of this project.
 
 import { AdvantageScopeAssets } from "./shared/AdvantageScopeAssets";
-import NamedMessage from "./shared/NamedMessage";
+import { MainToSatellite, SatelliteRender } from "./shared/MainMessages";
+import { NamedMessage } from "./shared/NamedMessage";
 import Preferences from "./shared/Preferences";
 import { RenderGuard, inlineStatus } from "./shared/RenderGuard";
 import Selection, { SelectionMode } from "./shared/Selection";
@@ -48,7 +49,6 @@ declare global {
     preferences: Preferences | null;
     isBattery: boolean;
     selection: Selection;
-    sendMainMessage: (name: string, data?: any) => void;
   }
 }
 
@@ -121,11 +121,8 @@ function updateVisualizer() {
   }
 }
 
-window.sendMainMessage = (name: string, data?: any) => {
-  if (messagePort !== null) {
-    let message: NamedMessage = { name: name, data: data };
-    messagePort.postMessage(message);
-  }
+window.sendMainMessage = (name: string, data?: unknown) => {
+  messagePort?.postMessage({ name, data });
 };
 
 window.addEventListener("sector-zoom", (event) => {
@@ -136,7 +133,7 @@ window.addEventListener("message", (event) => {
   if (event.data === "port") {
     messagePort = event.ports[0];
     messagePort.onmessage = (event) => {
-      let message: NamedMessage = event.data;
+      const message = event.data as NamedMessage<MainToSatellite>;
       switch (message.name) {
         case "set-assets":
           window.assets = message.data;
@@ -167,15 +164,16 @@ window.addEventListener("message", (event) => {
           scheduleSaveState();
           break;
 
-        case "render":
+        case "render": {
+          const frame: SatelliteRender = message.data;
           // A replayed revision (window shown or restored) is already on screen
-          if (message.data.revision !== undefined && message.data.revision === lastRevision) break;
-          const patch = message.data.patch;
-          if (patch && (lastCommand === null || lastRevision !== message.data.baseRevision)) break;
-          lastRevision = message.data.revision;
+          if (frame.revision !== undefined && frame.revision === lastRevision) break;
+          const patch = frame.patch;
+          if (patch && (lastCommand === null || lastRevision !== frame.baseRevision)) break;
+          lastRevision = frame.revision;
           // Update title
           let titleElement = document.getElementsByTagName("title")[0] as HTMLElement;
-          let newTitle = message.data.title;
+          let newTitle = frame.title;
           if (newTitle !== title) {
             titleElement.innerHTML =
               (type !== null ? getTabIcon(type) + " " : "") + htmlEncode(newTitle) + " &mdash; mur-voir";
@@ -185,7 +183,7 @@ window.addEventListener("message", (event) => {
           // Render frame
           // Commands change a visualizer's saved state only when it first draws; input covers the rest
           if (lastCommand === null) scheduleSaveState();
-          lastCommand = patch ? applyTracksidePatch(lastCommand, patch) : message.data.command;
+          lastCommand = patch ? applyTracksidePatch(lastCommand, patch) : frame.command;
           if (renderer) {
             guardedRender(() => {
               if (patch && renderer instanceof TracksideRenderer) renderer.render(lastCommand, patch);
@@ -204,6 +202,7 @@ window.addEventListener("message", (event) => {
             }
           }
           break;
+        }
 
         case "set-2d-camera":
           if (type === TabType.Field2d) {
@@ -212,9 +211,11 @@ window.addEventListener("message", (event) => {
           }
           break;
 
-        default:
-          console.warn("Unknown message from main process", message);
+        default: {
+          const unknown: never = message;
+          console.warn("Unknown message from main process", unknown);
           break;
+        }
       }
     };
   }

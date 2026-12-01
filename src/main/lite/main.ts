@@ -17,6 +17,7 @@ import { Field2dCameraMode } from "../../shared/Field2dCameraMode";
 import { HubState } from "../../shared/HubState";
 import LineGraphFilter from "../../shared/LineGraphFilter";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
+import { DownloadToMain, HubToMain, MainToDownload, MainToHub, MainToSourceListHelp } from "../../shared/MainMessages";
 import {
   archiveBase,
   ArchiveClient,
@@ -28,7 +29,7 @@ import {
   withRunParam
 } from "../../shared/mur/archive";
 import { ArchiveJob, JobKind, JobSink } from "../../shared/mur/archiveJob";
-import NamedMessage from "../../shared/NamedMessage";
+import { MessageData, NamedMessage } from "../../shared/NamedMessage";
 import { DEFAULT_PREFS, mergePreferences } from "../../shared/Preferences";
 import { SourceListConfig, SourceListItemState, SourceListTypeMemory } from "../../shared/SourceListConfig";
 import {
@@ -194,7 +195,7 @@ function openPopupWindow(
   path: string,
   size: [number, number],
   type: "pixels" | "percent",
-  messageCallback?: (message: NamedMessage | any, port: MessagePort) => void,
+  messageCallback?: (message: any, port: MessagePort) => void,
   requireForceClose = false
 ): Promise<MessagePort> {
   return new Promise((resolve) => {
@@ -258,14 +259,8 @@ function runPopupCloseCallback() {
   callback?.();
 }
 
-/**
- * Sends a message to a port.
- * @param window The window target
- * @param name The name of the message
- * @param data Arbitrary data to include
- * @returns Whether the operation was successful
- */
-function sendMessage(port: MessagePort | null, name: string, data?: any, transfer: Transferable[] = []): boolean {
+/** Posts a message to a port, transferring `transfer`. Returns whether that worked. */
+function postToPort(port: MessagePort | null, name: string, data: unknown, transfer: Transferable[] = []): boolean {
   try {
     port?.postMessage({ name: name, data: data }, transfer);
   } catch (e) {
@@ -274,10 +269,37 @@ function sendMessage(port: MessagePort | null, name: string, data?: any, transfe
   return true;
 }
 
+/** Sends a message to the hub. */
+function sendMessage<K extends keyof MainToHub & string>(
+  port: MessagePort | null,
+  name: K,
+  ...data: MessageData<MainToHub, K>
+): boolean {
+  return postToPort(port, name, data[0]);
+}
+
+/** Sends a message to the Download runs popup. */
+function sendToArchive<K extends keyof MainToDownload & string>(
+  port: MessagePort | null,
+  name: K,
+  ...data: MessageData<MainToDownload, K>
+) {
+  postToPort(port, name, data[0]);
+}
+
+/** Sends a message to the source list help popup. */
+function sendToHelp<K extends keyof MainToSourceListHelp & string>(
+  port: MessagePort,
+  name: K,
+  ...data: MessageData<MainToSourceListHelp, K>
+) {
+  postToPort(port, name, data[0]);
+}
+
 /** Opens a popup window for source list help. */
 function openSourceListHelp(config: SourceListConfig) {
   openPopupWindow("www/sourceListHelp.html", [30, 65], "percent").then((port) => {
-    sendMessage(port, "set-config", config);
+    sendToHelp(port, "set-config", config);
   });
 }
 
@@ -456,7 +478,7 @@ function startArchiveJob(kind: JobKind, names: string[], vehicle = archiveClient
     names,
     (name) => memorySink({ vehicle, name }, kind),
     (state) => {
-      if (archiveJob === job) sendMessage(archivePort, "set-job", state);
+      if (archiveJob === job) sendToArchive(archivePort, "set-job", state);
     },
     kind === "download" ? "Downloads" : null
   );
@@ -479,56 +501,61 @@ async function runArchiveJob(job: ArchiveJob) {
 function openDownloadRuns(openOnStart: RunRef | null = null) {
   const width = Math.min(720, window.innerWidth - 40);
   const height = Math.min(500, window.innerHeight - 40);
-  openPopupWindow("www/download.html", [width, height], "pixels", async (message: NamedMessage, port) => {
-    switch (message.name) {
-      case "load":
-        try {
-          const page = await archiveClient.listRuns({ before: message.data.before });
-          sendMessage(port, "set-runs", { ...page, append: message.data.before !== null });
-        } catch (error) {
-          sendMessage(port, "list-error", error instanceof Error ? error.message : String(error));
+  openPopupWindow(
+    "www/download.html",
+    [width, height],
+    "pixels",
+    async (message: NamedMessage<DownloadToMain>, port) => {
+      switch (message.name) {
+        case "load":
+          try {
+            const page = await archiveClient.listRuns({ before: message.data.before });
+            sendToArchive(port, "set-runs", { ...page, append: message.data.before !== null });
+          } catch (error) {
+            sendToArchive(port, "list-error", error instanceof Error ? error.message : String(error));
+          }
+          break;
+
+        case "download":
+          startArchiveJob("download", message.data);
+          break;
+
+        case "open":
+          if (message.data.how === "newTab") {
+            window.open(liteRunLink(runRefFor(message.data.name)), "_blank");
+            closePopupWindow(true);
+          } else {
+            const run = runRefFor(message.data.name);
+            startArchiveJob("open", [run.name], run.vehicle);
+          }
+          break;
+
+        case "retry":
+          if (archiveJob !== null && !archiveJob.running) {
+            popupRequiresForceClose = true;
+            void runArchiveJob(archiveJob);
+          }
+          break;
+
+        case "cancel-job":
+          archiveJob?.cancel();
+          archiveJob = null;
+          popupRequiresForceClose = false;
+          sendToArchive(port, "set-job", null);
+          break;
+
+        case "copy-link": {
+          const link = liteRunLink(runRefFor(message.data));
+          sendToArchive(port, "link-copied", { ok: await copyText(link), link });
+          break;
         }
-        break;
 
-      case "download":
-        startArchiveJob("download", message.data);
-        break;
-
-      case "open":
-        if (message.data.how === "newTab") {
-          window.open(liteRunLink(runRefFor(message.data.name)), "_blank");
+        case "close":
           closePopupWindow(true);
-        } else {
-          const run = runRefFor(message.data.name);
-          startArchiveJob("open", [run.name], run.vehicle);
-        }
-        break;
-
-      case "retry":
-        if (archiveJob !== null && !archiveJob.running) {
-          popupRequiresForceClose = true;
-          void runArchiveJob(archiveJob);
-        }
-        break;
-
-      case "cancel-job":
-        archiveJob?.cancel();
-        archiveJob = null;
-        popupRequiresForceClose = false;
-        sendMessage(port, "set-job", null);
-        break;
-
-      case "copy-link": {
-        const link = liteRunLink(runRefFor(message.data));
-        sendMessage(port, "link-copied", { ok: await copyText(link), link });
-        break;
+          break;
       }
-
-      case "close":
-        closePopupWindow(true);
-        break;
     }
-  }).then((port) => {
+  ).then((port) => {
     archivePort = port;
     popupCloseCallback = () => {
       archiveJob?.cancel();
@@ -539,9 +566,9 @@ function openDownloadRuns(openOnStart: RunRef | null = null) {
         syncRunParam();
       }
     };
-    sendMessage(port, "set-context", popupContext());
-    sendMessage(port, "set-platform", "lite");
-    if (openOnStart !== null) sendMessage(port, "start-open", openOnStart.name);
+    sendToArchive(port, "set-context", popupContext());
+    sendToArchive(port, "set-platform", "lite");
+    if (openOnStart !== null) sendToArchive(port, "start-open", openOnStart.name);
   });
 }
 
@@ -560,7 +587,7 @@ async function initHub() {
   HUB_FRAME.contentWindow?.postMessage("port", "*", [channel.port1]);
   hubPort = channel.port2;
   hubPort.addEventListener("message", (event) => {
-    handleHubMessage(event.data);
+    handleHubMessage(event.data as NamedMessage<HubToMain>);
   });
   hubPort.start();
 
@@ -652,7 +679,7 @@ async function initHub() {
   });
 }
 
-async function handleHubMessage(message: NamedMessage) {
+async function handleHubMessage(message: NamedMessage<HubToMain>) {
   switch (message.name) {
     case "show":
       HUB_FRAME.style.opacity = "100%";
@@ -670,7 +697,7 @@ async function handleHubMessage(message: NamedMessage) {
       viewSource = { live: message.data.live, run: message.data.run };
       if (pendingLinkRun !== null && sameRun(viewSource.run, pendingLinkRun)) settlePendingLinkRun();
       syncRunParam();
-      sendMessage(archivePort, "set-context", popupContext());
+      sendToArchive(archivePort, "set-context", popupContext());
       break;
 
     case "open-download-runs":
@@ -777,7 +804,9 @@ async function handleHubMessage(message: NamedMessage) {
           })();
           // Transfer the buffers: a structured clone would copy a whole run again
           const buffers = new Set(files.flatMap((file) => (file === null ? [] : [file.buffer as ArrayBuffer])));
-          sendMessage(hubPort, "historical-data", { files, error, uuid }, Array.from(buffers));
+          postToPort(hubPort, "historical-data", { files, error, uuid } satisfies MainToHub["historical-data"], [
+            ...buffers
+          ]);
         } catch (error) {
           sendMessage(hubPort, "historical-data", { files: [null], error: String(error), uuid });
         }
@@ -1212,11 +1241,12 @@ async function handleHubMessage(message: NamedMessage) {
 
     case "ask-edit-axis":
       {
-        let legend: string = message.data.legend;
+        const prompt = message.data;
+        const legend = prompt.legend;
         const menuItems: (MenuItem | Submenu | "-")[] = [];
 
-        if (legend === "discrete") {
-          let showRobotMode: boolean = message.data.showRobotMode;
+        if (prompt.legend === "discrete") {
+          let showRobotMode: boolean = prompt.showRobotMode;
           // Discrete controls
           menuItems.push({
             content: (showRobotMode ? "\u2714 " : "") + "Show Robot Mode",
@@ -1226,12 +1256,12 @@ async function handleHubMessage(message: NamedMessage) {
           });
         } else {
           // Left and right controls
-          let lockedRange: [number, number] | null = message.data.lockedRange;
-          let autoUnitGroup: string | "none" | "inconsistent" = message.data.autoUnitGroup;
-          let autoUnitSelected: string | null = message.data.autoUnitSelected;
-          let autoUnitDefault: string | null = message.data.autoUnitDefault;
-          let unitConversion: Units.UIUnitOptions = message.data.unitConversion;
-          let filter: LineGraphFilter = message.data.filter;
+          let lockedRange: [number, number] | null = prompt.lockedRange;
+          let autoUnitGroup: string | "none" | "inconsistent" = prompt.autoUnitGroup;
+          let autoUnitSelected: string | null = prompt.autoUnitSelected;
+          let autoUnitDefault: string | null = prompt.autoUnitDefault;
+          let unitConversion: Units.UIUnitOptions = prompt.unitConversion;
+          let filter: LineGraphFilter = prompt.filter;
 
           menuItems.push({
             content: (lockedRange !== null ? "\u2714 " : "") + "Lock Axis",
@@ -1499,9 +1529,25 @@ async function handleHubMessage(message: NamedMessage) {
       }
       break;
 
-    default:
+    // Desktop only: pop-out windows, exports, video, the touch bar and CSV range reads (Lite reads whole files)
+    case "historical-csv-read":
+    case "historical-csv-close":
+    case "create-satellite":
+    case "update-satellite":
+    case "export-console":
+    case "prompt-export":
+    case "write-export":
+    case "set-exporting":
+    case "select-video":
+    case "update-touch-bar-slider":
       console.warn("Unknown message from hub", message);
       break;
+
+    default: {
+      const unknown: never = message;
+      console.warn("Unknown message from hub", unknown);
+      break;
+    }
   }
 }
 

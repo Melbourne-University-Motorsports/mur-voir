@@ -70,10 +70,8 @@ export default class Field2dController implements TabController {
       this.updateFieldDependentControls();
     });
     this.FIELD_SOURCE.addEventListener("click", () => {
-      window.sendMainMessage(
-        "open-link",
-        window.assets?.field2ds.find((field) => field.id === this.FIELD_SELECT.value)?.sourceUrl
-      );
+      const sourceUrl = window.assets?.field2ds.find((field) => field.id === this.FIELD_SELECT.value)?.sourceUrl;
+      if (sourceUrl !== undefined) window.sendMainMessage("open-link", sourceUrl);
     });
     this.updateFieldOptions();
 
