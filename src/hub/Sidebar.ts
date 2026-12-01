@@ -28,7 +28,7 @@ import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
 import { Freshness } from "../shared/LiveStatus";
 import { invalidateFrames, isTextFrame, liveClock, requestFrame } from "./FrameScheduler";
 import { openMobileAddField } from "./MobileAddField";
-import { isMobileLayout } from "./MobileLayout";
+import { hubRenderContext } from "./MobileLayout";
 import { attachResizeHandle } from "../shared/input/ResizeHandle";
 import type Session from "./Session";
 
@@ -786,7 +786,7 @@ export default class Sidebar {
           }
         });
         label.addEventListener("touchstart", (event) => {
-          if (isMobileLayout()) return;
+          if (hubRenderContext().touchGestures) return; // Touch screens tap to add instead of dragging
           let touch = event.targetTouches[0];
           dragEvent(
             touch.clientX,
@@ -797,7 +797,7 @@ export default class Sidebar {
         });
         // On a phone, tapping a field's name or value asks where to add it
         const askToAdd = (event: Event) => {
-          if (!isMobileLayout() || (event.target as Element).closest("input")) return;
+          if (!hubRenderContext().touchGestures || (event.target as Element).closest("input")) return;
           openMobileAddField(field.fullKey!);
         };
         valueElement.addEventListener("click", askToAdd);
@@ -1055,7 +1055,7 @@ export default class Sidebar {
       openIcon.addEventListener("click", () => toggle(false));
       if (field.fullKey === null) {
         label.addEventListener("click", () => {
-          if (isMobileLayout()) toggle(!currentlyExpanded);
+          if (hubRenderContext().touchGestures) toggle(!currentlyExpanded);
         });
       }
       if (this.filterResult !== null) {

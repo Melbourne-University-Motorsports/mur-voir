@@ -12,7 +12,7 @@ import ScrollSensor from "../shared/input/ScrollSensor";
 import TouchMomentum from "../shared/input/TouchMomentum";
 import { calcAxisStepSize, clampValue, cleanFloat, scaleValue } from "../shared/util";
 import { wakeFrames } from "./FrameScheduler";
-import { isMobileLayout } from "./MobileLayout";
+import { hubRenderContext } from "./MobileLayout";
 
 /** A colored range drawn behind the timeline (e.g. a lap). Times are in log seconds. */
 export type TimelineBand = {
@@ -175,13 +175,18 @@ export default class Timeline {
       if (event.touches.length > 1) return;
       const pinched = this.touchMode === "pinch";
       this.touchMode = "none";
-      if (!pinched || !isMobileLayout()) return;
+      if (!pinched || !hubRenderContext().touchGestures) return; // Momentum after a pinch, on touch screens only
       const rect = this.SCROLL_OVERLAY.getBoundingClientRect();
       const anchor = clampValue((this.lastPinchMidX - rect.x) / Math.max(1, rect.width), 0, 1);
       const log = window.log;
       const mode = window.selection.getMode();
       this.touchMomentum.release((_, dy) => {
-        if (this.isHidden() || !isMobileLayout() || window.log !== log || window.selection.getMode() !== mode)
+        if (
+          this.isHidden() ||
+          !hubRenderContext().touchGestures ||
+          window.log !== log ||
+          window.selection.getMode() !== mode
+        )
           return false;
         window.selection.applyTimelineScroll(0, dy, this.SCROLL_OVERLAY.clientWidth, anchor);
         wakeFrames();
@@ -255,7 +260,7 @@ export default class Timeline {
     let light = !isDarkMode();
     let timeRange = window.selection.getTimelineRange();
     const bands = this.bandSupplier();
-    const mobile = isMobileLayout();
+    const mobile = hubRenderContext().layout === "phone";
     const helpTextOpacity = mobile ? 0 : this.getHelpTextOpacity();
 
     const hoveredTime = window.selection.getHoveredTime();
