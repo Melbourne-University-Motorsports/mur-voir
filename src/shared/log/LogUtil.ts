@@ -72,13 +72,6 @@ export function logValuesEqual(type: LoggableType, a: any, b: any): boolean {
   }
 }
 
-export function getURCLKeys(log: Log): string[] {
-  return log.getFieldKeys().filter((key) => {
-    let wpilibType = log.getWpilibType(key);
-    return wpilibType !== null && wpilibType.startsWith("URCL");
-  });
-}
-
 /**
  * Iterates over the values of a log field efficiently for monotonic time lookups.
  * Useful when sampling multiple subfields synchronously using a parent timeline.
