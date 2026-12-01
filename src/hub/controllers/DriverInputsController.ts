@@ -5,30 +5,20 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { SourceListState } from "../../shared/SourceListConfig";
 import { DriverInputsRendererCommand } from "../../shared/renderers/DriverInputsRenderer";
-import { createUUID } from "../../shared/util";
 import SourceList from "../SourceList";
 import { numberPreview, sourceNumberAt } from "./DbcFields";
 import DriverInputsController_Config from "./DriverInputsController_Config";
-import TabController from "./TabController";
+import SourceListController from "./SourceListController";
 
-export default class DriverInputsController implements TabController {
-  UUID = createUUID();
-
+export default class DriverInputsController extends SourceListController {
   // Last valid brake scale, so unfinished input text never reaches a command or layout
   private brakeScale = 1000;
   private BRAKE_SCALE: HTMLInputElement;
 
-  private sourceList: SourceList;
-
   constructor(root: HTMLElement) {
-    this.sourceList = new SourceList(
-      root.firstElementChild as HTMLElement,
-      DriverInputsController_Config,
-      [],
-      undefined,
-      numberPreview
+    super(
+      new SourceList(root.firstElementChild as HTMLElement, DriverInputsController_Config, [], undefined, numberPreview)
     );
     let settings = root.getElementsByClassName("driver-inputs-settings")[0] as HTMLElement;
     this.BRAKE_SCALE = settings.getElementsByClassName("brake-scale")[0] as HTMLInputElement;
@@ -42,23 +32,11 @@ export default class DriverInputsController implements TabController {
     });
   }
 
-  dispose() {
-    this.sourceList.stop();
+  protected saveSettings() {
+    return { brakeScale: this.brakeScale };
   }
 
-  saveState(): unknown {
-    return {
-      sources: this.sourceList.getState(),
-      brakeScale: this.brakeScale
-    };
-  }
-
-  restoreState(state: unknown): void {
-    if (typeof state !== "object" || state === null) return;
-
-    if ("sources" in state) {
-      this.sourceList.setState(state.sources as SourceListState);
-    }
+  protected restoreSettings(state: object) {
     if (
       "brakeScale" in state &&
       typeof state.brakeScale === "number" &&
@@ -68,20 +46,6 @@ export default class DriverInputsController implements TabController {
       this.BRAKE_SCALE.value = state.brakeScale.toString();
     }
     this.brakeScale = Number(this.BRAKE_SCALE.value);
-  }
-
-  refresh(): void {
-    this.sourceList.refresh();
-  }
-
-  newAssets(): void {}
-
-  getActiveFields(): string[] {
-    return this.sourceList.getActiveFields();
-  }
-
-  showTimeline(): boolean {
-    return true;
   }
 
   getCommand(): DriverInputsRendererCommand {

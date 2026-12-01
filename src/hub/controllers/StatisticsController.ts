@@ -6,21 +6,15 @@
 // at the root directory of this project.
 
 import * as stats from "simple-statistics";
-import { SourceListItemState, SourceListState } from "../../shared/SourceListConfig";
+import { SourceListItemState } from "../../shared/SourceListConfig";
 import { AKIT_TIMESTAMP_KEYS, getRobotStateRanges } from "../../shared/log/RobotState";
 import { StatisticsRendererCommand, StatisticsRendererCommand_Stats } from "../../shared/renderers/StatisticsRenderer";
-import { arraysEqual, cleanFloat, createUUID, fixedSampleCount } from "../../shared/util";
+import { arraysEqual, cleanFloat, fixedSampleCount } from "../../shared/util";
 import SourceList from "../SourceList";
+import SourceListController from "./SourceListController";
 import StatisticsController_Config from "./StatisticsController_Config";
-import TabController from "./TabController";
 
-export default class StatisticsController implements TabController {
-  dispose() {
-    this.sourceList.stop();
-  }
-
-  UUID = createUUID();
-
+export default class StatisticsController extends SourceListController {
   private UPDATE_PERIOD_MS = 100;
   private DEFAULT_DT = 0.02;
   private MAX_BINS = 1000;
@@ -30,7 +24,6 @@ export default class StatisticsController implements TabController {
   private RANGE_MAX: HTMLInputElement;
   private STEP_SIZE: HTMLInputElement;
 
-  private sourceList: SourceList;
   private command: StatisticsRendererCommand = {
     changeCounter: 0,
     bins: [],
@@ -43,7 +36,7 @@ export default class StatisticsController implements TabController {
   private lastUpdateTime = 0;
 
   constructor(root: HTMLElement) {
-    this.sourceList = new SourceList(root.firstElementChild as HTMLElement, StatisticsController_Config, []);
+    super(new SourceList(root.firstElementChild as HTMLElement, StatisticsController_Config, []));
     this.TIME_RANGE = root.getElementsByClassName("time-range")[0] as HTMLSelectElement;
     this.RANGE_MIN = root.getElementsByClassName("range-min")[0] as HTMLInputElement;
     this.RANGE_MAX = root.getElementsByClassName("range-max")[0] as HTMLInputElement;
@@ -81,9 +74,8 @@ export default class StatisticsController implements TabController {
     this.RANGE_MAX.step = minMaxStep.toString();
   }
 
-  saveState(): unknown {
+  protected saveSettings() {
     return {
-      sources: this.sourceList.getState(),
       timeRange: this.TIME_RANGE.value,
       rangeMin: Number(this.RANGE_MIN.value),
       rangeMax: Number(this.RANGE_MAX.value),
@@ -91,12 +83,7 @@ export default class StatisticsController implements TabController {
     };
   }
 
-  restoreState(state: unknown): void {
-    if (typeof state !== "object" || state === null) return;
-
-    if ("sources" in state) {
-      this.sourceList.setState(state.sources as SourceListState);
-    }
+  protected restoreSettings(state: object) {
     if ("timeRange" in state && typeof state.timeRange === "string") {
       this.TIME_RANGE.value = state.timeRange;
     }
@@ -113,18 +100,8 @@ export default class StatisticsController implements TabController {
   }
 
   refresh(): void {
-    this.sourceList.refresh();
+    super.refresh();
     this.shouldUpdate = true;
-  }
-
-  newAssets(): void {}
-
-  getActiveFields(): string[] {
-    return this.sourceList.getActiveFields();
-  }
-
-  showTimeline(): boolean {
-    return true;
   }
 
   getCommand(): StatisticsRendererCommand {
