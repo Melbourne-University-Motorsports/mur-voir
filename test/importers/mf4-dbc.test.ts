@@ -18,10 +18,10 @@ import { MDF } from "../../src/hub/dataSources/mf4/MDF";
 import { busDBCsFromAttachments, createMDFImporter } from "../../src/hub/dataSources/mf4/MDFImporter";
 
 const fixture = (name: string) => new Uint8Array(fs.readFileSync("test/fixtures/mf4/" + name));
-const PEDAL = "PEDALBOX/PEDAL_Position1";
-// Rear_Dynamics is REAR's in the control DBC and ECU's in the telemetry one; the bundled set keys it
-// REAR, and so must a run whose bus 1 snapshot is the telemetry DBC.
-const SHOCK = "REAR/REAR_ShockPotRearLeft";
+const PEDAL = "/vehicles/mur27/can0/pedal_status/pedal_position1";
+// Rear_Dynamics is REAR's in the control DBC and ECU's in the telemetry one. The key doesn't depend on
+// the transmitter: these frames are on bus 1 however they are decoded.
+const SHOCK = "/vehicles/mur27/can1/rear_dynamics/rear_shockpotrearleft";
 
 function open(name: string, dbcPack: Uint8Array | null = null) {
   const importer = createMDFImporter();
@@ -124,7 +124,7 @@ test("field keys and their metadata keys match between attached and bundled deco
   assert.equal(meta("dbc-attached.mf4", PEDAL).dbcSignal, meta("dbc-none.mf4", PEDAL).dbcSignal);
   assert.equal(meta("dbc-attached.mf4", PEDAL).dbc, "bus0_mur_control_can.dbc");
   assert.equal(meta("dbc-none.mf4", PEDAL).dbc, "mur_control_can.dbc");
-  assert.equal(meta("dbc-one-bus.mf4", SHOCK).dbc, "mur_control_can.dbc", "Bundled: control wins the ID");
+  assert.equal(meta("dbc-one-bus.mf4", SHOCK).dbc, "mur_telemetry_can.dbc", "Bundled: bus 1's definition");
   assert.equal(meta("dbc-attached.mf4", SHOCK).dbc, "bus1_mur_telemetry_can.dbc");
   assert.equal(meta("dbc-attached.mf4", SHOCK).node, "ECU", "Metadata shows what the snapshot says");
 });
@@ -132,8 +132,11 @@ test("field keys and their metadata keys match between attached and bundled deco
 test("the archive's run file decodes with its attached snapshots", () => {
   const importer = createMDFImporter();
   const log = importer.start([fixture("archive-run.mf4")]);
-  importer.decode(["INVERTER/INV_MotorSpeedRPM"]);
-  assert.deepEqual(log.getNumber("INVERTER/INV_MotorSpeedRPM", 0, 2)?.values, [1000, 2000, 3000, 4000]);
+  importer.decode(["/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm"]);
+  assert.deepEqual(
+    log.getNumber("/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm", 0, 2)?.values,
+    [1000, 2000, 3000, 4000]
+  );
   const meta = JSON.parse(log.getString("Metadata/Import", -Infinity, Infinity)!.values[0]);
   assert.equal(meta.dbcsByBus.can0.from, "attached");
   assert.ok(meta.dbcsByBus.can0.files.includes("bus0_Cascadia_PM100DZ.dbc"));
@@ -155,7 +158,10 @@ test("a signal a snapshot renames keeps the name the file has", () => {
   const renamed = BUNDLED_DBCS["mur_control_can.dbc"].replace("SG_ PEDAL_Position1 :", "SG_ PEDAL_Travel1 :");
   const importer = createCandumpImporter();
   const log = importer.start([null, null, null, null], index, { can0: { "bus0_mur_control_can.dbc": renamed } });
-  assert.ok(log.getFieldKeys().includes("PEDALBOX/PEDAL_Travel1"));
+  assert.ok(log.getFieldKeys().includes("/vehicles/mur27/can0/pedal_status/pedal_travel1"));
   assert.ok(!log.getFieldKeys().includes(PEDAL));
-  assert.ok(log.getFieldKeys().includes("PEDALBOX/PEDAL_Position2"), "Unchanged signals keep their keys");
+  assert.ok(
+    log.getFieldKeys().includes("/vehicles/mur27/can0/pedal_status/pedal_position2"),
+    "Unchanged signals keep their keys"
+  );
 });

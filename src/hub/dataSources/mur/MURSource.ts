@@ -30,6 +30,7 @@ import type {
 } from "../../../shared/mur/contract";
 import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
 import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../LiveStatus";
+import { LiveClock, SessionTimeBase } from "../SessionTime";
 import { SampleDeduplicator } from "./MURDedup";
 import {
   createField,
@@ -41,7 +42,6 @@ import {
   writeValue
 } from "./MURLogAdapter";
 import { SegmentTracker } from "./MURSegments";
-import { LiveClock, SessionTimeBase } from "./MURTime";
 
 const API_VERSION = 1;
 const SUBSCRIPTION_ID = "mur-voir-active";

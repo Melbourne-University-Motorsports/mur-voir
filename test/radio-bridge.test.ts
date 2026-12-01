@@ -10,7 +10,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { mqttMetadata, parseMQTTPayload } from "../src/hub/dataSources/mqtt/MQTTPayload";
+import { bundledCatalogue } from "../src/hub/dataSources/can/SignalCatalogue";
+import { parseMQTTPayload } from "../src/hub/dataSources/mqtt/MQTTPayload";
 import { LineFollower } from "../tools/radio-bridge/follow";
 import { lineToPacket, sampleToMessages } from "../tools/radio-bridge/mapping";
 
@@ -74,27 +75,27 @@ test("follower survives a missing file, truncation and replacement", async () =>
 
 const sample = (signal: string, value: unknown, time: unknown = "1793337911758980001") => ({ time, signal, value });
 
-test("CAN samples map to NODE/Signal topics with exact nanoseconds", () => {
+test("CAN samples map to catalogue key topics with exact nanoseconds", () => {
   const packet = lineToPacket(
     '{"run_id": "r1", "sequence": 3, "samples": [{"time": 1793337911758980001, "signal": "can0.Pedal_Status.PEDAL_Position1", "value": 50.0, "unit": "%"}]}'
   )!;
   assert.equal(packet.runId, "r1");
   assert.equal(packet.messages.length, 1);
-  assert.match(packet.messages[0].topic, /^mur\/signal\/[A-Z0-9_]+\/PEDAL_Position1$/);
+  assert.equal(packet.messages[0].topic, "mur/signal/vehicles/mur27/can0/pedal_status/pedal_position1");
   assert.deepEqual(JSON.parse(packet.messages[0].payload), { t: "1793337911758980001", v: 50 });
 });
 
-test("bus name does not change the path, and non-CAN signals keep their dotted name", () => {
+test("a bus that lacks the message doesn't change the path, and BMS values take their live path", () => {
   const a = sampleToMessages(sample("can0.Dashboard_WheelSpeed.DASH_WheelSpeedFL", 1));
   const b = sampleToMessages(sample("can1.Dashboard_WheelSpeed.DASH_WheelSpeedFL", 1));
   assert.equal(a[0].topic, b[0].topic);
-  assert.equal(sampleToMessages(sample("lvb0.voltage", 12.5))[0].topic, "mur/signal/lvb0/voltage");
+  assert.equal(sampleToMessages(sample("lvb0.voltage", 12.5))[0].topic, "mur/signal/vehicles/mur27/bms/lvb0/voltage");
 });
 
 test("enum signals publish the DBC label plus the raw number", () => {
   const messages = sampleToMessages(sample("can0.ECU_Status.ECU_ECUState", 1));
   assert.equal(messages.length, 2);
-  assert.ok(messages[1].topic.endsWith("/ECU_ECUState/raw"));
+  assert.ok(messages[1].topic.endsWith("/ecu_ecustate/raw"));
   assert.equal(JSON.parse(messages[1].payload).v, 1);
   assert.equal(typeof JSON.parse(messages[0].payload).v, "string");
   assert.notEqual(JSON.parse(messages[0].payload).v, "1");
@@ -129,6 +130,8 @@ test("bridge messages decode with the existing MQTT direct mapping and DBC units
       timestampPrefix: false
     })
   );
-  assert.deepEqual(decoded, [{ path: "PEDALBOX/PEDAL_Position1", value: 50, tNs: "1793337911758980001" }]);
-  assert.equal(mqttMetadata(decoded[0].path)?.unit, "%");
+  assert.deepEqual(decoded, [
+    { path: "/vehicles/mur27/can0/pedal_status/pedal_position1", value: 50, tNs: "1793337911758980001" }
+  ]);
+  assert.equal(bundledCatalogue().metadata(decoded[0].path)?.unit, "%");
 });

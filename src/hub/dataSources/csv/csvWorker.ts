@@ -7,15 +7,22 @@
 
 import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
-import { BUNDLED_DBCS } from "../can/BundledDBCs";
-import { parseDBC } from "../can/DBC";
+import { DBCSignal } from "../can/DBC";
+import {
+  bmsKey,
+  bundledCatalogue,
+  enumLabel,
+  RAW_SUFFIX,
+  ResolvedName,
+  resolveSignalName
+} from "../can/SignalCatalogue";
 import { runLazyWorker, sendProgress, setMetadata } from "../ImporterUtil";
 import { csvChannelMetadata } from "./CSVChannelMetadata";
 import { parseLegacyEntry } from "./CSVDecoder";
 import { CSVFile, CSVIndex } from "./CSVFile";
 import {
-  CSVLayout,
   columnNameToKey,
+  CSVLayout,
   decodeCSVText,
   detectDelimiter,
   detectLayout,
@@ -30,9 +37,11 @@ import {
  * CSV importer (wide and long layouts). The file is indexed once (row offsets and the time
  * column); columns are only parsed when the hub asks for them. Requests that arrive together
  * share one pass over the file.
+ *
+ * A column that names a CAN signal or BMS value takes the signal catalogue's key. A numeric column of
+ * an enum signal becomes the usual pair: the label, and the number at `/raw`.
  */
 
-const databases = Object.entries(BUNDLED_DBCS).map(([name, text]) => parseDBC(text, name));
 let enumSidecar: Record<string, Record<string, string>> = {};
 let log = new Log(false);
 let file: CSVFile;
@@ -40,6 +49,7 @@ let layout: CSVLayout;
 let rowStarts = new CSVIndex();
 let rowTimes = new CSVIndex();
 const wideColumns = new Map<string, { column: number; type: LoggableType }>(); // Key → column
+const enumFields = new Map<string, DBCSignal>(); // Label key → signal, for numeric enum columns
 const longRows = new Map<string, CSVIndex>(); // Key → row indices (long layout)
 const longTypes = new Map<string, LoggableType>();
 const decodedKeys = new Set<string>();
@@ -184,16 +194,55 @@ async function indexWide() {
   const sampleRows: string[][] = [];
   for (const row of sampleRowIndices(400)) sampleRows.push(await getCells(row, columns));
   const usedKeys = new Set<string>();
+  const named = columns.map((column) => resolveColumn(layout.headers[column].name));
+  const taken = new Set(named.map(({ key }) => key));
   columns.forEach((column, columnIndex) => {
     const header = layout.headers[column];
-    let key = columnNameToKey(header.name);
+    let { key, resolved } = named[columnIndex];
     while (usedKeys.has(key)) key += "_";
     usedKeys.add(key);
     const type = inferType(sampleRows.map((row) => row[columnIndex]));
-    wideColumns.set(key, { column, type });
-    log.createBlankField(key, type);
-    setMetadata(log, key, csvChannelMetadata(header.name, header.unit, databases, enumSidecar));
+    const metadata = columnMetadata(header.name, header.unit, resolved);
+    createColumn(key, type, metadata, resolved, taken.has(key + RAW_SUFFIX), (fieldKey, fieldType) =>
+      wideColumns.set(fieldKey, { column, type: fieldType })
+    );
   });
+}
+
+/** The key a column or long-layout key gets, and what it names. */
+function resolveColumn(name: string): { key: string; resolved?: ResolvedName } {
+  if (/^lvb\d+[./]\w+$/.test(name)) return { key: bmsKey(name.replace("/", ".")) };
+  const resolved = resolveSignalName(name);
+  return { key: resolved?.key ?? columnNameToKey(name), resolved };
+}
+
+function columnMetadata(name: string, unit: string | null | undefined, resolved: ResolvedName | undefined) {
+  return csvChannelMetadata(name, unit, [bundledCatalogue().database()], enumSidecar, resolved);
+}
+
+/** Creates a column's field, or its label and `/raw` pair when it holds an enum signal's numbers. */
+function createColumn(
+  key: string,
+  type: LoggableType,
+  metadata: ReturnType<typeof csvChannelMetadata>,
+  resolved: ResolvedName | undefined,
+  hasRawColumn: boolean,
+  register: (key: string, type: LoggableType) => void
+) {
+  const signal = resolved?.field?.signal;
+  if (signal?.valueTable && type === LoggableType.Number && !key.endsWith(RAW_SUFFIX) && !hasRawColumn) {
+    enumFields.set(key, signal);
+    register(key, LoggableType.String);
+    register(key + RAW_SUFFIX, LoggableType.Number);
+    log.createBlankField(key, LoggableType.String);
+    setMetadata(log, key, { ...metadata, unit: undefined });
+    log.createBlankField(key + RAW_SUFFIX, LoggableType.Number);
+    setMetadata(log, key + RAW_SUFFIX, metadata);
+    return;
+  }
+  register(key, type);
+  log.createBlankField(key, type);
+  setMetadata(log, key, metadata);
 }
 
 async function indexLong() {
@@ -212,22 +261,29 @@ async function indexLong() {
     samples.get(key)!.push(cells[0]);
     if (!units.has(key)) units.set(key, cells[1].trim());
   }
-  for (const [rawKey, rows] of Array.from(longRows)) {
-    const key = columnNameToKey(rawKey);
+  const named = Array.from(longRows, ([rawKey, rows]) => ({ rawKey, rows, ...resolveColumn(rawKey) }));
+  const taken = new Set(named.map(({ key }) => key));
+  longRows.clear();
+  for (let { rawKey, rows, key, resolved } of named) {
+    while (longRows.has(key)) key += "_";
     const type = inferType(samples.get(rawKey)!);
-    longTypes.set(key, type);
-    if (key !== rawKey) {
-      longRows.set(key, rows);
-      longRows.delete(rawKey);
-    }
-    log.createBlankField(key, type);
-    setMetadata(log, key, csvChannelMetadata(key, units.get(rawKey) ?? "", databases, enumSidecar));
+    const metadata = columnMetadata(columnNameToKey(rawKey), units.get(rawKey) ?? "", resolved);
+    createColumn(key, type, metadata, resolved, taken.has(key + RAW_SUFFIX), (fieldKey, fieldType) => {
+      longRows.set(fieldKey, rows);
+      longTypes.set(fieldKey, fieldType);
+    });
   }
 }
 
 function putCell(key: string, type: LoggableType, timestamp: number, cell: string) {
   const trimmed = cell.trim();
   if (trimmed.length === 0) return;
+  const signal = enumFields.get(key);
+  if (signal !== undefined) {
+    const raw = parseNumberCell(trimmed, layout.decimalComma);
+    if (!isNaN(raw)) log.putString(key, timestamp, enumLabel(signal, raw));
+    return;
+  }
   switch (type) {
     case LoggableType.Number:
       const value = parseNumberCell(trimmed, layout.decimalComma);

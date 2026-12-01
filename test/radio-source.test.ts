@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { decodeCANFrame } from "../src/hub/dataSources/mqtt/MQTTPayload";
+import { decodeCANFrame } from "../src/hub/dataSources/can/CANFrame";
 import {
   atCommandFrame,
   decodeRadioPacket,
@@ -98,7 +98,12 @@ test("a real base-radio capture decodes to car packets and DBC fields", () => {
     for (const record of packet!.records)
       if (record.type === "can")
         decodeCANFrame(record.id, record.extended, record.data, null).forEach((v) => paths.add(v.path));
-  for (const path of ["INVERTER/INV_VSMState", "ECU/ECU_ECUState", "TTCS/TTCS_IMDState", "PEDALBOX/PEDAL_Position1"])
+  for (const path of [
+    "/vehicles/mur27/can0/inv_internalstates/inv_vsmstate",
+    "/vehicles/mur27/can0/ecu_status/ecu_ecustate",
+    "/vehicles/mur27/can0/ttcs_status/ttcs_imdstate",
+    "/vehicles/mur27/can0/pedal_status/pedal_position1"
+  ])
     assert.ok(paths.has(path), `missing ${path} in ${[...paths].join(", ")}`);
 });
 

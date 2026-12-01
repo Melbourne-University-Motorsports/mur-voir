@@ -284,12 +284,14 @@ try {
     const graph = window.tabs.tabList.find((tab) => tab.type === 1);
     const source = graph.controller.saveState().leftSources[0];
     return (
-      source?.logKey === "INVERTER/INV_MotorSpeedRPM" &&
+      source?.logKey === "/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm" &&
       window.log.getNumber(source.logKey, -Infinity, Infinity)?.values.length === 4
     );
   });
   assert.deepEqual(
-    await hub.evaluate(() => window.log.getNumber("INVERTER/INV_MotorSpeedRPM", -Infinity, Infinity).values),
+    await hub.evaluate(
+      () => window.log.getNumber("/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm", -Infinity, Infinity).values
+    ),
     [1000, 2000, 3000, 4000],
     "The live layout resolves and decodes the closed MF4 without reassignment"
   );

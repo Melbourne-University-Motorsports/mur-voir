@@ -5,14 +5,14 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-// Time handling for the MUR live source (spec 01 §4.1). Pure: no DOM or Log access, so it can be
+// The session time base of every live source (spec 01 §4.1). Pure: no DOM or Log access, so it can be
 // unit tested with node:test.
 //
 // The Log stores float seconds. Unix-epoch nanoseconds (~1.8e18) do not fit in a double without losing
 // precision, so every `t_ns` is converted with BigInt relative to a session epoch first, and only the small
 // difference becomes a float.
 
-import type { TelemetrySample } from "../../../shared/mur/contract";
+import type { TelemetrySample } from "../../shared/mur/contract";
 
 const NS_PER_S = 1000000000n;
 

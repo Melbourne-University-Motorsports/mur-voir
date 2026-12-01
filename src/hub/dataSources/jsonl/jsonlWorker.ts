@@ -8,17 +8,15 @@
 import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
 import { runLazyWorker, sendProgress, setMetadata } from "../ImporterUtil";
-import { BUNDLED_DBCS } from "../can/BundledDBCs";
-import { CANDUMP_ENUM_RAW_SUFFIX, getNodeName } from "../can/CANKeys";
-import { DBCMessage, DBCSignal, parseDBC, sortDBCFiles } from "../can/DBC";
+import { DBCSignal } from "../can/DBC";
+import { bmsKey, enumLabel, RAW_SUFFIX, resolveSignalName, signalMetadata } from "../can/SignalCatalogue";
 
 /**
  * Base-station JSONL importer. Each line is one radio packet:
  *   {"run_id", "sequence", "samples": [{"time": <unix ns>, "signal", "value", "unit"}]}
  *
- * CAN signals (`can<bus>.<Message>.<Signal>`) are mapped to the same `<NODE>/<Signal>` paths as
- * the candump importer, using the bundled DBCs to find the node, so layouts work with both.
- * Other signals (e.g. `lvb0.voltage`) become tree paths (`lvb0/voltage`).
+ * CAN signals (`can<bus>.<Message>.<Signal>`) and BMS values (`lvb0.voltage`) get the signal
+ * catalogue's keys, the same as live data and the other importers.
  */
 
 let log = new Log(false);
@@ -28,21 +26,8 @@ const decoded = new Set<string>();
 
 runLazyWorker(start, decode, () => log);
 
-function buildSignalLookup(): Map<string, { message: DBCMessage; signal: DBCSignal }> {
-  const lookup = new Map<string, { message: DBCMessage; signal: DBCSignal }>();
-  sortDBCFiles(Object.keys(BUNDLED_DBCS)).forEach((path) => {
-    parseDBC(BUNDLED_DBCS[path], path).messages.forEach((message) => {
-      message.signals.forEach((signal) => {
-        if (!lookup.has(signal.name)) lookup.set(signal.name, { message, signal });
-      });
-    });
-  });
-  return lookup;
-}
-
 function start(files: (Uint8Array | null)[]): Log {
   const text = new TextDecoder().decode(files[0]!);
-  const lookup = buildSignalLookup();
   const keyCache = new Map<string, string>();
   const runIds = new Set<string>();
   let packets = 0;
@@ -74,7 +59,7 @@ function start(files: (Uint8Array | null)[]): Log {
       if (!isFinite(time)) return;
       let key = keyCache.get(sample.signal);
       if (key === undefined) {
-        key = createField(sample.signal, typeof sample.unit === "string" ? sample.unit : "", sample.value, lookup);
+        key = createField(sample.signal, typeof sample.unit === "string" ? sample.unit : "", sample.value);
         keyCache.set(sample.signal, key);
       }
       let series = samples.get(key);
@@ -104,39 +89,32 @@ function start(files: (Uint8Array | null)[]): Log {
 }
 
 /** Creates the field for a signal name and returns its key. */
-function createField(
-  signal: string,
-  unit: string,
-  firstValue: unknown,
-  lookup: Map<string, { message: DBCMessage; signal: DBCSignal }>
-): string {
-  const parts = signal.split(".");
-  const dbc = lookup.get(parts[parts.length - 1]);
-  if (dbc !== undefined && /^can\d+$/.test(parts[0])) {
-    const key = getNodeName(dbc.message) + "/" + dbc.signal.name;
+function createField(signal: string, unit: string, firstValue: unknown): string {
+  const resolved = /^can\d+\./.test(signal) ? resolveSignalName(signal) : undefined;
+  const dbc = resolved?.field;
+  if (dbc !== undefined) {
+    const key = resolved!.key;
     const metadata = {
-      dbcSignal: dbc.signal.name,
-      comment: dbc.signal.comment,
-      values: dbc.signal.valueTable ? Object.fromEntries(dbc.signal.valueTable) : undefined,
+      ...signalMetadata(dbc.message, dbc.signal),
       unit: unit || dbc.signal.unit,
-      message: dbc.message.name,
-      bus: parts[0],
+      bus: signal.split(".")[0],
       signal: signal
     };
     if (dbc.signal.valueTable !== null) {
       log.createBlankField(key, LoggableType.String);
       setMetadata(log, key, { ...metadata, unit: undefined });
-      log.createBlankField(key + CANDUMP_ENUM_RAW_SUFFIX, LoggableType.Number);
-      setMetadata(log, key + CANDUMP_ENUM_RAW_SUFFIX, metadata);
+      log.createBlankField(key + RAW_SUFFIX, LoggableType.Number);
+      setMetadata(log, key + RAW_SUFFIX, metadata);
       enumSignals.set(key, dbc.signal);
-      samples.set(key + CANDUMP_ENUM_RAW_SUFFIX, { times: [], values: [] }); // Filled at decode time
+      samples.set(key + RAW_SUFFIX, { times: [], values: [] }); // Filled at decode time
     } else {
       log.createBlankField(key, LoggableType.Number);
       setMetadata(log, key, metadata);
     }
     return key;
   }
-  const key = parts.join("/");
+  // A CAN signal the bundled DBCs lack keeps its live path; anything else is a BMS value.
+  const key = resolved?.key ?? bmsKey(signal);
   const type =
     typeof firstValue === "string"
       ? LoggableType.String
@@ -153,9 +131,7 @@ function decode(keys: string[]): string[] {
   keys.forEach((requested) => {
     // Enum raw children are decoded with their label field
     const key =
-      requested.endsWith(CANDUMP_ENUM_RAW_SUFFIX) && enumSignals.has(requested.slice(0, -4))
-        ? requested.slice(0, -4)
-        : requested;
+      requested.endsWith(RAW_SUFFIX) && enumSignals.has(requested.slice(0, -4)) ? requested.slice(0, -4) : requested;
     if (decoded.has(key)) return;
     decoded.add(key);
     const series = samples.get(key);
@@ -167,8 +143,8 @@ function decode(keys: string[]): string[] {
       const time = series.times[i];
       if (enumSignal !== undefined) {
         const raw = Number(value);
-        log.putString(key, time, enumSignal.valueTable!.get(raw) ?? String(value));
-        log.putNumber(key + CANDUMP_ENUM_RAW_SUFFIX, time, raw);
+        log.putString(key, time, enumLabel(enumSignal, raw));
+        log.putNumber(key + RAW_SUFFIX, time, raw);
       } else if (type === LoggableType.Number) {
         log.putNumber(key, time, value === null ? NaN : Number(value));
       } else if (type === LoggableType.Boolean) {
@@ -179,7 +155,7 @@ function decode(keys: string[]): string[] {
     }
     samples.delete(key);
     sendKeys.push(key);
-    if (enumSignal !== undefined) sendKeys.push(key + CANDUMP_ENUM_RAW_SUFFIX);
+    if (enumSignal !== undefined) sendKeys.push(key + RAW_SUFFIX);
   });
   return sendKeys;
 }
