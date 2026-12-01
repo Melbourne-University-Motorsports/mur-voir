@@ -45,10 +45,9 @@ import Preferences, { DEFAULT_PREFS, mergePreferences } from "../../shared/Prefe
 import { SourceListConfig, SourceListItemState, SourceListTypeMemory } from "../../shared/SourceListConfig";
 import TabType, {
   getAllTabTypes,
-  getDefaultTabTitle,
+  getNewTabDescriptors,
   getTabAccelerator,
-  getTabIcon,
-  NEW_TAB_TYPES
+  getTabMenuLabel
 } from "../../shared/TabType";
 import { applyTracksidePatch } from "../../shared/Trackside";
 import { BUILD_DATE, COPYRIGHT } from "../../shared/buildConstants";
@@ -1450,11 +1449,11 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
 function newTabPopup(window: BrowserWindow, rect: ButtonRect) {
   if (!hubWindows.includes(window)) return;
   const newTabMenu = new Menu();
-  NEW_TAB_TYPES.forEach((tabType) => {
+  getNewTabDescriptors().forEach(({ type: tabType }) => {
     newTabMenu.append(
       new MenuItem({
-        label: getTabIcon(tabType) + " " + getDefaultTabTitle(tabType),
-        accelerator: getTabAccelerator(tabType),
+        label: getTabMenuLabel(tabType),
+        accelerator: getTabAccelerator(tabType) || undefined,
         click() {
           sendMessage(window, "new-tab", tabType);
         }
@@ -1913,10 +1912,10 @@ function setupMenu() {
       submenu: [
         {
           label: "New Tab",
-          submenu: NEW_TAB_TYPES.map((tabType) => {
+          submenu: getNewTabDescriptors().map(({ type: tabType }) => {
             return {
-              label: getTabIcon(tabType) + " " + getDefaultTabTitle(tabType),
-              accelerator: getTabAccelerator(tabType),
+              label: getTabMenuLabel(tabType),
+              accelerator: getTabAccelerator(tabType) || undefined,
               click(_, baseWindow) {
                 const window = baseWindow as BrowserWindow | undefined;
                 if (window === undefined || !hubWindows.includes(window)) return;
@@ -2181,15 +2180,15 @@ function createHubWindow(state?: WindowState, layoutOverride?: any) {
                 new TouchBar.TouchBarScrubber({
                   selectedStyle: "background",
                   continuous: false,
-                  items: NEW_TAB_TYPES.map((type) => {
+                  items: getNewTabDescriptors().map(({ type }) => {
                     return {
-                      label: getTabIcon(type) + " " + getDefaultTabTitle(type)
+                      label: getTabMenuLabel(type)
                     };
                   }),
                   select(index) {
                     if (newCreated) return;
                     newCreated = true;
-                    sendMessage(window, "new-tab", NEW_TAB_TYPES[index]);
+                    sendMessage(window, "new-tab", getNewTabDescriptors()[index].type);
                     setTimeout(resetTouchBar, 350);
                   }
                 })

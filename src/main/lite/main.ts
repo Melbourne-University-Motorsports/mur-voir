@@ -31,13 +31,7 @@ import { ArchiveJob, JobKind, JobSink } from "../../shared/mur/archiveJob";
 import NamedMessage from "../../shared/NamedMessage";
 import { DEFAULT_PREFS, mergePreferences } from "../../shared/Preferences";
 import { SourceListConfig, SourceListItemState, SourceListTypeMemory } from "../../shared/SourceListConfig";
-import {
-  getDefaultTabTitle,
-  getTabAccelerator,
-  getTabIcon,
-  LITE_COMPATIBLE_TABS,
-  NEW_TAB_TYPES
-} from "../../shared/TabType";
+import { getNewTabDescriptors, getTabMenuLabel } from "../../shared/TabType";
 import { applyThemeMode, isDarkMode } from "../../shared/ThemeMode";
 import { Units } from "../../shared/units";
 import { htmlEncode } from "../../shared/util";
@@ -86,15 +80,12 @@ function applyLiteLook() {
 }
 
 function menuLabel(label: string, shortcut: string) {
-  return document.body.classList.contains("phone-hub") ? label : `${label} (${shortcut})`;
+  return document.body.classList.contains("phone-hub") || !shortcut ? label : `${label} (${shortcut})`;
 }
 
 function newTabMenuItems(): MenuItem[] {
-  return NEW_TAB_TYPES.filter((type) => LITE_COMPATIBLE_TABS.includes(type)).map((type) => ({
-    content: menuLabel(
-      `${getTabIcon(type)} ${getDefaultTabTitle(type)}`,
-      getTabAccelerator(type).replace("Alt+", "\u2325 ")
-    ),
+  return getNewTabDescriptors(true).map(({ type, accelerator }) => ({
+    content: menuLabel(getTabMenuLabel(type), accelerator && "\u2325 " + accelerator),
     callback: () => sendMessage(hubPort, "new-tab", type)
   }));
 }
@@ -1538,10 +1529,9 @@ function processKeydown(event: KeyboardEvent): boolean {
     openPreferences();
   } else if (!event.shiftKey && !modifier && event.altKey && !event.code.startsWith("Alt")) {
     triggered = false;
-    NEW_TAB_TYPES.filter((tabType) => LITE_COMPATIBLE_TABS.includes(tabType)).forEach((tabType) => {
-      let accelerator = getTabAccelerator(tabType).replace("Alt+", "").toLowerCase();
-      if (accelerator.length > 0 && event.code.slice(-1).toLowerCase() === accelerator) {
-        sendMessage(hubPort, "new-tab", tabType);
+    getNewTabDescriptors(true).forEach(({ type, accelerator }) => {
+      if (accelerator.length > 0 && event.code.slice(-1).toLowerCase() === accelerator.toLowerCase()) {
+        sendMessage(hubPort, "new-tab", type);
         triggered = true;
       }
     });
