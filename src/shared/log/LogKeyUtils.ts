@@ -10,7 +10,6 @@ import ProtoDecoder from "./ProtoDecoder";
 
 export const STRUCT_PREFIX = "struct:";
 export const PROTO_PREFIX = "proto:";
-export const PHOTON_PREFIX = "photonstruct:";
 export const MERGE_PREFIX = "Log";
 export const SCHEMA_REGEX = /(?:^|\/)\.schema\/(.*)/;
 export const SEPARATOR_REGEX = new RegExp(/\/|:/);
@@ -65,8 +64,6 @@ export function getStructuredTypeFromRaw(rawType: string): string | null {
       schemaType = schemaType.slice(0, -2);
     }
     return schemaType;
-  } else if (rawType.startsWith(PHOTON_PREFIX)) {
-    return rawType.split(PHOTON_PREFIX)[1];
   } else if (rawType.startsWith(PROTO_PREFIX)) {
     return ProtoDecoder.getFriendlySchemaType(rawType.split(PROTO_PREFIX)[1]);
   } else if (rawType === "msgpack" || rawType === "MessagePack") {
