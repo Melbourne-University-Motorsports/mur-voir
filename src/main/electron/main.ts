@@ -1273,7 +1273,7 @@ function createHubWindow(state?: WindowState, layoutOverride?: HubState) {
     const restoredState: HubState | undefined = !firstLoad
       ? stateTracker.getRendererState(window)
       : layoutOverride ?? state?.state ?? stateTracker.getRendererState(window);
-    startHub((name, ...data) => sendMessage(window, name, ...data), {
+    void startHub((name, ...data) => sendMessage(window, name, ...data), {
       version: {
         platform: process.platform,
         platformRelease: os.release(),
