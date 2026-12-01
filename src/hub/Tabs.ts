@@ -38,6 +38,7 @@ import { setHidden, setRootProperty, setStyle, setText } from "../shared/domWrit
 import { frameTask, invalidateFrames, requestFrame } from "./FrameScheduler";
 import LayoutStore from "./LayoutStore";
 import {
+  hubRenderContext,
   isMobileControlsOpen,
   isMobileLayout,
   isMobileSidebarOpen,
@@ -443,6 +444,7 @@ export default class Tabs {
       // Render new frame (only the tabs on screen here or in a satellite). The phone's sidebar drawer covers the
       // tab, so the tab pauses until it closes.
       const covered = isMobileSidebarOpen();
+      const context = hubRenderContext();
       this.getShownTabs().forEach(({ tab, activeLocal, activeSatellite }) => {
         if (covered) activeLocal = false;
         if (!activeLocal && !activeSatellite) return;
@@ -465,7 +467,7 @@ export default class Tabs {
               }
               let command = controller.getCommand();
               if (activeLocal) {
-                renderer.render(command);
+                renderer.render(command, context);
                 if (isMobileLayout() && controller.getHeaderReadouts) this.updateMobileReadouts(tab);
               }
               if (activeSatellite) {

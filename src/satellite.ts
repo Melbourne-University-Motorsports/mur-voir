@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import { frameTask } from "./hub/FrameScheduler";
+import { currentColorScheme } from "./shared/ColorScheme";
 import { MainToSatellite, SatelliteRender } from "./shared/MainMessages";
 import { NamedMessage } from "./shared/NamedMessage";
 import Preferences from "./shared/Preferences";
@@ -14,6 +15,7 @@ import { SATELLITE_TABS } from "./shared/SatelliteTabs";
 import Selection, { SelectionMode } from "./shared/Selection";
 import TabType, { getAllTabTypes, getTabIcon, rendererTemplateId } from "./shared/TabType";
 import { LAYOUT_SIZE_EVENT } from "./shared/domWrite";
+import { makeRenderContext, RenderContext } from "./shared/renderers/RenderContext";
 import TabRenderer from "./shared/renderers/TabRenderer";
 import { htmlEncode } from "./shared/util";
 
@@ -125,7 +127,7 @@ window.addEventListener("message", (event) => {
           if (lastCommand === null) scheduleSaveState();
           lastCommand = patch ? encoding!.apply(lastCommand, patch) : frame.command;
           if (renderer) {
-            guardedRender(() => renderer!.render(lastCommand, patch));
+            guardedRender(() => renderer!.render(lastCommand, satelliteRenderContext(), patch));
             let aspectRatio = renderer.getAspectRatio();
             processAspectRatio(aspectRatio);
             reportTimestampRange(false);
@@ -143,11 +145,24 @@ window.addEventListener("message", (event) => {
   }
 });
 
+let renderContext: RenderContext | null = null;
+
+/** A satellite is a desktop window of its own, with no controller and no tab chrome. */
+function satelliteRenderContext(): RenderContext {
+  renderContext = makeRenderContext(renderContext, {
+    layout: "desktop",
+    colorScheme: currentColorScheme(),
+    satellite: true,
+    touchGestures: false
+  });
+  return renderContext;
+}
+
 function redrawLastCommand() {
   if (renderer === null || lastCommand === null) {
     return;
   }
-  guardedRender(() => renderer!.render(lastCommand));
+  guardedRender(() => renderer!.render(lastCommand, satelliteRenderContext()));
   let aspectRatio = renderer.getAspectRatio();
   if (aspectRatio) processAspectRatio(aspectRatio);
 }

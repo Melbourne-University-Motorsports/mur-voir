@@ -10,7 +10,7 @@
 import type { LapSettings, LapSetup } from "../../hub/LapService";
 import { attachResizeHandle } from "../../hub/ResizeHandle";
 import ScrollSensor, { ScrollSensorMouseControl } from "../../hub/ScrollSensor";
-import { colorSchemeKey, themeColor } from "../ColorScheme";
+import { themeColor } from "../ColorScheme";
 import { prepareCanvas, setStyle } from "../domWrite";
 import {
   Coordinate,
@@ -28,6 +28,7 @@ import {
 import { isDarkMode } from "../ThemeMode";
 import { Units } from "../units";
 import { scrollZoomPan } from "./FieldZoomPan";
+import { DESKTOP_RENDER_CONTEXT, RenderContext } from "./RenderContext";
 import TabRenderer from "./TabRenderer";
 function viridis(value: number): string {
   const stops = [
@@ -441,6 +442,8 @@ export default class LapRenderer implements TabRenderer {
       }
     }
   }
+  /** The context of the last frame, for redraws from input between frames. */
+  private renderContext: RenderContext = DESKTOP_RENDER_CONTEXT;
   private action(detail: unknown) {
     if (this.interactive) this.root.dispatchEvent(new CustomEvent("lap-action", { detail, bubbles: true }));
   }
@@ -451,7 +454,8 @@ export default class LapRenderer implements TabRenderer {
     parent.append(b);
     return b;
   }
-  render(command: LapCommand) {
+  render(command: LapCommand, renderContext: RenderContext = DESKTOP_RENDER_CONTEXT) {
+    this.renderContext = renderContext;
     if (
       (this.command && command.field !== this.command.field) ||
       (!this.command && !this.restoredColor && command.field && this.colorMode === "laps")
@@ -873,7 +877,7 @@ export default class LapRenderer implements TabRenderer {
       dark = isDarkMode();
     const traceKey = JSON.stringify([
       c.version,
-      colorSchemeKey(),
+      this.renderContext.colorScheme,
       this.colorMode,
       c.field,
       c.selected,
