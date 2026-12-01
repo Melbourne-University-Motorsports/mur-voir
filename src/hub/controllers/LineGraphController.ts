@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { ensureThemeContrast } from "../../shared/Colors";
+import { ensureChartContrast, ensureThemeContrast } from "../../shared/Colors";
 import { axisDisplayUnit, formatChannelValue } from "../../shared/display/ChannelProfile";
 import { isDarkMode } from "../../shared/domWrite";
 import { formatSignedSeconds, heldValueAt, sectorDeltaText } from "../../shared/laps/LapAnalysis";
@@ -28,15 +28,23 @@ import {
 import { SelectionMode } from "../../shared/Selection";
 import { SourceListState } from "../../shared/SourceListConfig";
 import { clipGaps, TraceGapCache } from "../../shared/TraceGaps";
+import { tileLabel } from "../../shared/Trackside";
 import { Units } from "../../shared/units";
 import { clampValue, createUUID, scaleValueClamped } from "../../shared/util";
 import { LAP_COLORS, lapService } from "../LapService";
+import { isMobileLayout } from "../MobileLayout";
 import SourceList from "../SourceList";
 import { LineGraphController_DiscreteConfig, LineGraphController_NumericConfig } from "./LineGraphController_Config";
 import { previewNumberCommand } from "./NumberPreview";
 import TabController from "./TabController";
 
 type NumericCommandCacheValue = LineGraphRendererCommand_NumericField & { hasUnit: boolean };
+export type LineGraphHeaderReadout = {
+  label: string;
+  color: string;
+  value: string;
+  axis: "left" | "right" | "discrete";
+};
 type ConvertedSamples = {
   config: string;
   history: number;
@@ -479,6 +487,59 @@ export default class LineGraphController implements TabController {
     return this.lapMode === "time";
   }
 
+  getHeaderReadouts(): { timeText: string | null; items: LineGraphHeaderReadout[] } {
+    const dark = isDarkMode();
+    const log = window.log;
+    const renderTime = window.selection.getRenderTime();
+    const timelineRange = window.selection.getTimelineRange();
+    const logRange = log.getTimestampRange();
+    const time = renderTime ?? Math.min(logRange[1], timelineRange[1]);
+    const mode = window.selection.getMode();
+    const hovered = window.selection.getHoveredTime();
+    const timeText =
+      renderTime !== null &&
+      Number.isFinite(time) &&
+      (mode === SelectionMode.Static || mode === SelectionMode.Playback || hovered !== null)
+        ? (renderTime + log.getTimestampDisplayOffset()).toFixed(1) + "s"
+        : null;
+    const items: LineGraphHeaderReadout[] = [];
+    const addNumeric = (
+      sourceList: SourceList,
+      cache: { [key: string]: NumericCommandCacheValue },
+      unitCache: Units.UnitConfig | null,
+      filter: LineGraphFilter,
+      axis: "left" | "right"
+    ) => {
+      for (const item of sourceList.getState()) {
+        if (!item.visible) continue;
+        const label = tileLabel(log.getMetadataString(item.logKey), item.logKey, item.dbcSignal);
+        const color = ensureChartContrast(item.options.color, dark);
+        const value = Number.isFinite(time) ? this.getPreview(item.logKey, time, cache, unitCache, filter) ?? "—" : "—";
+        items.push({ label, color, value, axis });
+      }
+    };
+    addNumeric(this.leftSourceList, this.leftNumericCommandCache, this.leftUnitCache, this.leftFilter, "left");
+    addNumeric(this.rightSourceList, this.rightNumericCommandCache, this.rightUnitCache, this.rightFilter, "right");
+    for (const item of this.discreteSourceList.getState()) {
+      if (!item.visible || item.type === "alerts") continue;
+      const label = tileLabel(log.getMetadataString(item.logKey), item.logKey, item.dbcSignal);
+      const color = ensureChartContrast(item.options.color, dark);
+      let value = "—";
+      if (Number.isFinite(time)) {
+        const range = log.getRange(item.logKey, time, time);
+        const logType = log.getType(item.logKey);
+        const index = range ? range.timestamps.findLastIndex((t) => t <= time) : -1;
+        if (index >= 0 && logType !== null) {
+          const raw = range!.values[index];
+          const profile = log.getChannelProfile(item.logKey);
+          value = profile.enumLabels ? formatChannelValue(raw, profile) : getLogValueText(raw, logType);
+        }
+      }
+      items.push({ label, color, value, axis: "discrete" });
+    }
+    return { timeText, items };
+  }
+
   private getPreview(
     key: string,
     time: number,
@@ -607,6 +668,8 @@ export default class LineGraphController implements TabController {
     const discreteSources = this.discreteSourceList.getState();
     const akitTimestampField = AKIT_TIMESTAMP_KEYS.find((key) => log.getField(key) !== null);
     const dark = isDarkMode();
+    const mobile = isMobileLayout();
+    const contrast = mobile ? ensureChartContrast : ensureThemeContrast;
     const edge = Math.max(timeRange[1], logRange[1]);
     const gapsByKey = new Map<string, ReturnType<TraceGapCache["update"]>>();
     const gapState = [...leftSources, ...rightSources].map(({ logKey, type }) => {
@@ -648,6 +711,7 @@ export default class LineGraphController implements TabController {
         timeRange,
         log.getTimestampDisplayOffset(),
         dark,
+        mobile,
         log.getMetadataVersion(),
         revisions,
         gapState,
@@ -761,7 +825,7 @@ export default class LineGraphController implements TabController {
           return value < -max ? -max : value > max ? max : value;
         };
         const fieldStyle = {
-          color: ensureThemeContrast(fieldItem.options.color, dark),
+          color: contrast(fieldItem.options.color, dark),
           type: fieldItem.type as LineGraphRendererCommand_NumericField["type"],
           size: (fieldItem.options.size ?? "normal") as LineGraphRendererCommand_NumericField["size"],
           hasUnit
@@ -1115,7 +1179,7 @@ export default class LineGraphController implements TabController {
       discreteFieldsCommand.push({
         timestamps: data.timestamps,
         values: data.values,
-        color: ensureThemeContrast(fieldItem.options.color, dark),
+        color: contrast(fieldItem.options.color, dark),
         type: fieldItem.type as "stripes" | "graph",
         toggleReference: toggleReference
       });

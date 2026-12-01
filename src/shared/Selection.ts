@@ -88,7 +88,7 @@ export default interface Selection {
   setTimelineRange(range: [number, number], lockMaxZoom: boolean): void;
 
   /** Updates the timeline range based on a scroll event. */
-  applyTimelineScroll(dx: number, dy: number, widthPixels: number): void;
+  applyTimelineScroll(dx: number, dy: number, widthPixels: number, zoomAnchor?: number): void;
 }
 
 export enum SelectionMode {

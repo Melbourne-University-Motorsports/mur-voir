@@ -5,8 +5,10 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { ActiveFaultBit, classifyDBCFault } from "../shared/DBCFault";
 import { alertLine, dbcDefinition, isTracksideLive, Limits, tileLabel, tileState } from "../shared/Trackside";
 import { setHidden, setText } from "../shared/domWrite";
+import { isMobileLayout } from "./MobileLayout";
 
 export type TracksideAlertSource = { key: string; dbcSignal?: string; low?: number; high?: number };
 
@@ -32,9 +34,11 @@ let cache:
       metadata: number;
       configs: TracksideAlertSource[][];
       entries: Entry[];
-      result?: ReturnType<typeof alertLine>;
     }
   | undefined;
+
+let lastMobileState: string | null = null;
+let lastAwaitingCar = false;
 
 function alertEntries(configs: TracksideAlertSource[][]) {
   const log = window.log;
@@ -88,8 +92,9 @@ export function updateTracksideAlerts(element: HTMLElement, configs: TracksideAl
   const provider = window.liveStatus;
   const summary = provider?.getLiveStatus();
   const live = isTracksideLive(summary, liveTime);
+  const previousState = cache;
   const state = alertEntries(configs);
-  let changed = state.result === undefined;
+  let changed = state !== previousState;
   for (const entry of state.entries) {
     const { field, key, limits, profile, definition, label } = entry;
     if (
@@ -126,15 +131,113 @@ export function updateTracksideAlerts(element: HTMLElement, configs: TracksideAl
       changed = true;
     }
   }
+
+  const mobile = isMobileLayout();
+  if (mobile) {
+    const awaitingCar = summary?.backend === "connected" && !summary.hasFreshData;
+    if (changed || lastMobileState === null || awaitingCar !== lastAwaitingCar) {
+      renderMobileAlerts(element, state.entries, awaitingCar);
+      lastAwaitingCar = awaitingCar;
+    }
+    return;
+  }
+
+  if (lastMobileState !== null) {
+    lastMobileState = null;
+    changed = true;
+  }
   if (!changed) return;
-  const result = (state.result = alertLine(state.entries.flatMap(({ item }) => (item ? [item] : []))));
+  const result = alertLine(state.entries.flatMap(({ item }) => (item ? [item] : [])));
   setHidden(element, !result.text);
   setText(element, result.text);
   const title = result.detail ? result.text + "\n" + result.detail : result.text;
   if (element.title !== title) element.title = title;
   if (element.dataset.severity !== result.severity) element.dataset.severity = result.severity;
-  const active = !!result.text;
-  if (document.body.classList.contains("has-trackside-alerts") !== active) {
-    document.body.classList.toggle("has-trackside-alerts", active);
+  document.body.classList.toggle("has-trackside-alerts", Boolean(result.text));
+}
+
+function mobileAlertRows(entries: Entry[]): ActiveFaultBit[] {
+  const alerts: ActiveFaultBit[] = [];
+  for (const { definition, item } of entries) {
+    if (!item) continue;
+    const { tile, value } = item;
+    if (tile.severity === "ok") continue;
+    const bits = definition && classifyDBCFault(definition, value)?.bits;
+    if (bits?.length) {
+      alerts.push(...bits);
+    } else {
+      const name = definition ? tile.text : tile.label;
+      alerts.push({ severity: tile.severity, name, description: name });
+    }
   }
+  return alerts.sort((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical"));
+}
+
+function renderMobileAlerts(element: HTMLElement, entries: Entry[], awaitingCar: boolean) {
+  const rows = mobileAlertRows(entries);
+  const key = JSON.stringify([rows, awaitingCar]);
+  if (key === lastMobileState) return;
+  lastMobileState = key;
+
+  const first = rows[0];
+  const visible = first !== undefined || awaitingCar;
+  setHidden(element, !visible);
+  document.body.classList.toggle("has-trackside-alerts", visible);
+  element.title = "";
+  element.dataset.severity = first?.severity ?? "muted";
+
+  if (!first) {
+    setText(element, awaitingCar ? "Base connected, no car data" : "");
+    return;
+  }
+
+  let summary = element.querySelector<HTMLButtonElement>(".trackside-alerts-summary");
+  let detail = element.querySelector<HTMLUListElement>(".trackside-alerts-detail");
+  if (!summary || !detail) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "trackside-alerts-summary";
+    const list = document.createElement("ul");
+    list.className = "trackside-alerts-detail";
+    list.id = "trackside-alerts-detail";
+    list.hidden = true;
+    button.addEventListener("click", () => {
+      if (button.disabled) return;
+      list.hidden = !list.hidden;
+      button.setAttribute("aria-expanded", String(!list.hidden));
+    });
+    element.replaceChildren(button, list);
+    summary = button;
+    detail = list;
+  }
+
+  const text = (className: string, value: string) => {
+    const span = document.createElement("span");
+    span.className = className;
+    span.textContent = value;
+    return span;
+  };
+  const severity = (row: ActiveFaultBit) => (row.severity === "critical" ? "Critical" : "Warning");
+  summary.replaceChildren(text("trackside-alert-severity", severity(first)), text("trackside-alert-name", first.name));
+  const others = rows.slice(1);
+  const expandable = others.length > 0;
+  if (expandable) summary.append(text("trackside-alert-count", "+" + others.length));
+  // With nothing behind the header it is plain text: no chevron, and it comes back collapsed
+  summary.disabled = !expandable;
+  if (!expandable) detail.hidden = true;
+  if (expandable) {
+    summary.setAttribute("aria-expanded", String(!detail.hidden));
+    summary.setAttribute("aria-controls", detail.id);
+  } else {
+    summary.removeAttribute("aria-expanded");
+    summary.removeAttribute("aria-controls");
+  }
+  detail.replaceChildren(
+    ...others.map((row) => {
+      const item = document.createElement("li");
+      item.dataset.severity = row.severity;
+      item.append(text("trackside-alert-severity", severity(row)), text("", row.description));
+      return item;
+    })
+  );
 }

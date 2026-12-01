@@ -55,6 +55,18 @@ export function queryWords(query: string): string[] {
     .filter((word) => word.length > 0);
 }
 
+/** Display label and DBC signal name from a field's metadata, which a search also matches. */
+export function fieldAliases(metadata: string): string[] {
+  if (metadata.length === 0) return [];
+  try {
+    const parsed = JSON.parse(metadata);
+    return [parsed?.label, parsed?.dbcSignal].filter((x) => typeof x === "string" && x.length > 0);
+  } catch {
+    // Not every field has JSON metadata
+    return [];
+  }
+}
+
 /** Whether a filter hides anything. */
 export function isFilterActive(filter: FieldFilter): boolean {
   return queryWords(filter.query).length > 0 || filter.live !== "all";

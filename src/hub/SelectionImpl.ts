@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 import Selection, { SelectionMode } from "../shared/Selection";
-import { setHidden } from "../shared/domWrite";
+import { setHidden, setText } from "../shared/domWrite";
 import { AKIT_TIMESTAMP_KEYS } from "../shared/log/RobotState";
 
 export default class SelectionImpl implements Selection {
@@ -16,6 +16,7 @@ export default class SelectionImpl implements Selection {
 
   private PLAY_BUTTON = document.getElementsByClassName("play")[0] as HTMLElement;
   private PAUSE_BUTTON = document.getElementsByClassName("pause")[0] as HTMLElement;
+  private MOBILE_TRANSPORT = document.querySelector<HTMLButtonElement>(".mobile-transport");
 
   private mode: SelectionMode = SelectionMode.Idle;
   private hoveredTime: number | null = null;
@@ -37,6 +38,10 @@ export default class SelectionImpl implements Selection {
   constructor() {
     this.PLAY_BUTTON.addEventListener("click", () => this.play());
     this.PAUSE_BUTTON.addEventListener("click", () => this.pause());
+    this.MOBILE_TRANSPORT?.addEventListener("click", () => {
+      if (this.liveConnected) this.toggleLock();
+      else this.togglePlayback();
+    });
     [this.PLAY_BUTTON, this.PAUSE_BUTTON].forEach((button) => {
       button.addEventListener("contextmenu", () => {
         let rect = button.getBoundingClientRect();
@@ -55,8 +60,10 @@ export default class SelectionImpl implements Selection {
 
     window.addEventListener("keydown", (event) => {
       if (
+        event.defaultPrevented ||
         event.target instanceof HTMLInputElement ||
         event.target instanceof HTMLTextAreaElement ||
+        (event.code === "Space" && event.target instanceof HTMLButtonElement) ||
         (event.target instanceof HTMLElement && event.target.isContentEditable)
       ) {
         return;
@@ -101,6 +108,16 @@ export default class SelectionImpl implements Selection {
     // Live output calls this many times a second, so only changes are written
     setHidden(this.PLAY_BUTTON, this.mode === SelectionMode.Playback || this.mode === SelectionMode.Locked);
     setHidden(this.PAUSE_BUTTON, this.mode === SelectionMode.Idle || this.mode === SelectionMode.Static);
+    const transport = this.MOBILE_TRANSPORT;
+    if (transport) {
+      setText(transport, this.liveConnected ? "Live" : newMode === SelectionMode.Playback ? "Pause" : "Play");
+      if (this.liveConnected) {
+        const pressed = String(newMode === SelectionMode.Locked);
+        if (transport.getAttribute("aria-pressed") !== pressed) transport.setAttribute("aria-pressed", pressed);
+      } else {
+        transport.removeAttribute("aria-pressed");
+      }
+    }
   }
 
   /** Gets the current the hovered time. */
@@ -396,7 +413,7 @@ export default class SelectionImpl implements Selection {
   }
 
   /** Updates the timeline range based on a scroll event. */
-  applyTimelineScroll(dx: number, dy: number, widthPixels: number) {
+  applyTimelineScroll(dx: number, dy: number, widthPixels: number, zoomAnchor?: number) {
     // Find available timestamp range
     let availableRange = window.log.getTimestampRange();
     availableRange = [availableRange[0], availableRange[1]];
@@ -428,7 +445,10 @@ export default class SelectionImpl implements Selection {
       if (newZoom < this.TIMELINE_MIN_ZOOM_TIME) newZoom = this.TIMELINE_MIN_ZOOM_TIME;
       if (newZoom > availableRange[1] - availableRange[0]) newZoom = availableRange[1] - availableRange[0];
 
-      let hoveredTime = this.getHoveredTime();
+      let hoveredTime =
+        zoomAnchor === undefined
+          ? this.getHoveredTime()
+          : this.timelineRange[0] + (this.timelineRange[1] - this.timelineRange[0]) * zoomAnchor;
       if (hoveredTime === null) {
         hoveredTime = (this.timelineRange[0] + this.timelineRange[1]) / 2;
       }

@@ -31,6 +31,8 @@ import {
 } from "./FrameScheduler";
 import { ConnectDialog } from "./LiveConnectionUI";
 import LiveControl from "./LiveControl";
+import { handleMobileNewTab } from "./MobileAddField";
+import { closeMobileDrawers, initMobileLayout, isMobileLayout, toggleMobileSidebar } from "./MobileLayout";
 import SelectionImpl from "./SelectionImpl";
 import Sidebar from "./Sidebar";
 import SourceList from "./SourceList";
@@ -105,6 +107,7 @@ window.sidebar = new Sidebar(() =>
     return components[components.length - 1];
   })
 );
+initMobileLayout();
 window.tabs = new Tabs();
 window.tuner = null;
 window.liveStatus = null;
@@ -828,6 +831,7 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "restore-state":
+      if (isMobileLayout()) closeMobileDrawers();
       restoreState(message.data);
       break;
 
@@ -1003,6 +1007,7 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "open-files":
+      if (isMobileLayout()) closeMobileDrawers();
       let files: string[] = message.data.files;
       let merge: boolean = message.data.merge;
 
@@ -1053,6 +1058,7 @@ async function handleMainMessage(message: NamedMessage) {
           content: "Please wait for the export to finish, then try again."
         });
       } else {
+        if (isMobileLayout()) closeMobileDrawers();
         connectDialog.show();
       }
       break;
@@ -1074,7 +1080,8 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "toggle-sidebar":
-      window.sidebar.toggleVisible();
+      if (isMobileLayout()) toggleMobileSidebar();
+      else window.sidebar.toggleVisible();
       break;
 
     case "toggle-controls":
@@ -1082,7 +1089,15 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "new-tab":
-      window.tabs.addTab(message.data);
+      // "New tab" in the phone's add-field prompt puts its field in the tab that is made
+      if (isMobileLayout() && handleMobileNewTab(message.data)) break;
+      if (isMobileLayout()) closeMobileDrawers();
+      window.tabs.addTab(message.data, true);
+      break;
+
+    case "mobile-keyboard":
+      // The page around the hub says the on-screen keyboard is up, so the hub is as tall as the space above it
+      document.body.classList.toggle("mobile-keyboard-open", message.data === true);
       break;
 
     case "new-satellite":

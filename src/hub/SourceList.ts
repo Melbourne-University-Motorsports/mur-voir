@@ -30,6 +30,8 @@ import LoggableType from "../shared/log/LoggableType";
 import { Units } from "../shared/units";
 import { createUUID, jsonCopy } from "../shared/util";
 import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
+import { openMobileFieldSearch } from "./MobileFieldSearch";
+import { isMobileLayout } from "./MobileLayout";
 
 export default class SourceList {
   private events = new AbortController();
@@ -87,6 +89,21 @@ export default class SourceList {
     SourceList.visible.delete(list);
   }
 
+  /** The visible source lists inside an element, in document order. A list in a hidden section is skipped. */
+  static within(container: Element): SourceList[] {
+    const lists: SourceList[] = [];
+    for (const root of container.querySelectorAll(".source-list")) {
+      const list = SourceList.byRoot.get(root);
+      if (list === undefined || !SourceList.instances.has(list)) continue;
+      let hidden = false;
+      for (let node: Element | null = root; node !== null && node !== container; node = node.parentElement) {
+        if (node.hasAttribute("hidden")) hidden = true;
+      }
+      if (!hidden) lists.push(list);
+    }
+    return lists;
+  }
+
   private static schedule() {
     if (SourceList.frameRequested) return;
     SourceList.frameRequested = true;
@@ -104,6 +121,7 @@ export default class SourceList {
   private ITEM_TEMPLATE = document.getElementById("sourceListItemTemplate")?.firstElementChild as HTMLElement;
   private ROOT: HTMLElement;
   private TITLE: HTMLElement;
+  private ADD_BUTTON: HTMLButtonElement;
   private EDIT_BUTTON: HTMLButtonElement;
   private CLEAR_BUTTON: HTMLButtonElement;
   private HELP_BUTTON: HTMLButtonElement;
@@ -168,6 +186,17 @@ export default class SourceList {
     this.TITLE.innerText = config.title;
     this.TITLE.style.left = editButtonCallback === undefined ? "55px" : "30px";
     this.TITLE.style.right = editButtonCallback === undefined ? "55px" : "30px";
+
+    this.ADD_BUTTON = document.createElement("button");
+    this.ROOT.appendChild(this.ADD_BUTTON);
+    this.ADD_BUTTON.type = "button";
+    this.ADD_BUTTON.classList.add("mobile-add-field");
+    this.ADD_BUTTON.title = "Add field";
+    this.ADD_BUTTON.setAttribute?.("aria-label", "Add field");
+    const addIcon = document.createElement("img");
+    this.ADD_BUTTON.appendChild(addIcon);
+    addIcon.src = "symbols/add.svg";
+    this.ADD_BUTTON.addEventListener("click", () => openMobileFieldSearch(this), { signal: this.events.signal });
 
     this.EDIT_BUTTON = document.createElement("button");
     this.ROOT.appendChild(this.EDIT_BUTTON);
@@ -393,6 +422,16 @@ export default class SourceList {
     this.TITLE.innerText = title;
   }
 
+  /** The list's top-level element. */
+  get element(): HTMLElement {
+    return this.ROOT;
+  }
+
+  /** The list's title as shown, such as "Left Axis" or an axis title with its units. */
+  get title(): string {
+    return this.TITLE.innerText || this.config.title;
+  }
+
   /**
    * Returns the set of item states displayed by the source list.
    * @param onlyDisplayedFields Whether to only include fields that should be rendered
@@ -593,8 +632,31 @@ export default class SourceList {
   hoveredKey: string | null = null;
   private lastSingleField = "";
 
-  addField(logKey: string, parentIndex?: number) {
-    if (this.beforeAdd && !this.beforeAdd(logKey)) return;
+  /** The source type a field has for a type config ("" if the type does not take it). */
+  private static sourceTypeFor(
+    typeConfig: SourceListTypeConfig,
+    structuredType: string | null,
+    logTypeString: string | null
+  ): string {
+    if (structuredType !== null && typeConfig.sourceTypes.includes(structuredType)) return structuredType;
+    if (logTypeString !== null && typeConfig.sourceTypes.includes(logTypeString)) return logTypeString;
+    return "";
+  }
+
+  /** Whether addField would add the field as a top-level item, which is the check behind "Incompatible field type". */
+  canAddField(logKey: string): boolean {
+    if (this.beforeAdd && !this.beforeAdd(logKey)) return false;
+    const logType = window.log.getType(logKey);
+    const logTypeString = logType === null ? null : LoggableType[logType];
+    const structuredType = window.log.getStructuredType(logKey);
+    return this.config.types.some(
+      (typeConfig) =>
+        typeConfig.childOf === undefined && SourceList.sourceTypeFor(typeConfig, structuredType, logTypeString) !== ""
+    );
+  }
+
+  addField(logKey: string, parentIndex?: number): boolean {
+    if (this.beforeAdd && !this.beforeAdd(logKey)) return false;
     let logType = window.log.getType(logKey);
     let logTypeString = logType === null ? null : LoggableType[logType];
     let structuredType = window.log.getStructuredType(logKey);
@@ -620,12 +682,7 @@ export default class SourceList {
       ) {
         continue;
       }
-      let finalType = "";
-      if (structuredType !== null && typeConfig.sourceTypes.includes(structuredType)) {
-        finalType = structuredType;
-      } else if (logTypeString !== null && typeConfig.sourceTypes.includes(logTypeString)) {
-        finalType = logTypeString;
-      }
+      const finalType = SourceList.sourceTypeFor(typeConfig, structuredType, logTypeString);
       if (finalType.length > 0) {
         possibleTypes.push({
           typeConfig: typeConfig,
@@ -636,7 +693,7 @@ export default class SourceList {
     }
 
     // Find best type
-    if (possibleTypes.length === 0) return;
+    if (possibleTypes.length === 0) return false;
     if (this.config.autoAdvance === true) {
       // Roles holding one field take turns once they are all full.
       let types = this.config.types;
@@ -711,6 +768,7 @@ export default class SourceList {
     } else {
       this.addListItem(state);
     }
+    return true;
   }
 
   /** Processes a item drag event, including rearranging fields if necessary. */
@@ -1231,6 +1289,8 @@ export default class SourceList {
     let mockSourceContainer = document.createElement("div");
     mockSourceContainer.classList.add("source-list");
     mockSourceContainer.appendChild(mockTypeName);
+    // On the phone a list is as wide as the screen, which sets how much of the row its label may take
+    if (isMobileLayout()) mockSourceContainer.style.width = `${document.body.clientWidth}px`;
     document.body.appendChild(mockSourceContainer);
     let typeNameWidth = mockTypeName.clientWidth;
     if (typeNameWidth > 0) typeNameWidth += 3; //Add extra margin after colon

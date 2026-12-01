@@ -74,6 +74,760 @@ try {
     await (popup ? page.locator(".popup-frame").screenshot({ path }) : page.screenshot({ path }));
   };
   page.setDefaultTimeout(20000);
+
+  /** Phone helpers shared by the add-field, search and sheet checks. */
+  const phoneKit = () => {
+    const hubFrame = page.frames().find((frame) => frame.url().endsWith("hub.html"));
+    const selectTab = (type) =>
+      hubFrame.evaluate((type) => {
+        if (!window.tabs.tabList.some((tab) => tab.type === type)) window.tabs.addTab(type);
+        window.tabs.setSelected(window.tabs.tabList.findIndex((tab) => tab.type === type));
+      }, type);
+    const bodyHas = (name) => hubFrame.evaluate((name) => document.body.classList.contains(name), name);
+    const targets = () =>
+      hubFrame.evaluate(() =>
+        window.tabs.getFieldTargets().lists.map((list) => [list.element.className, list.getActiveFields()])
+      );
+    const activeKeys = async () => (await targets()).flatMap(([, keys]) => keys);
+    const axisKeys = async (axis) =>
+      (await targets()).find(([className]) => className.includes(`line-graph-${axis}`))?.[1] ?? [];
+    const box = async (selector) => (await hub.locator(selector).boundingBox()) ?? assert.fail(`${selector} not shown`);
+    /** Opens the sidebar and taps a field's name, as a person would. */
+    const tapField = async (key) => {
+      if (!(await bodyHas("mobile-sidebar-open"))) await hub.locator("button.mobile-menu-toggle").click();
+      await hub.locator(".side-bar-search").waitFor({ state: "visible" });
+      await hub.locator(".side-bar-search").fill(key.split("/").pop());
+      const row = hub.locator(`.field-item-container[data-key="${key}"]`);
+      await row.waitFor();
+      await row.locator(".field-item-label").click();
+    };
+    const fieldKeys = (test) =>
+      hubFrame.evaluate((test) => {
+        const log = window.log;
+        // eslint-disable-next-line no-new-func
+        return log.getFieldKeys().filter(new Function("log", "key", `return (${test})`).bind(null, log));
+      }, test);
+    return { hubFrame, selectTab, bodyHas, targets, activeKeys, axisKeys, box, tapField, fieldKeys };
+  };
+
+  /** Tapping a sidebar field asks where to add it: three axis buttons on a Line Graph, yes or no elsewhere. */
+  async function checkPhoneAddField() {
+    const { hubFrame, selectTab, bodyHas, activeKeys, axisKeys, box, tapField, fieldKeys } = phoneKit();
+    const sheet = hub.locator(".mobile-add-field-sheet:not([hidden])");
+    const speedKey = (await fieldKeys('key.endsWith("/vehicle_speed") && !log.getChannelProfile(key).enumLabels'))[0];
+    assert.ok(speedKey, "The mock has a numeric speed field");
+    const leaf = speedKey.split("/").pop();
+    const tabCount = () => hubFrame.evaluate(() => window.tabs.saveState().tabs.length);
+
+    // Every text input on the phone is 16px or larger, or iOS Safari zooms the page when one takes focus
+    const smallInputs = await hubFrame.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          'input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"]), select, textarea'
+        )
+      ]
+        .filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16)
+        .map((el) => el.className || el.tagName)
+    );
+    assert.deepEqual(smallInputs, [], "Inputs under 16px");
+    await hub.locator("button.mobile-menu-toggle").click();
+    await hub.locator(".side-bar-search").waitFor({ state: "visible" });
+    await shot("phone_sidebar");
+    await hub.locator(".mobile-drawer-backdrop").click({ position: { x: 360, y: 400 } });
+
+    // Line Graph: x, then left axis | discrete | right axis in one row
+    await selectTab(1);
+    await tapField(speedKey);
+    await sheet.waitFor();
+    assert.equal(await bodyHas("mobile-sidebar-open"), false, "Tapping a field closes the sidebar drawer");
+    assert.equal(await hub.locator(".mobile-add-field-key").evaluate((el) => el.textContent), speedKey);
+    assert.equal(await hub.locator(".mobile-add-field-leaf").innerText(), leaf, "The leaf stays visible");
+    const actions = hub.locator(".mobile-add-field-action");
+    assert.deepEqual(await actions.allInnerTexts(), ["Left axis", "Discrete", "Right axis"]);
+    const boxes = await actions.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+    assert.ok(
+      boxes.every((b) => Math.abs(b.y - boxes[0].y) < 1 && b.height >= 44),
+      "The three axis buttons share a row at touch size"
+    );
+    assert.ok(boxes[0].right <= boxes[1].left && boxes[1].right <= boxes[2].left, "No overlap");
+    assert.equal(await hub.locator(".mobile-add-field-action:disabled").count(), 0, "A number fits every axis");
+    const close = await box(".mobile-add-field-close");
+    assert.ok(close.width >= 44 && close.height >= 44);
+    assert.equal(await hub.locator(".mobile-add-field-close > img").getAttribute("src"), "symbols/close.svg");
+    assert.ok((await box(".mobile-add-field-panel")).y > 844 * 0.45, "A small sheet: the tab stays visible above it");
+    assert.ok(await hub.locator(".tab-section:visible").first().isVisible(), "The tab is visible behind the prompt");
+    await shot("phone_add_line_graph");
+    // Escape, the X and the backdrop each close it without adding anything
+    await hub.locator("body").press("Escape");
+    await sheet.waitFor({ state: "hidden" });
+    await tapField(speedKey);
+    await hub.locator(".mobile-add-field-close").click();
+    await sheet.waitFor({ state: "hidden" });
+    await tapField(speedKey);
+    await page.mouse.click(195, 100);
+    await sheet.waitFor({ state: "hidden" });
+    assert.equal(await bodyHas("mobile-sidebar-open"), false, "Closing the prompt does not reopen the sidebar");
+    assert.equal((await axisKeys("left")).includes(speedKey), false);
+    // Left axis and Discrete add to their own lists
+    await tapField(speedKey);
+    await hub.locator(".mobile-add-field-action", { hasText: "Left axis" }).click();
+    await sheet.waitFor({ state: "hidden" });
+    assert.ok((await axisKeys("left")).includes(speedKey), "Left axis adds to the left axis");
+    assert.equal(await bodyHas("mobile-sidebar-open"), false);
+    await tapField(speedKey);
+    await hub.locator(".mobile-add-field-action", { hasText: "Discrete" }).click();
+    await sheet.waitFor({ state: "hidden" });
+    assert.ok((await axisKeys("discrete")).includes(speedKey), "Discrete adds to the discrete list");
+    // A field no axis list takes is turned away on the graph, with every choice disabled or the message shown
+    const odd = (await fieldKeys("log.getType(key) === 4 || log.getType(key) === 5"))[0];
+    if (odd) {
+      await tapField(odd);
+      await sheet.waitFor();
+      assert.match(await hub.locator(".mobile-add-field-question").innerText(), /can't show this field/);
+      await hub.locator(".mobile-add-field-action", { hasText: "OK" }).click();
+      await sheet.waitFor({ state: "hidden" });
+    }
+
+    // Another tab with sources: Yes adds to its first list that takes the field
+    await selectTab(17);
+    await tapField(speedKey);
+    await sheet.waitFor();
+    assert.match(await hub.locator(".mobile-add-field-question").innerText(), /^Add to .+\?$/);
+    assert.deepEqual(await actions.allInnerTexts(), ["Yes", "No"]);
+    await shot("phone_add_yes_no");
+    await hub.locator(".mobile-add-field-action", { hasText: "No" }).click();
+    await sheet.waitFor({ state: "hidden" });
+    assert.equal((await activeKeys()).includes(speedKey), false, "No adds nothing");
+    await tapField(speedKey);
+    await hub.locator(".mobile-add-field-action", { hasText: "Yes" }).click();
+    await sheet.waitFor({ state: "hidden" });
+    assert.ok((await activeKeys()).includes(speedKey), "Yes adds the field to the tab");
+    assert.equal(await bodyHas("mobile-sidebar-open"), false);
+    assert.equal(await hubFrame.evaluate(() => window.tabs.getSelectedTabType()), 17, "The user stays on the tab");
+
+    // A tab with no source list says so, and offers no Yes
+    await selectTab(4);
+    await tapField(speedKey);
+    await sheet.waitFor();
+    assert.equal(await hub.locator(".mobile-add-field-question").innerText(), "Table can't show this field");
+    assert.equal(await hub.locator(".mobile-add-field-action", { hasText: "Yes" }).count(), 0);
+    assert.ok(await hub.locator(".mobile-add-field-new-tab").isVisible(), "New tab is still offered");
+    await shot("phone_add_cannot");
+    await hub.locator(".mobile-add-field-action", { hasText: "OK" }).click();
+    await sheet.waitFor({ state: "hidden" });
+
+    // New tab: the stock tab-type menu, then the field goes in the new tab
+    await selectTab(1);
+    const tabsBefore = await tabCount();
+    await tapField(speedKey);
+    await sheet.waitFor();
+    await hub.locator(".mobile-add-field-new-tab").click();
+    const menuItems = page.locator(".popup-menu--item");
+    await menuItems.first().waitFor();
+    assert.ok((await menuItems.count()) >= 5, "New tab opens the tab-type menu");
+    await menuItems.filter({ hasText: "Line Graph" }).first().click();
+    await hubFrame.waitForFunction((count) => window.tabs.saveState().tabs.length === count + 1, tabsBefore);
+    await sheet.waitFor({ state: "hidden" });
+    assert.equal(await hubFrame.evaluate(() => window.tabs.getSelectedTabType()), 1, "The new tab is selected");
+    assert.deepEqual(await axisKeys("left"), [speedKey], "A number goes to the new graph's left axis");
+    assert.equal(await bodyHas("mobile-controls-open"), false, "The new tab opens without its controls sheet");
+    assert.equal(await bodyHas("mobile-sidebar-open"), false);
+    // A new tab that can't take the field is not kept
+    const selectedBefore = await hubFrame.evaluate(() => window.tabs.getSelectedTab());
+    await tapField(speedKey);
+    await sheet.waitFor();
+    await hub.locator(".mobile-add-field-new-tab").click();
+    await menuItems.first().waitFor();
+    await menuItems.filter({ hasText: "Table" }).first().click();
+    await hub.locator(".mobile-add-field-message").filter({ hasText: "Table can't show this field" }).waitFor();
+    assert.equal(await tabCount(), tabsBefore + 1, "The refused tab was closed again");
+    assert.equal(await hubFrame.evaluate(() => window.tabs.getSelectedTab()), selectedBefore);
+    await hub.locator(".mobile-add-field-close").click();
+    await sheet.waitFor({ state: "hidden" });
+    // A menu closed without a choice leaves nothing armed: the title bar's Add tab makes a plain tab
+    await tapField(speedKey);
+    await hub.locator(".mobile-add-field-new-tab").click();
+    await menuItems.first().waitFor();
+    await page.mouse.click(200, 300); // the menu's click-away layer
+    await menuItems.first().waitFor({ state: "hidden" });
+    await hub.locator(".mobile-add-field-close").click();
+    await hub.locator("button.add-tab").click();
+    await menuItems.first().waitFor();
+    await menuItems.filter({ hasText: "Line Graph" }).first().click();
+    await hubFrame.waitForFunction((count) => window.tabs.saveState().tabs.length === count + 2, tabsBefore);
+    assert.deepEqual(await axisKeys("left"), [], "The plain new tab has no field");
+    await hubFrame.evaluate(() => {
+      window.tabs.close(window.tabs.getSelectedTab());
+    });
+  }
+
+  /** The + on a source list opens a field search inside the controls sheet, not the sidebar. */
+  async function checkPhoneFieldSearch() {
+    const { hubFrame, selectTab, bodyHas, axisKeys, box, fieldKeys } = phoneKit();
+    const search = hub.locator(".mobile-field-search:not([hidden])");
+    const input = hub.locator(".mobile-field-search-input");
+    await selectTab(1);
+    if (!(await bodyHas("mobile-controls-open"))) await hub.locator("button.mobile-controls-toggle").click();
+    await hub.locator(".controls-content button.mobile-add-field:visible").first().click();
+    await search.waitFor();
+    assert.equal(await bodyHas("mobile-sidebar-open"), false, "The search does not open the sidebar");
+    assert.equal(await hub.locator(".mobile-field-search-title").innerText(), "Add to Left Axis");
+    assert.ok(
+      (await input.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) >= 16,
+      "The search input is 16px or larger, so iOS does not zoom"
+    );
+    assert.equal(await hubFrame.evaluate(() => document.activeElement?.className), "mobile-field-search-input");
+    assert.ok((await box(".mobile-field-search-done")).height >= 44);
+    // An empty search lists every field
+    await hub.locator(".mobile-field-row").first().waitFor();
+    const total = await hubFrame.evaluate(
+      () =>
+        window.log
+          .getFieldKeys()
+          .filter(
+            (key) =>
+              !key.split("/").some((part) => [".schema", "Metadata", "RealMetadata", "ReplayMetadata"].includes(part))
+          ).length
+    );
+    assert.equal(await hub.locator(".mobile-field-search-spacer").evaluate((el) => el.offsetHeight), total * 52);
+    // The sheet keeps to 45% of the screen, and the tab above it ends where the sheet starts
+    const sheet = await box(".controls-content");
+    assert.ok(sheet.height <= 844 * 0.45 + 1, `The search sheet is ${sheet.height}px tall`);
+    const renderer = await box(".renderer-content");
+    assert.ok(renderer.y + renderer.height <= sheet.y + 0.5, "The tab ends above the sheet");
+    assert.ok(renderer.height > 300, `The tab keeps room (${renderer.height}px)`);
+
+    const speedKey = (await fieldKeys('key.endsWith("/vehicle_speed") && !log.getChannelProfile(key).enumLabels'))[0];
+    await input.fill(speedKey.split("/").pop());
+    const rows = hub.locator(".mobile-field-row");
+    await rows.first().waitFor();
+    const row = hub.locator(`.mobile-field-row[data-key="${speedKey}"]`);
+    await row.waitFor();
+    assert.equal(await row.locator(".mobile-field-row-leaf").innerText(), speedKey.split("/").pop());
+    assert.match(await row.locator(".mobile-field-row-value").innerText(), /\d/, "A row shows the field's value");
+    const before = (await axisKeys("left")).length;
+    await row.click();
+    await row.locator(".mobile-field-row-value", { hasText: "Added" }).waitFor();
+    assert.equal((await axisKeys("left")).length, before + 1, "A tapped result is added to the list");
+    assert.equal(await search.count(), 1, "The panel stays open for more");
+    assert.equal(await hubFrame.evaluate(() => document.activeElement?.className), "mobile-field-search-input");
+    await shot("phone_field_search");
+    // A field the list does not take says so
+    const odd = (await fieldKeys("log.getType(key) === 4 || log.getType(key) === 5"))[0];
+    if (odd) {
+      await input.fill(odd.split("/").pop());
+      const oddRow = hub.locator(`.mobile-field-row[data-key="${odd}"]`);
+      await oddRow.click();
+      await oddRow.locator(".mobile-field-row-value", { hasText: "Incompatible field type" }).waitFor();
+      assert.equal((await axisKeys("left")).length, before + 1);
+    }
+    // Done returns to the normal controls sheet
+    await hub.locator(".mobile-field-search-done").click();
+    await hub.locator(".mobile-field-search").waitFor({ state: "hidden" });
+    await hub.locator(".mobile-controls-header").waitFor({ state: "visible" });
+    await hub.locator(".controls-content .line-graph-axis:visible").first().waitFor();
+    assert.equal(await bodyHas("mobile-field-search-open"), false);
+    // Escape also leaves the search before the sheet
+    await hub.locator(".controls-content button.mobile-add-field:visible").first().click();
+    await search.waitFor();
+    await hub.locator("body").press("Escape");
+    await hub.locator(".mobile-field-search").waitFor({ state: "hidden" });
+    assert.equal(await bodyHas("mobile-controls-open"), true, "Escape closed only the search");
+    await hub.locator("button.mobile-controls-toggle").click();
+  }
+
+  /** The controls sheet is at most 45% of the screen, and the tab shrinks to the space above it. */
+  async function checkPhoneSheetLayout() {
+    const { hubFrame, selectTab, bodyHas, box } = phoneKit();
+    const hubHeight = await hubFrame.evaluate(() => document.body.clientHeight);
+    for (const [type, name] of [
+      [1, "Line Graph"],
+      [17, "Car Dynamics"],
+      [13, "Track and laps"],
+      [4, "Table"]
+    ]) {
+      await selectTab(type);
+      const closedRenderer = await box(".renderer-content");
+      await hub.locator("button.mobile-controls-toggle").click();
+      await hub.locator(".controls-content").waitFor({ state: "visible" });
+      await page.waitForTimeout(250);
+      const sheet = await box(".controls-content");
+      const renderer = await box(".renderer-content");
+      assert.ok(sheet.height <= hubHeight * 0.45 + 1, `${name}: the sheet is ${sheet.height}px of ${hubHeight}px`);
+      assert.ok(renderer.y + renderer.height <= sheet.y + 0.5, `${name}: the tab ends above the sheet`);
+      // The timeline and tab strip give way to the sheet, so only a tall sheet leaves the tab smaller than before
+      if (sheet.height > 200)
+        assert.ok(renderer.height < closedRenderer.height, `${name}: the tab shrank for the sheet`);
+      // The renderer is resized, not just clipped: its canvas follows the area
+      const canvasFits = await hubFrame.evaluate(() => {
+        const area = document.querySelector(".renderer-content").getBoundingClientRect();
+        return [...document.querySelectorAll(".tab-section:not([hidden]) canvas")]
+          .filter((canvas) => canvas.getBoundingClientRect().height > 0)
+          .every((canvas) => canvas.getBoundingClientRect().bottom <= area.bottom + 0.5);
+      });
+      assert.ok(canvasFits, `${name}: drawing stays above the sheet`);
+      if (type === 17) {
+        // Sources with long labels and keys: the label and the key never overlap
+        await hubFrame.evaluate(() => {
+          const { lists } = window.tabs.getFieldTargets();
+          const keys = window.log
+            .getFieldKeys()
+            .filter((key) => window.log.getType(key) === 2)
+            .sort((a, b) => b.length - a.length);
+          keys.slice(0, 3).forEach((key) => lists[0].addField(key));
+        });
+        await page.waitForTimeout(300);
+        const overlaps = await hubFrame.evaluate(() =>
+          [...document.querySelectorAll(".controls-content .source-list .item")].map((item) => {
+            const label = item.querySelector(".type-name").getBoundingClientRect();
+            const key = item.querySelector(".key-container").getBoundingClientRect();
+            return { label: label.right, key: key.left, text: item.querySelector(".type-name").textContent };
+          })
+        );
+        assert.ok(overlaps.length >= 3, "Car Dynamics Sources has rows");
+        for (const row of overlaps) assert.ok(row.label <= row.key + 0.5, `Label "${row.text}" overlaps its key`);
+        await shot("phone_car_sources");
+      }
+      await shot(`phone_sheet_${type}`);
+      await hub.locator("button.mobile-controls-toggle").click();
+      await hub.locator(".controls-content").waitFor({ state: "hidden" });
+      assert.equal(await bodyHas("mobile-controls-open"), false);
+    }
+    // Back to the original size once the sheet closes
+    await selectTab(1);
+    await page.waitForTimeout(250);
+  }
+
+  /** An iOS home screen app reports navigator.standalone and a page one status bar short. */
+  async function checkStandaloneGeometry() {
+    for (const [orientation, screen, viewport] of [
+      ["portrait", { width: 390, height: 844 }, { width: 390, height: 797 }],
+      ["landscape", { width: 844, height: 390 }, { width: 844, height: 390 }]
+    ]) {
+      const context = await browser.newContext({ viewport, screen });
+      await context.addInitScript(() => Object.defineProperty(navigator, "standalone", { get: () => true }));
+      const standalone = await context.newPage();
+      await standalone.goto(`http://127.0.0.1:${port}`);
+      await standalone.waitForFunction(() => document.documentElement.classList.contains("standalone-screen"));
+      // Headless Chromium has no safe areas, so the variables stand in for the notch and home indicator
+      const safe = orientation === "portrait" ? { top: 47, bottom: 34 } : { top: 0, bottom: 21 };
+      await standalone.evaluate(({ top, bottom }) => {
+        document.documentElement.style.setProperty("--safe-top", `${top}px`);
+        document.documentElement.style.setProperty("--safe-bottom", `${bottom}px`);
+      }, safe);
+      const geometry = await standalone.evaluate(() => {
+        const frame = document.querySelector(".hub-frame").getBoundingClientRect();
+        const body = document.body.getBoundingClientRect();
+        // Relative to the page: a viewport shorter than the page, as here, can scroll it
+        return {
+          frameTop: frame.top - body.top,
+          frameBottom: frame.bottom - body.top,
+          bodyHeight: body.height,
+          bodyWidth: body.width
+        };
+      });
+      assert.equal(geometry.bodyHeight, screen.height, `${orientation}: the page is the whole screen`);
+      assert.equal(geometry.bodyWidth, screen.width);
+      assert.equal(
+        geometry.frameBottom,
+        screen.height - safe.bottom,
+        `${orientation}: the frame ends at the safe area`
+      );
+      assert.equal(geometry.frameTop, safe.top, `${orientation}: the frame starts below the status bar`);
+      await context.close();
+    }
+    // A normal browser tab keeps the browser's own size
+    const plain = await browser.newPage({ viewport: { width: 390, height: 797 }, screen: { width: 390, height: 844 } });
+    await plain.goto(`http://127.0.0.1:${port}`);
+    await plain.waitForFunction(() => document.querySelector(".hub-frame") !== null);
+    assert.equal(await plain.evaluate(() => document.documentElement.classList.contains("standalone-screen")), false);
+    assert.equal(await plain.evaluate(() => document.body.getBoundingClientRect().height), 797);
+    await plain.close();
+  }
+
+  /** The phone title bar's Add tab and Tab controls buttons, and the controls sheet's Close tab. */
+  async function checkPhoneActions() {
+    const hubFrame = page.frames().find((frame) => frame.url().endsWith("hub.html"));
+    const box = async (selector) => (await hub.locator(selector).boundingBox()) ?? assert.fail(`${selector} not shown`);
+    const tabCount = () => hubFrame.evaluate(() => window.tabs.saveState().tabs.length);
+    const selectTab = (type) =>
+      hubFrame.evaluate(
+        (type) => window.tabs.setSelected(window.tabs.tabList.findIndex((tab) => tab.type === type)),
+        type
+      );
+    const sheetOpen = () => hubFrame.evaluate(() => document.body.classList.contains("mobile-controls-open"));
+    await page.waitForTimeout(300);
+    /** The size of the area around a button that a tap reaches, found by probing outwards from its centre. */
+    const touchArea = (selector) =>
+      hubFrame.evaluate((selector) => {
+        const button = document.querySelector(selector);
+        const rect = button.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const reach = (dx, dy) => {
+          let distance = 0;
+          while (
+            distance < 40 &&
+            button.contains(document.elementFromPoint(cx + dx * (distance + 1), cy + dy * (distance + 1)))
+          )
+            distance++;
+          return distance;
+        };
+        return { width: reach(-1, 0) + reach(1, 0) + 1, height: reach(0, -1) + reach(0, 1) + 1 };
+      }, selector);
+
+    // Title bar: Add tab at the right edge, Tab controls to its left, and the title clear of both.
+    const add = await box("button.add-tab");
+    const toggle = await box("button.mobile-controls-toggle");
+    const titleText = await box(".title-bar-text");
+    // The buttons draw 36px boxes inside the 44px bar, with a 44px touch area around each
+    for (const [name, button] of [
+      ["Add tab", add],
+      ["Controls", toggle]
+    ]) {
+      assert.ok(button.y >= 3.5 && button.y + button.height <= 40.5, `${name} sits inside the 44px bar`);
+    }
+    for (const selector of ["button.add-tab", "button.mobile-controls-toggle", "button.mobile-menu-toggle"]) {
+      assert.deepEqual(await touchArea(selector), { width: 44, height: 44 }, `${selector} has a 44px touch area`);
+    }
+    assert.ok(toggle.x + toggle.width <= add.x + 0.5 && add.x + add.width <= 390, "Controls sits left of Add tab");
+    assert.ok(titleText.x + titleText.width <= toggle.x + 0.5, "The title stops before the buttons");
+    assert.equal(
+      await hub.locator("button.add-tab > img").getAttribute("src"),
+      "symbols/add.svg",
+      "Add tab is the stock icon button"
+    );
+    assert.equal(await hub.locator("button.mobile-controls-toggle > img").getAttribute("src"), "symbols/tune.svg");
+    await shot("phone_titlebar");
+    // A long title and the run link button share the bar without overlap.
+    await hubFrame.evaluate(() => {
+      document.querySelector(".copy-run-link").hidden = false;
+      document.body.classList.add("has-run-link");
+      document.querySelector(".title-bar-text").textContent = "Run 2026-11-20 13:20 — mur-voir Lite with a long name";
+    });
+    const link = await box("button.copy-run-link");
+    const linkedTitle = await box(".title-bar-text");
+    assert.ok(link.x + link.width <= toggle.x + 0.5, "Run link sits left of Controls");
+    assert.ok(linkedTitle.x + linkedTitle.width <= link.x + 0.5, "The title stops before the run link");
+    assert.ok(
+      await hub.locator(".title-bar-text").evaluate((el) => el.scrollWidth > el.clientWidth),
+      "Title truncates"
+    );
+    await shot("phone_titlebar_run_link");
+    await hubFrame.evaluate(() => {
+      document.querySelector(".copy-run-link").hidden = true;
+      document.body.classList.remove("has-run-link");
+      document.querySelector(".title-bar-text").textContent = "mur-voir Lite";
+    });
+
+    // Add tab pops the stock tab-type menu; Table has no controls.
+    const tabsBefore = await tabCount();
+    await hub.locator("button.add-tab").click();
+    const menuItems = page.locator(".popup-menu--item");
+    await menuItems.first().waitFor();
+    assert.ok((await menuItems.count()) >= 5, "Add tab opens the tab-type menu");
+    await shot("phone_add_menu");
+    await menuItems.filter({ hasText: "Table" }).first().click();
+    await hubFrame.waitForFunction((count) => window.tabs.saveState().tabs.length === count + 1, tabsBefore);
+    assert.equal(await sheetOpen(), false, "A tab without controls does not open the sheet by itself");
+
+    // Controls opens a header-only sheet for it, pressed while open, and the same button closes it.
+    await hub.locator("button.mobile-controls-toggle").click();
+    await hub.locator(".mobile-controls-header").waitFor({ state: "visible" });
+    assert.equal(await hub.locator("button.mobile-controls-toggle").getAttribute("aria-pressed"), "true");
+    assert.equal(await hub.locator(".mobile-controls-title").innerText(), "Table");
+    const headerOnly = await box(".controls-content");
+    assert.ok(headerOnly.height <= 80, `A tab without controls gets a header-only sheet, got ${headerOnly.height}px`);
+    await shot("phone_controls_empty");
+
+    // Close tab asks first. Keep leaves the tab, confirm closes it and the sheet.
+    await hub.locator(".mobile-controls-close-tab").click();
+    await hub.locator(".mobile-close-confirm").waitFor({ state: "visible" });
+    assert.equal(await hub.locator(".mobile-close-confirm-text").innerText(), "Close Table?");
+    assert.equal(await hub.locator(".mobile-controls-close").isVisible(), false);
+    await shot("phone_close_confirm");
+    await hub.locator(".mobile-close-cancel").click();
+    await hub.locator(".mobile-close-confirm").waitFor({ state: "hidden" });
+    assert.equal(await tabCount(), tabsBefore + 1, "Keep leaves the tab open");
+    await hub.locator(".mobile-controls-close-tab").click();
+    await hub.locator(".mobile-close-confirm-button").click();
+    await hubFrame.waitForFunction((count) => window.tabs.saveState().tabs.length === count, tabsBefore);
+    assert.equal(await sheetOpen(), false, "Closing the tab closes the sheet");
+    assert.equal(await hub.locator("button.mobile-controls-toggle").getAttribute("aria-pressed"), "false");
+    assert.equal(await hub.locator(".mobile-close-confirm").isVisible(), false);
+
+    // Escape in the confirmation keeps the tab and the sheet.
+    await selectTab(1);
+    await hub.locator("button.mobile-controls-toggle").click();
+    await hub.locator(".controls-content .line-graph-axis:visible").first().waitFor();
+    assert.equal(await hub.locator("button.mobile-controls-toggle").getAttribute("aria-pressed"), "true");
+    await hub.locator(".mobile-controls-close-tab").click();
+    await hub.locator("body").press("Escape");
+    await hub.locator(".mobile-close-confirm").waitFor({ state: "hidden" });
+    assert.equal(await sheetOpen(), true);
+    assert.equal(await tabCount(), tabsBefore);
+    await shot("phone_controls_line_graph");
+    await hub.locator("button.mobile-controls-toggle").click();
+    await hub.locator(".controls-content").waitFor({ state: "hidden" });
+    assert.equal(await sheetOpen(), false, "Controls closes the sheet it opened");
+    assert.equal(await hubFrame.evaluate(() => window.tabs.canCloseSelectedTab()), true, "A Line Graph can be closed");
+  }
+
+  /** Dragging the controls sheet's header resizes it, and the bars are compact. */
+  async function checkPhoneSheetResize() {
+    const { hubFrame, selectTab, bodyHas, box } = phoneKit();
+    const resetSheetHeight = () =>
+      hubFrame.evaluate(() => {
+        document.body.classList.remove("mobile-sheet-resized");
+        document.body.style.removeProperty("--mobile-sheet-height");
+      });
+    const sizes = () =>
+      hubFrame.evaluate(() => {
+        const height = (selector) => document.querySelector(selector).getBoundingClientRect().height;
+        return {
+          sheet: height(".controls-content"),
+          header: height(".mobile-controls-header"),
+          renderer: height(".renderer-content"),
+          viewer: height(".viewer")
+        };
+      });
+    await resetSheetHeight();
+    await selectTab(1);
+    await page.waitForTimeout(300);
+    const titleRow = await hubFrame.evaluate(
+      () => document.querySelector(".tab-section:not([hidden]) .tab-section-header").getBoundingClientRect().height
+    );
+    assert.ok(titleRow <= 36, `The tab title row is ${titleRow}px`);
+    await hub.locator("button.mobile-controls-toggle").click();
+    await hub.locator(".controls-content").waitFor({ state: "visible" });
+    await page.waitForTimeout(250);
+    const initial = await sizes();
+    assert.ok(initial.header <= 36, `The sheet header is ${initial.header}px`);
+    assert.ok(
+      await hub.locator(".mobile-controls-header").evaluate((el) => getComputedStyle(el, "::before").content !== "none")
+    );
+    console.log(`Phone bars: title row ${titleRow}px, sheet header ${initial.header}px`);
+    await shot("phone_sheet_default");
+
+    /** Drags the header by `dy` (up is negative), in steps that could leave it, as a finger does. */
+    const dragBy = async (dy) => {
+      const start = await box(".mobile-controls-title");
+      const x = start.x + start.width / 2;
+      const y = start.y + start.height / 2;
+      const targetY = Math.min(839, Math.max(4, y + dy));
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, (y + targetY) / 2, { steps: 4 });
+      await page.mouse.move(x, targetY, { steps: 4 });
+      await page.mouse.up();
+      await page.waitForTimeout(250);
+      return sizes();
+    };
+    const fits = (state, name) => {
+      const sheetTop = state.viewer - state.sheet;
+      assert.ok(Math.abs(state.renderer - sheetTop) <= 1, `${name}: the tab fills the space above the sheet`);
+    };
+
+    // Up: a taller sheet and a shorter tab
+    const taller = await dragBy(-120);
+    assert.ok(
+      Math.abs(taller.sheet - (initial.sheet + 120)) <= 2,
+      `Dragging up 120px: ${initial.sheet} -> ${taller.sheet}`
+    );
+    assert.ok(taller.renderer < initial.renderer - 100, "The tab got shorter");
+    fits(taller, "taller");
+    await shot("phone_sheet_taller");
+    // Down: a shorter sheet
+    const shorter = await dragBy(60);
+    assert.ok(
+      Math.abs(shorter.sheet - (taller.sheet - 60)) <= 2,
+      `Dragging down 60px: ${taller.sheet} -> ${shorter.sheet}`
+    );
+    assert.ok(shorter.renderer > taller.renderer + 50, "The tab got taller");
+    await shot("phone_sheet_shorter");
+    // Clamps: 85% of the viewer at the top, the header plus one row at the bottom
+    const tallest = await dragBy(-2000);
+    assert.ok(
+      Math.abs(tallest.sheet - tallest.viewer * 0.85) <= 2,
+      `Clamped at 85%: ${tallest.sheet} of ${tallest.viewer}`
+    );
+    assert.ok(tallest.renderer > 0 && tallest.renderer >= tallest.viewer * 0.15 - 2, "The tab keeps a strip");
+    await shot("phone_sheet_tallest");
+    const shortest = await dragBy(2000);
+    assert.ok(
+      Math.abs(shortest.sheet - (shortest.header + 44)) <= 2,
+      `Clamped at header plus a row: ${shortest.sheet}`
+    );
+    assert.ok(shortest.sheet >= shortest.header + 42, "The sheet keeps a row below its header");
+    await shot("phone_sheet_shortest");
+
+    // A drag that starts on a header button resizes and is not a tap on it
+    const middle = (await dragBy(-300)).sheet;
+    const close = await box(".mobile-controls-close");
+    await page.mouse.move(close.x + close.width / 2, close.y + close.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(close.x + close.width / 2, close.y + close.height / 2 - 20, { steps: 4 });
+    await page.mouse.move(close.x + close.width / 2, close.y + close.height / 2 - 60, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+    const afterButtonDrag = await sizes();
+    assert.equal(await bodyHas("mobile-controls-open"), true, "A drag from the X button does not close the sheet");
+    assert.ok(afterButtonDrag.sheet > middle + 40, "A drag from the X button resizes the sheet");
+    // The next plain tap on the X still closes it
+    await hub.locator(".mobile-controls-close").click();
+    await hub.locator(".controls-content").waitFor({ state: "hidden" });
+    assert.equal(await bodyHas("mobile-controls-open"), false, "Tapping X after a drag closes the sheet");
+
+    // The height is remembered while the page is open
+    await hub.locator("button.mobile-controls-toggle").click();
+    await hub.locator(".controls-content").waitFor({ state: "visible" });
+    await page.waitForTimeout(250);
+    assert.ok(Math.abs((await sizes()).sheet - afterButtonDrag.sheet) <= 1, "Reopening keeps the dragged height");
+    // A tab with no controls gets just its header, and the dragged height does not stretch it
+    await hub.locator("button.mobile-controls-toggle").click();
+    await hubFrame.evaluate(() => window.tabs.addTab(4));
+    await hub.locator("button.mobile-controls-toggle").click();
+    await page.waitForTimeout(250);
+    assert.ok((await sizes()).sheet <= 80, "A header-only sheet ignores the dragged height");
+    await hub.locator("button.mobile-controls-toggle").click();
+    await hubFrame.evaluate(() => window.tabs.close(window.tabs.tabList.findIndex((tab) => tab.type === 4)));
+    await resetSheetHeight();
+    await selectTab(1);
+    await page.waitForTimeout(250);
+    assert.equal(await bodyHas("mobile-controls-open"), false);
+  }
+
+  /** The title bar Controls button is pressed exactly while the sheet is open, whichever way it closes. */
+  async function checkPhoneControlsButton() {
+    const { hubFrame, selectTab } = phoneKit();
+    const pressed = () => hub.locator("button.mobile-controls-toggle").getAttribute("aria-pressed");
+    const open = async () => {
+      await hub.locator("button.mobile-controls-toggle").click();
+      await hub.locator(".controls-content").waitFor({ state: "visible" });
+      assert.equal(await pressed(), "true", "Controls is pressed while the sheet is open");
+    };
+    const closed = async (how) => {
+      await hub.locator(".controls-content").waitFor({ state: "hidden" });
+      assert.equal(await pressed(), "false", `Controls is not pressed after ${how}`);
+      assert.equal(
+        await hubFrame.evaluate(() => document.body.classList.contains("mobile-controls-open")),
+        false,
+        `The sheet is closed after ${how}`
+      );
+    };
+    await selectTab(1);
+    await open();
+    await hub.locator("button.mobile-controls-toggle").click();
+    await closed("the Controls button");
+    await open();
+    await hub.locator(".mobile-controls-close").click();
+    await closed("the sheet's X");
+    await open();
+    // A plain tap on the header's title leaves the sheet open
+    await hub.locator(".mobile-controls-title").click();
+    assert.equal(await pressed(), "true", "A tap on the header's title leaves the sheet open");
+    // Focus inside the hub, as a keyboard would have it
+    await hubFrame.evaluate(() => document.querySelector(".mobile-controls-close").focus());
+    await page.keyboard.press("Escape");
+    await closed("Escape");
+    await open();
+    await hub.locator("button.mobile-menu-toggle").click();
+    await closed("opening the sidebar");
+    await hub.locator(".mobile-drawer-backdrop").click({ position: { x: 375, y: 500 } });
+    assert.equal(await hubFrame.evaluate(() => document.body.classList.contains("mobile-sidebar-open")), false);
+    // Switching tabs keeps the sheet open, retitled, and the button pressed
+    await open();
+    await hubFrame.evaluate(() => window.tabs.setSelected(window.tabs.tabList.findIndex((tab) => tab.type === 17)));
+    await page.waitForTimeout(200);
+    assert.equal(await pressed(), "true", "Controls stays pressed across a tab switch");
+    await hub.locator(".mobile-controls-close").click();
+    await closed("a tab switch and X");
+    // Closing the tab closes the sheet
+    await hubFrame.evaluate(() => window.tabs.addTab(4));
+    await open();
+    await hub.locator(".mobile-controls-close-tab").click();
+    await hub.locator(".mobile-close-confirm-button").click();
+    await closed("closing the tab");
+    await selectTab(1);
+    await page.waitForTimeout(200);
+
+    // On a touch screen a tap leaves :hover behind. The button must not keep a fill after the sheet closes.
+    const touch = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: process.env.LITE_COLOR_SCHEME === "dark" ? "dark" : "light"
+    });
+    const touchPage = await touch.newPage();
+    await touchPage.goto(`http://127.0.0.1:${port}`);
+    const touchHub = touchPage.frameLocator(".hub-frame");
+    const touchFrame = await (await touchPage.waitForSelector(".hub-frame")).contentFrame();
+    await touchFrame.waitForFunction(() => window.platform === "lite" && window.tabs?.tabList?.length > 3);
+    await touchFrame.evaluate(() => window.tabs.setSelected(window.tabs.tabList.findIndex((tab) => tab.type === 1)));
+    await touchPage.waitForTimeout(800);
+    assert.equal(
+      await touchFrame.evaluate(() => matchMedia("(hover: none)").matches),
+      true,
+      "Touch context has no hover"
+    );
+    const toggle = touchHub.locator("button.mobile-controls-toggle");
+    const fill = () => toggle.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const transparent = "rgba(0, 0, 0, 0)";
+    assert.equal(await fill(), transparent);
+    await toggle.tap();
+    await touchHub.locator(".controls-content").waitFor({ state: "visible" });
+    assert.notEqual(await fill(), transparent, "The pressed button is filled while the sheet is open");
+    await toggle.tap();
+    await touchHub.locator(".controls-content").waitFor({ state: "hidden" });
+    await touchPage.waitForTimeout(250);
+    assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+    assert.equal(await fill(), transparent, "The Controls button keeps no hover fill after a tap");
+    await shot("phone_controls_pressed_touch");
+    await toggle.tap();
+    await touchHub.locator(".controls-content").waitFor({ state: "visible" });
+    await touchHub.locator(".mobile-controls-close").tap();
+    await touchHub.locator(".controls-content").waitFor({ state: "hidden" });
+    await touchPage.waitForTimeout(250);
+    assert.equal(await fill(), transparent, "The Controls button keeps no hover fill after the sheet's X");
+    // The header's X and Add tab get no sticky hover fill either
+    assert.equal(
+      await touchHub.locator("button.add-tab").evaluate((el) => getComputedStyle(el).backgroundColor),
+      transparent
+    );
+
+    // A finger drag on the header resizes the sheet, and starting it on the X button does not close it
+    await toggle.tap();
+    await touchHub.locator(".controls-content").waitFor({ state: "visible" });
+    await touchPage.waitForTimeout(250);
+    const sheetHeight = () =>
+      touchFrame.evaluate(() => document.querySelector(".controls-content").getBoundingClientRect().height);
+    const before = await sheetHeight();
+    const cdp = await touch.newCDPSession(touchPage);
+    const swipe = async (x, fromY, toY) => {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: fromY }] });
+      for (let step = 1; step <= 8; step++) {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x, y: fromY + ((toY - fromY) * step) / 8 }]
+        });
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await touchPage.waitForTimeout(250);
+    };
+    let header = await touchHub.locator(".mobile-controls-header").boundingBox();
+    await swipe(header.x + 150, header.y + 18, header.y + 18 - 100);
+    const dragged = await sheetHeight();
+    assert.ok(dragged > before + 80, `A touch drag up grows the sheet: ${before} -> ${dragged}`);
+    const close = await touchHub.locator(".mobile-controls-close").boundingBox();
+    await swipe(close.x + close.width / 2, close.y + 15, close.y + 15 + 50);
+    assert.ok((await sheetHeight()) < dragged - 30, "A touch drag down shrinks the sheet");
+    assert.equal(await toggle.getAttribute("aria-pressed"), "true", "A drag from the X button leaves the sheet open");
+    await shot("phone_sheet_touch_dragged");
+    await touchHub.locator(".mobile-controls-close").tap();
+    await touchHub.locator(".controls-content").waitFor({ state: "hidden" });
+    assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+    await touch.close();
+  }
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   // Slow assets leave time for the hub to draw its starter tabs before the layout is restored.
@@ -165,6 +919,35 @@ try {
     await axisMode.selectOption(mode);
     assert.equal(await hub.locator(".timeline").isVisible(), false, `Line Graph uses its own timeline in ${mode} mode`);
   }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await hub.locator("body.mobile-layout").waitFor();
+  await hub.locator(".timeline").waitFor({ state: "visible" });
+  const phoneTimeline = await hub.locator(".timeline").boundingBox();
+  const phoneTransport = await hub.locator(".mobile-transport").boundingBox();
+  assert.equal(phoneTimeline?.height, phoneTransport?.height, "Phone timeline and Live button align");
+  await frame.evaluate(() => window.tabs.setSelected(window.tabs.tabList.findIndex((tab) => tab.type === 1)));
+  await hub.locator(".timeline").waitFor({ state: "hidden" });
+  await hub.locator(".mobile-transport").waitFor({ state: "visible" });
+  // Line Graph's controls share a padded footer directly above the tab strip.
+  const [footer, measure, transport, tabStrip] = await Promise.all(
+    [".timeline-transport", ".tab-section-measure:visible", ".mobile-transport", ".tab-navigation"].map((selector) =>
+      hub.locator(selector).boundingBox()
+    )
+  );
+  assert.ok(Math.abs(footer.y + footer.height - tabStrip.y) <= 1, "Line Graph footer sits above the tabs");
+  for (const button of [measure, transport]) {
+    assert.ok(button.height >= 44, "Footer buttons keep a touch-sized target");
+    assert.ok(button.y - footer.y >= 8 && footer.y + footer.height - button.y - button.height >= 8, "Footer padding");
+  }
+  await checkPhoneActions();
+  await checkPhoneAddField();
+  await checkPhoneFieldSearch();
+  await checkPhoneSheetLayout();
+  await checkPhoneSheetResize();
+  await checkPhoneControlsButton();
+  await checkStandaloneGeometry();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await hub.locator("body.mobile-layout").waitFor({ state: "detached" });
   await frame.evaluate(() => {
     if (!window.tabs.tabList.some((tab) => tab.type === 13)) window.tabs.addTab(13);
     window.tabs.setSelected(window.tabs.tabList.findIndex((tab) => tab.type === 13));

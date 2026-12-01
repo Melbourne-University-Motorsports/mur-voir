@@ -47,7 +47,7 @@ const graded = {
 };
 
 test("graded fault bits: shutdown is critical, warning-only is warn, names are the short names", () => {
-  const shutdown = classifyDBCFault(graded, 2 ** 3 + 2 ** 16)!;
+  const shutdown = classifyDBCFault(graded, 2 ** 3 + 2 ** 16, true)!;
   assert.equal(shutdown.severity, "critical");
   assert.equal(shutdown.label, "HV overcurrent, Cell imbalance");
   assert.equal(
@@ -55,6 +55,10 @@ test("graded fault bits: shutdown is critical, warning-only is warn, names are t
     "bit 3: HV overcurrent measured by the TTCS (shutdown)\nbit 16: Cell voltage spread above the limit (warning)"
   );
   assert.equal(shutdown.messages, "HV overcurrent measured by the TTCS\nCell voltage spread above the limit");
+  assert.deepEqual(shutdown.bits, [
+    { name: "HV overcurrent", severity: "critical", description: "HV overcurrent measured by the TTCS" },
+    { name: "Cell imbalance", severity: "warn", description: "Cell voltage spread above the limit" }
+  ]);
   const warning = classifyDBCFault(graded, 2 ** 16 + 2 ** 7)!;
   assert.equal(warning.severity, "warn");
   assert.equal(warning.label, "IMD no signal, Cell imbalance");
@@ -68,6 +72,7 @@ test("a set bit with no entry is appended as hex and counts as critical", () => 
   assert.equal(unknown.severity, "critical");
   assert.equal(unknown.messages, "Cell voltage spread above the limit\nBit 6 (0x40): no name in the DBC");
   assert.equal(classifyDBCFault(graded, 0x40)!.label, "0x40");
+  assert.deepEqual(classifyDBCFault(graded, 0x60)!.bits?.map((bit) => bit.name), ["0x20", "0x40"]);
   // Older ungraded entries stay critical.
   assert.equal(classifyDBCFault({ name: "ECU_FaultFlags", comment: "bit 2: Pump" }, 4)!.severity, "critical");
 });
