@@ -1,10 +1,14 @@
 # Default views for mur-voir
 
+Dated record from 2026-11-17, not current instructions. What was built is under "Built" at the end
+and in [the decision record](../../docs/decisions/2026-11-18-track-day-default-layout.md).
+
 Research for the 2026-11-17 track day, when the team couldn't find the values it needed in
 mur-voir and went back to car.melbourneuniracing.com. This proposes one default layout of nine
-tabs, using only tab types mur-voir already has. Nothing in `src/` has changed.
+tabs, using only tab types mur-voir already has. Nothing in `src/` had changed when this was written.
 
-Decided so far: Lite users get it from a File > Default layouts menu and from a `?layout=` link,
+Decided so far: Lite users get it from a File menu item (built as File > Add Track Day Layout) and
+from a `?layout=` link,
 and loading it adds its tabs rather than replacing the open ones. The same change fixes gaps 1 to
 5 below.
 
@@ -113,7 +117,7 @@ Gaps found while testing this. Numbers 1 to 5 are in scope for the change:
 
 ## The default layout
 
-One layout, `layouts/default.json`, made by `build-layouts.mjs`. `layouts/signal-paths.json`
+One layout, `layouts/default.json`, now made by `tools/default-layout.mjs`. `layouts/signal-paths.json`
 lists every path it uses. It has nine tabs and uses only tab types mur-voir already has. Each
 field is placed as if someone had dragged it in, and shows in the tab's list where it can be
 removed or reordered. Values that the earlier per-view drafts repeated now appear once: the
@@ -237,11 +241,11 @@ longitudinal, so with the real SBG mapping its g-dot sits sideways on "Car".
 ## Commands run
 
 ```sh
-ln -s /Users/jasper/code/telemetry-dashboard/app/node_modules node_modules
+ln -s <main checkout>/node_modules node_modules
 git fetch origin && git reset --hard origin/mur-voir/main   # empty branch, wrong base
 node getLicenses.mjs        # src/licenses.json is a gitignored postinstall output; compile failed without it
 npm run screenshot -- --mock --layout trackside --name baseline --eval 'return window.tabs.saveState()'
-node research/default-views/build-layouts.mjs
+node tools/default-layout.mjs   # first run as a script in this folder, since moved to tools/
 # via a scratch script, first per view, then for the single default layout:
 npm run screenshot -- --no-build --mock --theme dark --size 1600x1000 \
   --out research/default-views/screenshots --name default \
