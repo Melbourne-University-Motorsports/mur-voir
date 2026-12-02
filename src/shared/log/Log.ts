@@ -340,12 +340,16 @@ export default class Log {
     const cached = this.profileCache.get(key);
     if (cached && cached.metadata === metadataString && cached.sourceUnit === sourceUnit) return cached.profile;
     let metadata: any = {};
-    try {
-      const parsed = JSON.parse(metadataString);
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) metadata = parsed;
-      else reportOnce("channel metadata", "Not a JSON object: " + metadataString, key);
-    } catch (error) {
-      if (metadataString !== "") reportOnce("channel metadata", error, key);
+    if (metadataString.trim() !== "") {
+      try {
+        const parsed = JSON.parse(metadataString);
+        if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) metadata = parsed;
+        else reportOnce("channel metadata", "Not a JSON object: " + metadataString, key);
+      } catch (error) {
+        // Hoot also stores units in plain-text metadata. getUnit reads that format.
+        const legacyHoot = !/^\s*[\[{]/.test(metadataString) && /^[ \t]*units?[ \t]*:/im.test(metadataString);
+        if (!legacyHoot) reportOnce("channel metadata", error, key);
+      }
     }
     const profile = channelProfile({
       ...metadata,
@@ -417,7 +421,7 @@ export default class Log {
           if (unitValue !== "" && unitValue in Units.UNIT_SUFFIXES) return Units.UNIT_SUFFIXES[unitValue];
         }
       } catch {
-        // Expected for metadata that isn't JSON, which the line format below reads. getChannelProfile reports it.
+        // Plain-text Hoot metadata is parsed below. getChannelProfile reports malformed JSON.
       }
 
       // Parse from metadata string (nonstandard, Hoot only)
@@ -1035,8 +1039,9 @@ export default class Log {
       let decodedData: { data: unknown; schemaTypes: { [key: string]: string } } | null = null;
       try {
         decodedData = this.protoDecoder.decode(schemaType, value);
-      } catch {
-        // Expected until the schema arrives. The value is queued and decoded then.
+      } catch (error) {
+        reportOnce("protobuf field", error, key);
+        return;
       }
       if (decodedData !== null) {
         this.putUnknownStruct(key, timestamp, decodedData.data);

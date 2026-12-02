@@ -251,7 +251,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
         break;
       }
       case "error":
-        reportOnce("MUR", message.message, "backend error " + message.code);
+        reportOnce("MUR backend error " + message.code, message.message, message.message);
         break;
       default:
         // Unknown ops are ignored (spec 01 extensions)
