@@ -252,7 +252,6 @@ function generateWPILOG(
     );
 
     // Add data
-    const unit = csvUnit(log, field);
     let addValue = (timestamp: number, value: any) => {
       let timestampMicros = timestamp * 1000000;
       switch (typeStr) {

@@ -40,6 +40,15 @@ test("engineering units and precision", () => {
   assert.equal(fmt(12.3, "N*m"), "12.3 Nm");
   assert.equal(fmt(123456, "W"), "123456 W");
 });
+test("a DBC field sent as 1 never takes a percentage from its name", () => {
+  const dbc = { dbcSignal: "BMS_PackSOC", dbcUnit: "raw" };
+  assert.equal(fmt(37, "1", "/vehicles/mur27/can0/bms_pack1/bms_packsoc", dbc), "37.00");
+  assert.equal(
+    fmt(0.37, "1", "/vehicles/mur27/can1/ecu_dashdata/ecu_accusoc", { dbcSignal: "ECU_AccuSOC", dbcUnit: "%" }),
+    "37.0 %"
+  );
+  assert.equal(fmt(0.37, "1", "ecu/soc"), "37.0 %", "a field with no DBC origin keeps the name rule");
+});
 test("booleans, enums and raw tooltips", () => {
   const profile = channelProfile({ name: "state", enumLabels: { 1: "Driving" } });
   assert.equal(formatChannelValue(1, profile), "Driving");

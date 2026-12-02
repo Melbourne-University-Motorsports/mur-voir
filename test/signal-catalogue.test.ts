@@ -30,6 +30,7 @@ import { createField, pathToKey, writeValue } from "../src/hub/dataSources/mur/M
 import RadioSource from "../src/hub/dataSources/radio/RadioSource";
 import { getDefaultLayout } from "../src/shared/DefaultLayouts";
 import { tileState } from "../src/shared/Trackside";
+import { formatChannelValue } from "../src/shared/display/ChannelProfile";
 import Log from "../src/shared/log/Log";
 import LoggableType from "../src/shared/log/LoggableType";
 import type { SignalDescriptor } from "../src/shared/mur/contract";
@@ -364,6 +365,32 @@ test("IMD resistance uses Ohm for the same alarm on cellular and candump", () =>
   }
   const old = "TTCS/TTCS_IMDResistance";
   assert.deepEqual(migrateSignalKeys({ limits: { [old]: { high: 200 } } }).limits, { [key]: { high: 200000 } });
+});
+
+test("a signal sent as unit 1 shows its DBC unit, or a bare number, never a guessed percentage", () => {
+  quiet();
+  const pack = bundledCatalogue().find("BMS_PackSOC", 0)!.key;
+  const can = createCandumpImporter();
+  const file = can.start([encoder.encode("(1.0) can0 010#0025000000000000"), null, null, null]);
+  can.decode([pack]);
+  const show = (log: Log, key: string) => {
+    const value = log.getNumber(key, -Infinity, Infinity)?.values[0];
+    const profile = log.getChannelProfile(key);
+    return { value, text: formatChannelValue(value, profile), severity: tileState(key, value, profile, { high: 90 }) };
+  };
+  // The DBC calls BMS_PackSOC "raw": a count of 37, not 3700 %, and no alarm against a 90 % limit
+  const live = new Log(false);
+  cellular(live, pack, 37, "1");
+  for (const log of [file, live]) {
+    const shown = show(log, pack);
+    assert.equal(shown.value, 37);
+    assert.equal(shown.text, "37.00");
+    assert.equal(shown.severity.severity, "ok");
+  }
+  // The DBC calls ECU_AccuSOC "%": the publisher's fraction shows as a percentage
+  const percent = new Log(false);
+  cellular(percent, SOC, 0.8, "1");
+  assert.equal(show(percent, SOC).text, "80.0 %");
 });
 
 test("shared CAN IDs with distinct DLCs identify the buses in a sparse capture", () => {
