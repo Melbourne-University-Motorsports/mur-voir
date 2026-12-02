@@ -15,7 +15,7 @@ import { SATELLITE_TABS } from "./shared/SatelliteTabs";
 import Selection, { SelectionMode } from "./shared/Selection";
 import TabType, { getAllTabTypes, getTabIcon, rendererTemplateId } from "./shared/TabType";
 import { LAYOUT_SIZE_EVENT } from "./shared/domWrite";
-import { makeRenderContext, RenderContext } from "./shared/renderers/RenderContext";
+import { makeRenderContext, RenderContext, renderContextForTab } from "./shared/renderers/RenderContext";
 import TabRenderer from "./shared/renderers/TabRenderer";
 import { htmlEncode } from "./shared/util";
 
@@ -147,7 +147,7 @@ window.addEventListener("message", (event) => {
 
 let renderContext: RenderContext | null = null;
 
-/** A satellite is a desktop window of its own, with no controller and no tab chrome. */
+/** A satellite is a wide window of its own, with no controller and no tab chrome. */
 function satelliteRenderContext(): RenderContext {
   renderContext = makeRenderContext(renderContext, {
     layout: "desktop",
@@ -155,7 +155,7 @@ function satelliteRenderContext(): RenderContext {
     satellite: true,
     touchGestures: false
   });
-  return renderContext;
+  return type === null ? renderContext : renderContextForTab(renderContext, type);
 }
 
 function redrawLastCommand() {

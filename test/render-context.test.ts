@@ -7,7 +7,8 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DESKTOP_RENDER_CONTEXT, makeRenderContext } from "../src/shared/renderers/RenderContext";
+import { DESKTOP_RENDER_CONTEXT, makeRenderContext, renderContextForTab } from "../src/shared/renderers/RenderContext";
+import TabType from "../src/shared/TabType";
 
 test("a render context keeps its identity until a field changes", () => {
   const phone = makeRenderContext(null, {
@@ -30,4 +31,13 @@ test("renderers called without a context draw as the desktop hub", () => {
     satellite: false,
     touchGestures: false
   });
+});
+
+test("the Trackside tab draws in the trackside layout on a wide screen only", () => {
+  const trackside = renderContextForTab(DESKTOP_RENDER_CONTEXT, TabType.Trackside);
+  assert.equal(trackside.layout, "trackside");
+  assert.equal(renderContextForTab(DESKTOP_RENDER_CONTEXT, TabType.Trackside), trackside, "same object each frame");
+  assert.equal(renderContextForTab(DESKTOP_RENDER_CONTEXT, TabType.LineGraph), DESKTOP_RENDER_CONTEXT);
+  const phone = makeRenderContext(null, { ...DESKTOP_RENDER_CONTEXT, layout: "phone", touchGestures: true });
+  assert.equal(renderContextForTab(phone, TabType.Trackside), phone);
 });

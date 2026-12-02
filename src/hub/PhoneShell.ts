@@ -11,17 +11,20 @@ import { migrateLayoutState } from "../shared/LayoutState";
 import TabRenderer from "../shared/renderers/TabRenderer";
 import TabType, { getTabDescriptor, TAB_DESCRIPTORS } from "../shared/TabType";
 import {
-  isMobileControlsOpen,
-  isMobileSidebarOpen,
-  setMobileCloseConfirm,
-  setMobileControlsOpen
-} from "./MobileLayout";
+  initPhoneChrome,
+  isPhoneControlsOpen,
+  isPhoneSidebarOpen,
+  setPhoneCloseConfirm,
+  setPhoneControlsOpen
+} from "./phone/PhoneChrome";
 import { PhoneSection, TabEntry, TabsShell, TabsShellHost } from "./TabsShell";
 
 /**
  * The phone's composition of the same tabs: a tab strip along the bottom, a header and readouts above the selected
- * tab, its controls in a sheet from the title bar's Controls button, and the sidebar in a drawer. MobileLayout.ts
- * owns the breakpoint, drawer and sheet state; this class decides how the tab list shows in them.
+ * tab, its controls in a sheet from the title bar's Controls button, and the sidebar in a drawer. This class decides
+ * how the tab list shows in them. The drawer and sheet state (`phone/PhoneChrome.ts`), the field search and the add
+ * field prompt (`phone/PhoneFieldSearch.ts`, `phone/PhoneAddField.ts`) belong to the phone shell and sit in `phone/`;
+ * MobileLayout.ts only reports the breakpoint.
  */
 export class PhoneShell implements TabsShell {
   readonly layout = "phone";
@@ -32,21 +35,22 @@ export class PhoneShell implements TabsShell {
   private CLOSE_TAB = document.querySelector<HTMLElement>(".mobile-controls-close-tab")!;
 
   constructor(host: TabsShellHost) {
+    initPhoneChrome();
     document
       .querySelector<HTMLElement>(".mobile-controls-toggle")!
       .addEventListener("click", () => this.toggleControls(host));
     this.CLOSE_TAB.addEventListener("click", () => {
       const tab = host.tabList[host.getSelectedTab()];
-      if (tab && host.canCloseSelectedTab()) setMobileCloseConfirm(host.tabDisplayName(tab));
+      if (tab && host.canCloseSelectedTab()) setPhoneCloseConfirm(host.tabDisplayName(tab));
     });
     document
       .querySelector<HTMLElement>(".mobile-close-cancel")!
-      .addEventListener("click", () => setMobileCloseConfirm(null));
+      .addEventListener("click", () => setPhoneCloseConfirm(null));
     document.querySelector<HTMLElement>(".mobile-close-confirm-button")!.addEventListener("click", () => {
       const index = host.getSelectedTab();
       if (!host.canCloseSelectedTab()) return;
       // Close the sheet first: closing the tab re-titles an open sheet for the tab that takes its place
-      setMobileControlsOpen(false);
+      setPhoneControlsOpen(false);
       host.close(index);
     });
   }
@@ -84,12 +88,12 @@ export class PhoneShell implements TabsShell {
   /** An open sheet follows the selected tab. */
   afterElementsUpdate(host: TabsShellHost) {
     const tab = host.tabList[host.getSelectedTab()];
-    if (isMobileControlsOpen() && tab) setMobileControlsOpen(true, host.tabDisplayName(tab));
+    if (isPhoneControlsOpen() && tab) setPhoneControlsOpen(true, host.tabDisplayName(tab));
   }
 
   /** The sidebar drawer covers the tab, so the tab pauses until it closes. */
   coversTab() {
-    return isMobileSidebarOpen();
+    return isPhoneSidebarOpen();
   }
 
   afterRender(tab: TabEntry) {
@@ -97,13 +101,13 @@ export class PhoneShell implements TabsShell {
   }
 
   controlsKey() {
-    return "phone|" + isMobileControlsOpen();
+    return "phone|" + isPhoneControlsOpen();
   }
 
   /** The sheet has no resize handle. Tabs without controls get a sheet with only its header. */
   updateControls(host: TabsShellHost) {
     setHidden(this.CONTROLS_HANDLE, true);
-    setHidden(this.CONTROLS_CONTENT, !isMobileControlsOpen());
+    setHidden(this.CONTROLS_CONTENT, !isPhoneControlsOpen());
     const selected = host.tabList[host.getSelectedTab()];
     const noControls = selected !== undefined && getTabDescriptor(selected.type).controlsHeight === 0;
     if (document.body.classList.contains("mobile-controls-empty") !== noControls) {
@@ -113,20 +117,20 @@ export class PhoneShell implements TabsShell {
   }
 
   controlsVisible() {
-    return isMobileControlsOpen();
+    return isPhoneControlsOpen();
   }
 
   toggleControls(host: TabsShellHost) {
     const tab = host.tabList[host.getSelectedTab()];
     if (!tab) return;
-    setMobileControlsOpen(!isMobileControlsOpen(), host.tabDisplayName(tab));
+    setPhoneControlsOpen(!isPhoneControlsOpen(), host.tabDisplayName(tab));
     host.updateControlsHeight();
   }
 
   /** A tab the user adds opens with its controls, so they can give it fields. */
   afterTabAdded(host: TabsShellHost, tab: TabEntry, interactive: boolean) {
     if (!interactive || getTabDescriptor(tab.type).controlsHeight === 0) return;
-    setMobileControlsOpen(true, host.tabDisplayName(tab));
+    setPhoneControlsOpen(true, host.tabDisplayName(tab));
     host.updateControlsHeight();
   }
 

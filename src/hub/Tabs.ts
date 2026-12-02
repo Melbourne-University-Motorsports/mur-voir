@@ -22,6 +22,7 @@ import TabType, {
   rendererTemplateId
 } from "../shared/TabType";
 import { dbcDefinition } from "../shared/Trackside";
+import { renderContextForTab } from "../shared/renderers/RenderContext";
 import TabRenderer, { NoopRenderer } from "../shared/renderers/TabRenderer";
 import { Units } from "../shared/units";
 import { clampValue } from "../shared/util";
@@ -429,7 +430,7 @@ export default class Tabs implements TabsShellHost {
               }
               let command = controller.getCommand();
               if (activeLocal) {
-                renderer.render(command, context);
+                renderer.render(command, renderContextForTab(context, tab.type));
                 this.shell.afterRender(tab);
               }
               if (activeSatellite) {
