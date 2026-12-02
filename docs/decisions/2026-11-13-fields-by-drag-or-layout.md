@@ -8,4 +8,4 @@
 
 **Consequences.** Driver Inputs, Car Dynamics, Trackside and Cells start empty. Ready-made views ship as layouts. The README lists the Invert settings for the car's SBG mounting.
 
-**Existing exceptions.** Lap setup fills an empty role, such as latitude or wheel speed, from a field whose name matches (`LapService.fields()`). DBC-defined faults alert without a tile. Don't add more.
+**Existing exceptions.** Lap setup fills an empty role, such as latitude or wheel speed, from a field whose name matches (`LapService.fields()`). DBC-defined faults alert without a tile. In the phone layout, when no Trackside tab is open, the hub adds the bundled Track day Trackside tab with its fields (`Tabs.selectMobileDefault`). Don't add more.
