@@ -1303,6 +1303,8 @@ export default class LapRenderer implements TabRenderer {
     this.restoredView = true;
     this.lastDraw = "";
     this.lastTrace = "";
+    // Tell the controller now, so a satellite gets comparison data even while the hub shows another tab.
+    if (this.interactive) this.action({ type: "display", colorMode: this.colorMode, scope: this.scope });
   }
   getAspectRatio() {
     return null;

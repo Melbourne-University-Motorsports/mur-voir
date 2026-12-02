@@ -6,9 +6,13 @@
 // at the root directory of this project.
 
 import { ColorScheme } from "../ColorScheme";
+import TabType from "../TabType";
 
-/** The shell a renderer draws in. "phone" is the narrow stacked layout; satellites are always "desktop". */
-export type LayoutMode = "desktop" | "phone";
+/**
+ * The layout a renderer draws in. "phone" is the narrow stacked layout. "trackside" is the Trackside tab on a wide
+ * screen, in the hub or a satellite. Every other wide tab is "desktop".
+ */
+export type LayoutMode = "desktop" | "phone" | "trackside";
 
 /**
  * What a renderer needs to know about where it draws, passed beside each command. Renderers read this instead of
@@ -42,4 +46,21 @@ export function makeRenderContext(previous: RenderContext | null, next: RenderCo
   )
     return previous;
   return Object.freeze({ ...next });
+}
+
+const tracksideContexts = new WeakMap<RenderContext, RenderContext>();
+
+/**
+ * The context a tab of this type draws with. The Trackside tab on a wide screen says "trackside" and every other
+ * case keeps the screen's context, so a shell can pass one context for all tabs. The same object comes back for
+ * the same context.
+ */
+export function renderContextForTab(context: RenderContext, type: TabType): RenderContext {
+  if (type !== TabType.Trackside || context.layout !== "desktop") return context;
+  let tracksideContext = tracksideContexts.get(context);
+  if (tracksideContext === undefined) {
+    tracksideContext = Object.freeze({ ...context, layout: "trackside" });
+    tracksideContexts.set(context, tracksideContext);
+  }
+  return tracksideContext;
 }
