@@ -4,6 +4,8 @@ Reviewed commit: `aac88b0e` (tip of `origin/mur-voir/main`, the build live on ho
 
 The review only reads code. Nothing was changed.
 
+**Correction, 2026-12-02.** The Build workflow declares `pull_request` without a base branch filter, so PRs against `main` can trigger it. It also runs on pushes to `mur-voir/main`, on `v*` tags and on manual dispatch. The standalone Lite ZIP contains `lite/static/` and `tools/lite-serve/main.mjs`, plus the README and license files. It omits `lite/lite_server.py` and `lite/ipk/`. See [build.yml](../../.github/workflows/build.yml).
+
 ## Summary
 
 The MUR domain code that stands on its own is in good shape. `LapEngine`, `Trackside.ts`, `Cells.ts`, `DBCFault.ts`, the archive client/job/view split and the generated live and archive API types are pure, tested modules with clear owners. The fork has no `@ts-ignore`, 16 `: any` in added lines, and the headless patching is in one place.
