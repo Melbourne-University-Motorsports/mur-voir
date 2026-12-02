@@ -16,6 +16,8 @@ export interface ChannelMetadata {
   min?: number;
   max?: number;
   enumLabels?: Record<string, string>;
+  /** Set for a field that comes from a DBC signal. */
+  dbcSignal?: string;
   /** The DBC's own unit for a live field the car's publisher converted to SI (e.g. "km/h" sent as m/s). */
   dbcUnit?: string;
 }
@@ -48,7 +50,10 @@ export function channelProfile(metadata: ChannelMetadata, override: ChannelOverr
   if (from === "kelvin") to = "celsius";
   if (from === "pascals") to = "kilopascals";
   if (from === "meters" && /shock|suspension|damper/i.test(metadata.name)) to = "millimeters";
-  if (from === "ratio" && /soc|state_?of_?charge|duty|throttle|pedal/i.test(metadata.name)) to = "percent";
+  // A DBC field the publisher sends as "1" has a DBC unit (the "%" case below) or none. Guessing a percentage
+  // from the name would scale a raw count such as BMS_PackSOC by 100.
+  const fromDbc = metadata.dbcSignal !== undefined || metadata.dbcUnit !== undefined;
+  if (from === "ratio" && !fromDbc && /soc|state_?of_?charge|duty|throttle|pedal/i.test(metadata.name)) to = "percent";
   // Show live values in the DBC's unit, so they match the dash and MF4 runs (13.9 m/s reads 50 km/h).
   const dbcUnit = metadata.dbcUnit ? resolveUnit(DBC_UNIT_ALIASES[metadata.dbcUnit] ?? metadata.dbcUnit) : null;
   if (dbcUnit && from && Units.GROUP_BY_UNIT[dbcUnit] === Units.GROUP_BY_UNIT[from]) to = dbcUnit;

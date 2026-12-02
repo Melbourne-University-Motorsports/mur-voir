@@ -7,6 +7,7 @@
 
 // Manages sources, settings and the view choice for the Track and laps tab, and builds its render commands.
 
+import { convertChannelValue } from "../../shared/display/ChannelProfile";
 import { indexAt, interpolate } from "../../shared/laps/LapEngine";
 import { LapCommand, LapView } from "../../shared/renderers/LapRenderer";
 import { createUUID } from "../../shared/util";
@@ -248,7 +249,16 @@ export default class LapController implements TabController {
     if (showsTable) this.tableField ||= lapService.settings.speed || lapService.settings.frontLeft;
     const mapData = showsMap ? window.log.getNumber(this.mapField, Infinity, Infinity) : undefined,
       tableData = showsTable ? window.log.getNumber(this.tableField, Infinity, Infinity) : undefined;
+    // Show each field in its display unit, as Trackside and Table do: km/h for a speed logged in m/s.
+    const profileOf = (field: string) => (field ? window.log.getChannelProfile(field) : undefined);
+    const mapProfile = profileOf(this.mapField),
+      tableProfile = profileOf(this.tableField);
+    const unitOf = (profile: ReturnType<typeof profileOf>) => (profile && profile.unit !== "1" ? profile.unit : "");
     const cacheKey = JSON.stringify([
+      mapProfile?.from,
+      mapProfile?.to,
+      tableProfile?.from,
+      tableProfile?.to,
       this.display,
       this.view,
       window.log.getTimestampRange()[0],
@@ -272,15 +282,18 @@ export default class LapController implements TabController {
       return { ...this.cached, split: this.split, setupVisible, time: window.selection.getRenderTime() };
     this.cacheKey = cacheKey;
     const samples = lapService.result.samples;
-    const valuesOf = (data: typeof mapData) =>
-      samples.map((p) => (data ? interpolate(data.timestamps, data.values, p.t) : NaN));
+    const valuesOf = (data: typeof mapData, profile: typeof mapProfile) =>
+      samples.map((p) => {
+        const value = data ? interpolate(data.timestamps, data.values, p.t) : NaN;
+        return profile ? convertChannelValue(value, profile) : value;
+      });
     // Read full histories only when the command changes, rather than copying them every frame.
-    const values = showsMap ? valuesOf(window.log.getNumber(this.mapField, -Infinity, Infinity)) : [],
+    const values = showsMap ? valuesOf(window.log.getNumber(this.mapField, -Infinity, Infinity), mapProfile) : [],
       tableValues = !showsTable
         ? []
         : this.tableField === this.mapField && showsMap
         ? values
-        : valuesOf(window.log.getNumber(this.tableField, -Infinity, Infinity));
+        : valuesOf(window.log.getNumber(this.tableField, -Infinity, Infinity), tableProfile);
     this.cached = {
       view: this.view,
       split: this.split,
@@ -290,10 +303,10 @@ export default class LapController implements TabController {
       result: lapService.result,
       settings: { ...lapService.settings, config: lapService.localConfig() },
       field: this.mapField,
-      unit: window.log.getUnit(this.mapField) ?? "",
+      unit: unitOf(mapProfile),
       values,
       tableField: this.tableField,
-      tableUnit: window.log.getUnit(this.tableField) ?? "",
+      tableUnit: unitOf(tableProfile),
       selected: lapService.selected,
       reference: lapService.reference,
       overlays: lapService.overlays,
