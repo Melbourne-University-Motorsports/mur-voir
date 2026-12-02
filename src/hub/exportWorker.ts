@@ -107,6 +107,21 @@ self.onmessage = async (event) => {
   }
 };
 
+function csvCell(value: string): string {
+  return /[",\r\n]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
+}
+
+function csvUnit(log: Log, field: string): string {
+  // Export declared units. A unit guessed from a field name may be wrong.
+  try {
+    const { unit, units, Unit, Units } = JSON.parse(log.getMetadataString(field));
+    const value = unit ?? units ?? Unit ?? Units;
+    return typeof value === "string" ? value : "";
+  } catch {
+    return "";
+  }
+}
+
 function generateCsvTable(
   log: Log,
   fields: string[],
@@ -126,7 +141,8 @@ function generateCsvTable(
 
   // Retrieve data
   fields.forEach((field, fieldIndex) => {
-    data[0].push(field);
+    const unit = csvUnit(log, field);
+    data[0].push(csvCell(unit ? field + " [" + unit + "]" : field));
     let fieldData = log.getRange(field, -Infinity, Infinity);
     let fieldType = log.getType(field);
 
@@ -162,9 +178,10 @@ function generateCsvList(
     let fieldData = log.getRange(field, -Infinity, Infinity);
     let fieldType = log.getType(field);
     if (fieldData === undefined) return;
+    const unit = csvUnit(log, field);
     let addValue = (timestamp: number, value: any) => {
       if (fieldType === null) return;
-      rows.push([timestamp, field, getLogValueText(value, fieldType).replaceAll(",", ";")]);
+      rows.push([timestamp, csvCell(field), getLogValueText(value, fieldType).replaceAll(",", ";"), csvCell(unit)]);
     };
 
     if (timestamps === undefined) {
@@ -192,7 +209,7 @@ function generateCsvList(
 
   // Sort and add header
   rows.sort((a, b) => (a[0] as number) - (b[0] as number));
-  rows.splice(0, 0, ["Timestamp", "Key", "Value"]);
+  rows.splice(0, 0, ["Timestamp", "Key", "Value", "Unit"]);
   let text = rows.map((x) => x.join(",")).join("\n");
   progress(1);
   return text;
@@ -269,6 +286,7 @@ function generateWPILOG(
     );
 
     // Add data
+    const unit = csvUnit(log, field);
     let addValue = (timestamp: number, value: any) => {
       let timestampMicros = timestamp * 1000000;
       switch (typeStr) {

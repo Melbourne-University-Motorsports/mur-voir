@@ -29,3 +29,21 @@ export const PUBLISHER_UNITS: { [unit: string]: [number, number] } = {
   psi: [6894.757293168, 0],
   raw: [1, 0]
 };
+
+/** Unit names sent alongside the converted values by cellular.py. */
+export const PUBLISHER_UNIT_NAMES: Readonly<Record<string, string>> = {
+  "%": "1",
+  degC: "K",
+  deg: "rad",
+  rpm: "rad/s",
+  "km/h": "m/s",
+  mV: "V",
+  mm: "m",
+  ms: "s",
+  us: "s",
+  kHz: "Hz",
+  kOhm: "Ohm",
+  kW: "W",
+  psi: "Pa",
+  raw: "1"
+};

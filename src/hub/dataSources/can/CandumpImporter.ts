@@ -22,6 +22,7 @@ import {
   RAW_SUFFIX,
   SignalCatalogue,
   signalMetadata,
+  signalValue,
   signedRaw,
   unknownFrameKey
 } from "./SignalCatalogue";
@@ -169,7 +170,8 @@ export function createCandumpImporter() {
       [...groups.values()].map(({ iface, frames }) => ({
         iface,
         id: index.ids[frames[0]],
-        extended: (index.flags[frames[0]] & FLAG_EXTENDED) !== 0
+        extended: (index.flags[frames[0]] & FLAG_EXTENDED) !== 0,
+        length: index.dataLength[frames[0]]
       })),
       snapshotBuses
     );
@@ -183,7 +185,7 @@ export function createCandumpImporter() {
       const extended = (index.flags[firstFrame] & FLAG_EXTENDED) !== 0;
       const id = index.ids[firstFrame];
       messageCount.add(messageKey(id, extended));
-      // An interface that says nothing about its bus falls back to its number
+      // Shared IDs without bus evidence use the catalogue default.
       const hint = ifaceBuses.get(group.iface) ?? null;
       const numbered = group.iface === "can0" ? 0 : 1;
       const bus: Bus = bundledCatalogue().frameBus(id, extended, hint) ?? hint ?? numbered;
@@ -394,7 +396,7 @@ export function createCandumpImporter() {
       } else {
         const value = decodeSignal(signal, index.data, offset, length);
         if (value === null) continue;
-        log.putNumber(key, timestamp, value);
+        log.putNumber(key, timestamp, signalValue(signal, value));
       }
     }
   }

@@ -8,16 +8,9 @@
 import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
 import { DBCSignal } from "../can/DBC";
-import {
-  bmsKey,
-  bundledCatalogue,
-  enumLabel,
-  RAW_SUFFIX,
-  ResolvedName,
-  resolveSignalName
-} from "../can/SignalCatalogue";
+import { bmsKey, enumLabel, RAW_SUFFIX, ResolvedName, resolveSignalName, signalValue } from "../can/SignalCatalogue";
 import { runLazyWorker, sendProgress, setMetadata } from "../ImporterUtil";
-import { csvChannelMetadata } from "./CSVChannelMetadata";
+import { csvChannelMetadata, csvInputUnit } from "./CSVChannelMetadata";
 import { parseLegacyEntry } from "./CSVDecoder";
 import { CSVFile, CSVIndex } from "./CSVFile";
 import {
@@ -49,7 +42,8 @@ let layout: CSVLayout;
 let rowStarts = new CSVIndex();
 let rowTimes = new CSVIndex();
 const wideColumns = new Map<string, { column: number; type: LoggableType }>(); // Key → column
-const enumFields = new Map<string, DBCSignal>(); // Label key → signal, for numeric enum columns
+const enumFields = new Map<string, { signal: DBCSignal; labels?: Record<string, string> }>(); // Label key → signal, for numeric enum columns
+const numericFields = new Map<string, { signal: DBCSignal; unit: string }>();
 const longRows = new Map<string, CSVIndex>(); // Key → row indices (long layout)
 const longTypes = new Map<string, LoggableType>();
 const decodedKeys = new Set<string>();
@@ -203,7 +197,7 @@ async function indexWide() {
     usedKeys.add(key);
     const type = inferType(sampleRows.map((row) => row[columnIndex]));
     const metadata = columnMetadata(header.name, header.unit, resolved);
-    createColumn(key, type, metadata, resolved, taken.has(key + RAW_SUFFIX), (fieldKey, fieldType) =>
+    createColumn(key, type, metadata, resolved, header.unit, taken.has(key + RAW_SUFFIX), (fieldKey, fieldType) =>
       wideColumns.set(fieldKey, { column, type: fieldType })
     );
   });
@@ -217,7 +211,7 @@ function resolveColumn(name: string): { key: string; resolved?: ResolvedName } {
 }
 
 function columnMetadata(name: string, unit: string | null | undefined, resolved: ResolvedName | undefined) {
-  return csvChannelMetadata(name, unit, [bundledCatalogue().database()], enumSidecar, resolved);
+  return csvChannelMetadata(name, unit, [], enumSidecar, resolved);
 }
 
 /** Creates a column's field, or its label and `/raw` pair when it holds an enum signal's numbers. */
@@ -226,12 +220,13 @@ function createColumn(
   type: LoggableType,
   metadata: ReturnType<typeof csvChannelMetadata>,
   resolved: ResolvedName | undefined,
+  inputUnit: string | null | undefined,
   hasRawColumn: boolean,
   register: (key: string, type: LoggableType) => void
 ) {
   const signal = resolved?.field?.signal;
   if (signal?.valueTable && type === LoggableType.Number && !key.endsWith(RAW_SUFFIX) && !hasRawColumn) {
-    enumFields.set(key, signal);
+    enumFields.set(key, { signal, labels: metadata.enumLabels });
     register(key, LoggableType.String);
     register(key + RAW_SUFFIX, LoggableType.Number);
     log.createBlankField(key, LoggableType.String);
@@ -239,6 +234,9 @@ function createColumn(
     log.createBlankField(key + RAW_SUFFIX, LoggableType.Number);
     setMetadata(log, key + RAW_SUFFIX, metadata);
     return;
+  }
+  if (resolved && signal && type === LoggableType.Number) {
+    numericFields.set(key, { signal, unit: csvInputUnit(resolved, inputUnit) });
   }
   register(key, type);
   log.createBlankField(key, type);
@@ -267,8 +265,9 @@ async function indexLong() {
   for (let { rawKey, rows, key, resolved } of named) {
     while (longRows.has(key)) key += "_";
     const type = inferType(samples.get(rawKey)!);
-    const metadata = columnMetadata(columnNameToKey(rawKey), units.get(rawKey) ?? "", resolved);
-    createColumn(key, type, metadata, resolved, taken.has(key + RAW_SUFFIX), (fieldKey, fieldType) => {
+    const unit = units.get(rawKey);
+    const metadata = columnMetadata(resolved ? rawKey : columnNameToKey(rawKey), unit, resolved);
+    createColumn(key, type, metadata, resolved, unit, taken.has(key + RAW_SUFFIX), (fieldKey, fieldType) => {
       longRows.set(fieldKey, rows);
       longTypes.set(fieldKey, fieldType);
     });
@@ -278,16 +277,19 @@ async function indexLong() {
 function putCell(key: string, type: LoggableType, timestamp: number, cell: string) {
   const trimmed = cell.trim();
   if (trimmed.length === 0) return;
-  const signal = enumFields.get(key);
-  if (signal !== undefined) {
+  const entry = enumFields.get(key);
+  if (entry !== undefined) {
     const raw = parseNumberCell(trimmed, layout.decimalComma);
-    if (!isNaN(raw)) log.putString(key, timestamp, enumLabel(signal, raw));
+    if (!isNaN(raw)) log.putString(key, timestamp, enumLabel(entry.signal, raw, entry.labels));
     return;
   }
   switch (type) {
     case LoggableType.Number:
       const value = parseNumberCell(trimmed, layout.decimalComma);
-      if (!isNaN(value) || /^[+-]?nan$/i.test(trimmed)) log.putNumber(key, timestamp, value);
+      if (!isNaN(value) || /^[+-]?nan$/i.test(trimmed)) {
+        const numeric = numericFields.get(key);
+        log.putNumber(key, timestamp, numeric ? signalValue(numeric.signal, value, numeric.unit) : value);
+      }
       break;
     case LoggableType.Boolean:
       log.putBoolean(key, timestamp, trimmed.toLowerCase() === "true");

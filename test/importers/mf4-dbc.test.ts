@@ -70,8 +70,8 @@ test("attachment names map to interfaces by BusChannel; other attachments are ig
 
 test("an attached DBC wins over the bundled one for its bus", () => {
   const { values, meta } = open("dbc-attached.mf4");
-  assert.deepEqual(values(PEDAL), [20, 40, 60], "Scaled by the snapshot's 0.2, not the bundled 0.1");
-  assert.deepEqual(values(SHOCK), [50, 60, 70]);
+  assert.deepEqual(values(PEDAL), [0.2, 0.4, 0.6], "Scaled by the snapshot's 0.2, not the bundled 0.1");
+  assert.deepEqual(values(SHOCK), [0.05, 0.06, 0.07]);
   assert.deepEqual(meta.dbcsByBus, {
     can0: { from: "attached", files: ["bus0_mur_control_can.dbc"] },
     can1: { from: "attached", files: ["bus1_mur_telemetry_can.dbc"] }
@@ -80,16 +80,16 @@ test("an attached DBC wins over the bundled one for its bus", () => {
 
 test("a file without attachments decodes with the bundled DBCs, as before", () => {
   const { values, meta } = open("dbc-none.mf4");
-  assert.deepEqual(values(PEDAL), [10, 20, 30]);
-  assert.deepEqual(values(SHOCK), [50, 60, 70]);
+  assert.deepEqual(values(PEDAL), [0.1, 0.2, 0.3]);
+  assert.deepEqual(values(SHOCK), [0.05, 0.06, 0.07]);
   assert.equal(meta.dbcsByBus.can0.from, "bundled");
   assert.equal(meta.dbcsByBus.can1.from, "bundled");
 });
 
 test("a bus without an attachment falls back to the bundled DBCs, or the DBC folder when set", () => {
   const { values, meta } = open("dbc-one-bus.mf4");
-  assert.deepEqual(values(PEDAL), [20, 40, 60], "bus 0: its snapshot");
-  assert.deepEqual(values(SHOCK), [50, 60, 70], "bus 1: bundled");
+  assert.deepEqual(values(PEDAL), [0.2, 0.4, 0.6], "bus 0: its snapshot");
+  assert.deepEqual(values(SHOCK), [0.05, 0.06, 0.07], "bus 1: bundled");
   assert.equal(meta.dbcsByBus.can0.from, "attached");
   assert.equal(meta.dbcsByBus.can1.from, "bundled");
 
@@ -103,8 +103,8 @@ test("a bus without an attachment falls back to the bundled DBCs, or the DBC fol
   };
   assert.notEqual(folder["control.dbc"], control);
   const withFolder = open("dbc-one-bus.mf4", new TextEncoder().encode(JSON.stringify(folder)));
-  assert.deepEqual(withFolder.values(PEDAL), [20, 40, 60]);
-  assert.deepEqual(withFolder.values(SHOCK), [500, 600, 700]);
+  assert.deepEqual(withFolder.values(PEDAL), [0.2, 0.4, 0.6]);
+  assert.deepEqual(withFolder.values(SHOCK), [0.5, 0.6, 0.7]);
   assert.deepEqual(withFolder.meta.dbcsByBus.can1, { from: "DBC folder", files: ["control.dbc"] });
 });
 
@@ -135,7 +135,7 @@ test("the archive's run file decodes with its attached snapshots", () => {
   importer.decode(["/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm"]);
   assert.deepEqual(
     log.getNumber("/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm", 0, 2)?.values,
-    [1000, 2000, 3000, 4000]
+    [1000, 2000, 3000, 4000].map((rpm) => rpm * ((2 * Math.PI) / 60))
   );
   const meta = JSON.parse(log.getString("Metadata/Import", -Infinity, Infinity)!.values[0]);
   assert.equal(meta.dbcsByBus.can0.from, "attached");

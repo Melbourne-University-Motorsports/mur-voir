@@ -5,6 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { PUBLISHER_UNITS } from "./PublisherUnits";
 import { bmsKey, bundledCatalogue, RAW_SUFFIX, resolveSignalName } from "./SignalCatalogue";
 
 /**
@@ -15,6 +16,8 @@ import { bmsKey, bundledCatalogue, RAW_SUFFIX, resolveSignalName } from "./Signa
 
 /** The current key for an old one, or null if the string isn't an old key. */
 export function migrateSignalKey(key: string): string | null {
+  const mf4 = key.match(/^Group\d+\/(can[01]\.\w+\.\w+(?:\/raw)?)$/);
+  if (mf4) return resolveSignalName(mf4[1])?.key ?? null;
   const bms = key.match(/^(?:Group\d+\/(lvb\d+\.\w+)|(lvb\d+\/\w+))$/);
   if (bms) return bmsKey(bms[1] ?? bms[2].replace("/", "."));
   const raw = key.endsWith(RAW_SUFFIX) ? RAW_SUFFIX : "";
@@ -33,13 +36,48 @@ export function migrateSignalKeys<T>(state: T): T {
   if (Array.isArray(state)) return state.map((item) => migrateSignalKeys(item)) as T;
   if (typeof state !== "object" || state === null) return state;
   const entries = Object.entries(state);
+  const source = state as { logKey?: unknown; logType?: unknown };
+  const currentKey = typeof source.logKey === "string" ? migrateSourceKey(source.logKey, source.logType) : undefined;
   const result: { [key: string]: unknown } = {};
   entries.forEach(([key, value]) => {
     const migrated = migrateSignalKey(key);
     // An entry already saved under the current key wins.
     if (migrated !== null && migrated in state) return;
     // Titles are the user's text.
-    result[migrated ?? key] = key === "title" ? value : migrateSignalKeys(value);
+    result[migrated ?? key] =
+      key === "title" || key === "dbcSignal"
+        ? value
+        : key === "logKey" && currentKey !== undefined
+        ? currentKey
+        : key === "limits" && typeof value === "object" && value !== null
+        ? migrateLimits(value)
+        : migrateSignalKeys(value);
   });
   return result as T;
+}
+
+function migrateSourceKey(key: string, type: unknown): string {
+  const migrated = migrateSignalKey(key) ?? (/^\w+$/.test(key) ? resolveSignalName(key)?.key : undefined);
+  if (migrated === undefined) return key;
+  return type === "Number" && bundledCatalogue().get(migrated)?.signal.valueTable ? migrated + RAW_SUFFIX : migrated;
+}
+
+function migrateLimits(limits: object): object {
+  const migrated: Record<string, unknown> = {};
+  for (const [oldKey, limit] of Object.entries(limits)) {
+    const key = migrateSourceKey(oldKey, undefined);
+    if (key !== oldKey && key in limits) continue;
+    // Old file limits were entered in kOhm. The display has no resistance conversion.
+    const inKiloOhm = key !== oldKey && bundledCatalogue().get(key)?.signal.unit === "kOhm";
+    migrated[key] =
+      inKiloOhm && typeof limit === "object" && limit !== null
+        ? Object.fromEntries(
+            Object.entries(limit).map(([name, value]) => [
+              name,
+              (name === "low" || name === "high") && typeof value === "number" ? value * PUBLISHER_UNITS.kOhm[0] : value
+            ])
+          )
+        : limit;
+  }
+  return migrated;
 }

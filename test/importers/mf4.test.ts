@@ -41,7 +41,10 @@ test("bus logging shares candump DBC decode", () => {
   assert.ok(log.getFieldKeys().includes(key));
   assert.equal(log.getNumber(key, 0, 2)?.values.length, 0);
   importer.decode([key]);
-  assert.deepEqual(log.getNumber(key, 0, 2)?.values, [1000, 2000, 3000, 4000]);
+  assert.deepEqual(
+    log.getNumber(key, 0, 2)?.values,
+    [1000, 2000, 3000, 4000].map((rpm) => rpm * ((2 * Math.PI) / 60))
+  );
   importer.decode([
     "/vehicles/mur27/can0/ecu_status/ecu_ecustate",
     "/vehicles/mur27/can0/ecu_status/ecu_ecustate/raw",

@@ -7,6 +7,7 @@
 
 import { BUNDLED_DBCS } from "./BundledDBCs";
 import { DBCDatabase, DBCMessage, DBCSet, DBCSignal, parseDBC, sortDBCFiles } from "./DBC";
+import { PUBLISHER_UNITS, PUBLISHER_UNIT_NAMES } from "./PublisherUnits";
 
 /**
  * The one place that turns DBC definitions into field keys, enum fields and metadata. Candump, MF4,
@@ -34,6 +35,8 @@ import { DBCDatabase, DBCMessage, DBCSet, DBCSignal, parseDBC, sortDBCFiles } fr
  * one inferred from what each interface carries (see `inferBuses`). If that bus doesn't define the ID,
  * the bus that does. With no bus to go on, Telemetry CAN if it defines the ID.
  *
+ * UNITS: numeric fields use the publisher's units. Files and decoded CAN convert DBC values
+ * at ingestion. Metadata retains the DBC unit for display when the unit table supports it.
  * CLASHES: the publisher refuses two signals with one path, so the bundled DBCs have none. An importer
  * that meets one (snapshots that disagree) appends "_" to the later key.
  *
@@ -82,26 +85,36 @@ export function signedRaw(signal: DBCSignal, raw: number): number {
 }
 
 /** The string an enum field holds for a raw value. */
-export function enumLabel(signal: DBCSignal, raw: number): string {
-  return signal.valueTable?.get(raw) ?? raw.toString();
+export function enumLabel(signal: DBCSignal | undefined, raw: number, labels?: Record<string, string>): string {
+  return labels?.[raw] ?? signal?.valueTable?.get(raw) ?? raw.toString();
+}
+
+/** A supplied unit overrides the assumed DBC unit. Convert only values in the DBC unit. */
+export function signalValue(signal: DBCSignal, value: number, unit = signal.unit): number {
+  const conversion = !signal.valueTable && unit === signal.unit ? PUBLISHER_UNITS[unit] : undefined;
+  return conversion ? value * conversion[0] + conversion[1] : value;
 }
 
 /**
  * Metadata for a signal's field. An enum signal is a pair: a string field with the label, given this
  * without `unit`, and a numeric `/raw` child given all of it.
  */
-export function signalMetadata(message: DBCMessage, signal: DBCSignal) {
+export function signalMetadata(message: DBCMessage, signal: DBCSignal, inputUnit = signal.unit) {
+  const publisherUnit = PUBLISHER_UNIT_NAMES[signal.unit] ?? signal.unit;
+  const unit = signal.valueTable || inputUnit !== signal.unit ? inputUnit : publisherUnit;
+  const conversion = !signal.valueTable && inputUnit === signal.unit;
   return {
     dbcSignal: signal.name,
-    unit: signal.unit as string | undefined,
+    unit,
+    dbcUnit: !signal.valueTable && unit === publisherUnit && publisherUnit !== signal.unit ? signal.unit : undefined,
     message: message.name,
     id: "0x" + message.id.toString(16).toUpperCase() + (message.extended ? " (extended)" : ""),
     node: message.transmitter,
     dbc: message.source,
     comment: signal.comment,
-    scale: signal.factor,
-    min: signal.min,
-    max: signal.max,
+    scale: conversion ? signal.factor * (PUBLISHER_UNITS[signal.unit]?.[0] ?? 1) : undefined,
+    min: conversion ? signalValue(signal, signal.min) : undefined,
+    max: conversion ? signalValue(signal, signal.max) : undefined,
     values: signal.valueTable ? Object.fromEntries(signal.valueTable) : undefined,
     sentinels:
       signal.sentinels.size > 0
@@ -180,10 +193,12 @@ export class SignalCatalogue {
   }
 
   /** A signal by name, preferring the given message, then the given bus, then Telemetry CAN. */
-  find(name: string, bus: Bus | null = null, message?: string): CatalogueSignal | undefined {
+  find(name: string, bus: Bus | null = null, message?: string, sender?: string): CatalogueSignal | undefined {
     const candidates = this.byName.get(name) ?? [];
     const named = candidates.filter((entry) => entry.message.name === message);
-    const pool = named.length > 0 ? named : candidates;
+    const qualified = named.length > 0 ? named : candidates;
+    const sent = qualified.filter((entry) => entry.message.transmitter === sender);
+    const pool = sent.length > 0 ? sent : qualified;
     return pool.find((entry) => entry.bus === bus) ?? pool.find((entry) => entry.bus === 1) ?? pool[0];
   }
 
@@ -239,25 +254,32 @@ export function bundledCatalogue(): SignalCatalogue {
 /**
  * Which logical bus each interface of a log is. Interface names can't say: the Pi's can1 is Control CAN,
  * and bench and radio logs name the buses the other way round. So an interface takes the bus whose DBCs
- * alone define most of its IDs. An interface that carries only shared or unknown IDs takes the bus no
+ * alone define most of its IDs or match the payload length for shared IDs. An interface that carries only shared or unknown IDs takes the bus no
  * other interface has, or stays null.
  */
 export function inferBuses(
   catalogue: SignalCatalogue,
-  ids: { iface: string; id: number; extended: boolean }[],
+  ids: { iface: string; id: number; extended: boolean; length?: number }[],
   known: Map<string, Bus> = new Map()
 ): Map<string, Bus | null> {
-  const votes = new Map<string, [number, number]>();
-  ids.forEach(({ iface, id, extended }) => {
-    const count = votes.get(iface) ?? [0, 0];
+  const votes = new Map<string, { ids: [number, number]; lengths: [number, number] }>();
+  ids.forEach(({ iface, id, extended, length }) => {
+    const count = votes.get(iface) ?? { ids: [0, 0], lengths: [0, 0] };
     votes.set(iface, count);
     const control = catalogue.defines(0, id, extended);
-    if (control !== catalogue.defines(1, id, extended)) count[control ? 0 : 1]++;
+    const telemetry = catalogue.defines(1, id, extended);
+    if (control !== telemetry) count.ids[control ? 0 : 1]++;
+    if (control && telemetry && length !== undefined) {
+      const controlMatches = catalogue.definition(id, extended, 0)?.message.dlc === length;
+      const telemetryMatches = catalogue.definition(id, extended, 1)?.message.dlc === length;
+      if (controlMatches !== telemetryMatches) count.lengths[controlMatches ? 0 : 1]++;
+    }
   });
   const result = new Map<string, Bus | null>();
-  votes.forEach(([control, telemetry], iface) =>
-    result.set(iface, known.get(iface) ?? (control === telemetry ? null : control > telemetry ? 0 : 1))
-  );
+  votes.forEach(({ ids, lengths }, iface) => {
+    const difference = ids[0] - ids[1] || lengths[0] - lengths[1];
+    result.set(iface, known.get(iface) ?? (difference === 0 ? null : difference > 0 ? 0 : 1));
+  });
   const taken = new Set([...result.values()].filter((bus) => bus !== null));
   if (taken.size === 1) {
     const other: Bus = taken.has(0) ? 1 : 0;
@@ -299,7 +321,7 @@ export function resolveSignalName(name: string, catalogue = bundledCatalogue()):
     if (field !== undefined) return done(field.key, field);
     return hint === null ? undefined : done(signalKey(hint, parts[1], signal));
   }
-  const field = catalogue.find(signal, null, parts[parts.length - 2]);
+  const field = catalogue.find(signal, null, parts[parts.length - 2], parts[0]);
   if (field === undefined || parts.length > 3) return undefined;
   const prefixes = parts.slice(0, -1);
   const matches =

@@ -12,6 +12,7 @@ import {
   enumLabel,
   RAW_SUFFIX,
   signalMetadata,
+  signalValue,
   signedRaw,
   unknownFrameKey
 } from "./SignalCatalogue";
@@ -50,6 +51,6 @@ export function decodeCANFrame(
         { path: path + RAW_SUFFIX, value: raw, tNs, metadata }
       ];
     }
-    return [{ path, value, tNs, metadata }];
+    return [{ path, value: signalValue(signal, value), tNs, metadata }];
   });
 }

@@ -15,11 +15,14 @@ type Sentinel = { value: number; tolerance: number };
 const cache = new WeakMap<SignalDescriptor, Sentinel[]>();
 
 /** The bundled DBC signal a live descriptor came from, preferring its own bus and message. */
-function bundledSignal(descriptor: SignalDescriptor): DBCSignal | undefined {
+export function bundledSignal(descriptor: SignalDescriptor): DBCSignal | undefined {
   const dbc = descriptor.dbc;
   if (!dbc?.signal) return undefined;
+  const catalogue = bundledCatalogue();
+  const keyed = catalogue.get("/" + descriptor.path);
+  if (keyed) return keyed.signal;
   const bus = descriptor.path.match(/\/can([01])\//);
-  return bundledCatalogue().find(dbc.signal, bus ? (Number(bus[1]) as 0 | 1) : null, dbc.message)?.signal;
+  return catalogue.find(dbc.signal, bus ? (Number(bus[1]) as 0 | 1) : null, dbc.message)?.signal;
 }
 
 /**
