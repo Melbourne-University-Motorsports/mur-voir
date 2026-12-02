@@ -42,7 +42,7 @@ export interface HubTab {
 
 export interface HubTabEntry {
   /** Builds the tab from copies of its controls and renderer templates. */
-  create(controls: HTMLElement, root: HTMLElement): HubTab;
+  create(controls: HTMLElement, root: HTMLElement, invalidateVisibleFields: () => void): HubTab;
   /** Whether a saved layout's controls height predates the current controls and is replaced by the default. */
   ignoreSavedControlsHeight?(saved: TabState): boolean;
 }
@@ -57,8 +57,8 @@ export const HUB_TABS: Record<TabType, HubTabEntry> = {
     create: (_, root) => ({ controller: new NoopController(), renderer: new DocumentationRenderer(root) })
   },
   [TabType.LineGraph]: {
-    create: (controls, root) => ({
-      controller: new LineGraphController(controls),
+    create: (controls, root, invalidateVisibleFields) => ({
+      controller: new LineGraphController(controls, invalidateVisibleFields),
       renderer: new LineGraphRenderer(root, true)
     })
   },

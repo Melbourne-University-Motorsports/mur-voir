@@ -66,11 +66,55 @@ test("lap inputs follow open lap views, including unselected satellite tabs", ()
       check(false);
     }
     graph.lapMode = "lapTime";
+    for (let i = 0; i < 5; i++) {
+      const controller = Object.assign(Object.create(LineGraphController.prototype), {
+        getActiveFields: () => [],
+        lapMode: "lapTime"
+      });
+      tabs.tabList.push({ type: TabType.LineGraph, controller });
+    }
     check(true);
-    tabs.tabList.pop();
+    tabs.getShownTabs = () => tabs.tabList.map((tab: object) => ({ tab }));
+    const before = calls;
+    assert.ok(tabs.getVisibleFields().has("lap_count"));
+    assert.equal(calls - before, 1);
+    tabs.tabList.splice(1);
     check(false);
   } finally {
     lapService.fields = fields;
     globalThis.window = previousWindow;
   }
+});
+
+test("changing graph lap mode immediately refreshes the visible fields", () => {
+  const previousWindow = globalThis.window;
+  const log = new Log();
+  log.putNumber("review/lap_count", 0, 0);
+  (globalThis as any).window = { log };
+  try {
+    const tabs = Object.create(Tabs.prototype);
+    const controller = Object.assign(Object.create(LineGraphController.prototype), {
+      lapMode: "time",
+      lapSelect: { value: "time" },
+      getActiveFields: () => [],
+      updateAxisLabels: () => {},
+      invalidateVisibleFields: () => (tabs.visibleFields = null)
+    });
+    const shown = [{ tab: { controller } }];
+    tabs.getShownTabs = () => shown;
+
+    assert.equal(tabs.getVisibleFields().has("review/lap_count"), false);
+    controller.restoreState({ lapMode: "lapTime" });
+    assert.equal(tabs.getVisibleFields().has("review/lap_count"), true);
+    controller.restoreState({ lapMode: "time" });
+    assert.equal(tabs.getVisibleFields().has("review/lap_count"), false);
+  } finally {
+    globalThis.window = previousWindow;
+  }
+});
+
+test("Documentation keeps its name in a satellite even with a saved title", () => {
+  const tabs = Object.create(Tabs.prototype);
+  assert.equal(tabs.satelliteDisplayName({ type: TabType.Documentation, title: "Race notes" }), "Documentation");
+  assert.equal(tabs.satelliteDisplayName({ type: TabType.Table, title: "Race notes" }), "Race notes");
 });
