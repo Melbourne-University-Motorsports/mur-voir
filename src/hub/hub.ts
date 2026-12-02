@@ -32,8 +32,7 @@ import {
 } from "./FrameScheduler";
 import { ConnectDialog } from "./LiveConnectionUI";
 import LiveControl from "./LiveControl";
-import { handleMobileNewTab } from "./MobileAddField";
-import { closeMobileDrawers, initMobileLayout, isMobileLayout, toggleMobileSidebar } from "./MobileLayout";
+import { initMobileLayout } from "./MobileLayout";
 import SelectionImpl from "./SelectionImpl";
 import Sidebar from "./Sidebar";
 import SourceList from "./SourceList";
@@ -45,6 +44,8 @@ import { LiveConnection } from "./dataSources/LiveConnection";
 import { LiveDataSource, LiveDataSourceStatus } from "./dataSources/LiveDataSource";
 import LiveDataTuner from "./dataSources/LiveDataTuner";
 import { getLiveSource, getLiveSourceInfo } from "./dataSources/LiveSourceRegistry";
+import { handlePhoneNewTab } from "./phone/PhoneAddField";
+import { closePhoneDrawers, togglePhoneSidebar } from "./phone/PhoneChrome";
 
 // Constants
 const STATE_SAVE_PERIOD_MS = 250;
@@ -834,7 +835,7 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "restore-state":
-      if (isMobileLayout()) closeMobileDrawers();
+      closePhoneDrawers();
       restoreState(message.data);
       break;
 
@@ -1010,7 +1011,7 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "open-files":
-      if (isMobileLayout()) closeMobileDrawers();
+      closePhoneDrawers();
       let files: string[] = message.data.files;
       let merge: boolean = message.data.merge;
 
@@ -1061,7 +1062,7 @@ async function handleMainMessage(message: NamedMessage) {
           content: "Please wait for the export to finish, then try again."
         });
       } else {
-        if (isMobileLayout()) closeMobileDrawers();
+        closePhoneDrawers();
         connectDialog.show();
       }
       break;
@@ -1083,8 +1084,7 @@ async function handleMainMessage(message: NamedMessage) {
       break;
 
     case "toggle-sidebar":
-      if (isMobileLayout()) toggleMobileSidebar();
-      else window.sidebar.toggleVisible();
+      if (!togglePhoneSidebar()) window.sidebar.toggleVisible();
       break;
 
     case "toggle-controls":
@@ -1093,8 +1093,8 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "new-tab":
       // "New tab" in the phone's add-field prompt puts its field in the tab that is made
-      if (isMobileLayout() && handleMobileNewTab(message.data)) break;
-      if (isMobileLayout()) closeMobileDrawers();
+      if (handlePhoneNewTab(message.data)) break;
+      closePhoneDrawers();
       window.tabs.addTab(message.data, true);
       break;
 

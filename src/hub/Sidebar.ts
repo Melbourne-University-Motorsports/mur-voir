@@ -29,8 +29,8 @@ import { isDarkMode } from "../shared/ThemeMode";
 import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
 import CustomSchemas from "./dataSources/schema/CustomSchemas";
 import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
-import { openMobileAddField } from "./MobileAddField";
 import { hubRenderContext } from "./MobileLayout";
+import { openPhoneAddField } from "./phone/PhoneAddField";
 
 export default class Sidebar {
   private DEFAULT_SIDEBAR_WIDTH = 300;
@@ -884,7 +884,7 @@ export default class Sidebar {
         // On a phone, tapping a field's name or value asks where to add it
         const askToAdd = (event: Event) => {
           if (!hubRenderContext().touchGestures || (event.target as Element).closest("input")) return;
-          openMobileAddField(field.fullKey!);
+          openPhoneAddField(field.fullKey!);
         };
         valueElement.addEventListener("click", askToAdd);
         label.addEventListener("click", askToAdd);

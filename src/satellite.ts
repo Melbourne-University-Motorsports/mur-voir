@@ -24,7 +24,7 @@ import LapRenderer from "./shared/renderers/LapRenderer";
 import LineGraphRenderer from "./shared/renderers/LineGraphRenderer";
 import MetadataRenderer from "./shared/renderers/MetadataRenderer";
 import PointsRenderer from "./shared/renderers/PointsRenderer";
-import { makeRenderContext, RenderContext } from "./shared/renderers/RenderContext";
+import { makeRenderContext, RenderContext, renderContextForTab } from "./shared/renderers/RenderContext";
 import StatisticsRenderer from "./shared/renderers/StatisticsRenderer";
 import TabRenderer from "./shared/renderers/TabRenderer";
 import TableRenderer from "./shared/renderers/TableRenderer";
@@ -225,7 +225,7 @@ window.addEventListener("message", (event) => {
 
 let renderContext: RenderContext | null = null;
 
-/** A satellite is a desktop window of its own, with no controller and no tab chrome. */
+/** A satellite is a wide window of its own, with no controller and no tab chrome. */
 function satelliteRenderContext(): RenderContext {
   renderContext = makeRenderContext(renderContext, {
     layout: "desktop",
@@ -233,7 +233,7 @@ function satelliteRenderContext(): RenderContext {
     satellite: true,
     touchGestures: false
   });
-  return renderContext;
+  return type === null ? renderContext : renderContextForTab(renderContext, type);
 }
 
 function redrawLastCommand() {

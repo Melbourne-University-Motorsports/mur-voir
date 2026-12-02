@@ -22,6 +22,7 @@ import Field2dRenderer from "../shared/renderers/Field2dRenderer";
 import LineGraphRenderer from "../shared/renderers/LineGraphRenderer";
 import MetadataRenderer from "../shared/renderers/MetadataRenderer";
 import PointsRenderer from "../shared/renderers/PointsRenderer";
+import { renderContextForTab } from "../shared/renderers/RenderContext";
 import StatisticsRenderer from "../shared/renderers/StatisticsRenderer";
 import TabRenderer, { NoopRenderer } from "../shared/renderers/TabRenderer";
 import TableRenderer from "../shared/renderers/TableRenderer";
@@ -448,7 +449,7 @@ export default class Tabs implements TabsShellHost {
               }
               let command = tab.controller.getCommand();
               if (activeLocal) {
-                tab.renderer.render(command, context);
+                tab.renderer.render(command, renderContextForTab(context, tab.type));
                 this.shell.afterRender(tab);
               }
               if (activeSatellite) {

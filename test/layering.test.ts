@@ -7,10 +7,14 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import type * as TypeScript from "typescript";
 
 const ROOT = process.cwd(); // npm test runs from the repository root
+// Loaded at run time: the test runner bundles this file, and TypeScript cannot be bundled
+const ts: typeof TypeScript = createRequire(path.join(ROOT, "package.json"))("typescript");
 const SHARED = path.join(ROOT, "src", "shared");
 const HUB = path.join(ROOT, "src", "hub");
 
@@ -22,16 +26,30 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-/** Every module specifier in a file: static imports and re-exports, `import type`, `import()` and `require()`. */
+/**
+ * Every module specifier in a file: static imports and re-exports, `import type`, `import x = require()`, `import()`
+ * (also in type positions) and `require()`. The TypeScript parser skips comments and strings, so a comment that
+ * mentions an import is not one, and a comment inside an import is no hiding place.
+ */
 function specifiers(source: string): string[] {
   const found: string[] = [];
-  const patterns = [
-    /\b(?:import|export)\s[^;]*?\bfrom\s*["']([^"']+)["']/g,
-    /\bimport\s*["']([^"']+)["']/g,
-    /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
-    /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g
-  ];
-  for (const pattern of patterns) for (const match of source.matchAll(pattern)) found.push(match[1]);
+  const file = ts.createSourceFile("probe.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const literal = (node: ts.Node | undefined) => {
+    if (node && ts.isStringLiteralLike(node)) found.push(node.text);
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) literal(node.moduleSpecifier);
+    else if (ts.isExternalModuleReference(node)) literal(node.expression);
+    else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) literal(node.argument.literal);
+    else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+    )
+      literal(node.arguments[0]);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
   return found;
 }
 
@@ -62,7 +80,11 @@ test("the layering check sees each import form", () => {
     'import "../hub/D";',
     'const e = await import("../hub/E");',
     'const f = require("../hub/F");',
-    "import {\n  G,\n  H\n} from '../hub/G';"
+    "import {\n  G,\n  H\n} from '../hub/G';",
+    'const i = await import(/* Timing stays lazy. */ "../hub/I");',
+    'import J = require("../hub/J");',
+    'type K = import("../hub/K").K;',
+    'const l = require(\n  // keep\n  "../hub/L"\n);'
   ].join("\n");
   assert.deepEqual(specifiers(source).sort(), [
     "../hub/A",
@@ -71,6 +93,21 @@ test("the layering check sees each import form", () => {
     "../hub/D",
     "../hub/E",
     "../hub/F",
-    "../hub/G"
+    "../hub/G",
+    "../hub/I",
+    "../hub/J",
+    "../hub/K",
+    "../hub/L"
   ]);
+});
+
+test("the layering check ignores comments and strings that mention an import", () => {
+  const source = [
+    '// Example only: import "../hub/LapService";',
+    '/* import x from "../hub/Block"; */',
+    "/** const y = require('../hub/Doc'); */",
+    "const text = 'import z from \"../hub/String\"';",
+    'export const a = 1; // import("../hub/Tail")'
+  ].join("\n");
+  assert.deepEqual(specifiers(source), []);
 });
