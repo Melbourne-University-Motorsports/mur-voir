@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-// Generated from mur-msgs 9e545028194f25f459ba7b42500b0b14e653c178. Do not edit.
+// Generated from mur-msgs 79ce3fc0db8a8fa091e496fd14e4e1b7f634d326. Do not edit.
 // Run npm run live-api:generate.
 
 /**
@@ -42,12 +42,29 @@ export type SampleValue = unknown;
  * @maxItems 2000
  */
 export type ProducerSampleBatch = [ProducerSample, ...ProducerSample[]];
+export type HistoryQuery = {
+  path?: SignalPath;
+  /**
+   * @minItems 1
+   * @maxItems 64
+   */
+  paths?: [SignalPath, ...SignalPath[]];
+  from_ns?: NsString;
+  to_ns?: NsString;
+  max_points?: number;
+  stream_id?: string;
+  [k: string]: unknown;
+} & HistoryQuery1;
+export type HistoryQuery1 = {
+  [k: string]: unknown;
+};
 export type ClientOp = HelloOp | SubscribeOp | UnsubscribeOp;
 export type CoreServerOp =
   | CatalogueSnapshotOp
   | CatalogueUpsertOp
   | CatalogueRemoveOp
   | AvailabilityOp
+  | CurrentRunOp
   | SubscriptionAckOp
   | SamplesOp
   | ErrorOp;
@@ -83,6 +100,8 @@ export interface LiveAPIExports {
   CatalogueSnapshotBody?: CatalogueSnapshotBody;
   HistoryQuery?: HistoryQuery;
   HistoryResponse?: HistoryResponse;
+  CurrentRun?: CurrentRun;
+  HistoryBatchResponse?: HistoryBatchResponse;
   HttpError?: HttpError;
   HelloOp?: HelloOp;
   SubscribeOp?: SubscribeOp;
@@ -91,6 +110,7 @@ export interface LiveAPIExports {
   CatalogueUpsertOp?: CatalogueUpsertOp;
   CatalogueRemoveOp?: CatalogueRemoveOp;
   AvailabilityOp?: AvailabilityOp;
+  CurrentRunOp?: CurrentRunOp;
   SubscriptionAckOp?: SubscriptionAckOp;
   SamplesOp?: SamplesOp;
   ErrorOp?: ErrorOp;
@@ -205,14 +225,13 @@ export interface CatalogueSnapshotBody {
   catalogue_epoch: string;
   revision: number;
   signals: SignalDescriptor[];
+  current_run?: CurrentRun | null;
   [k: string]: unknown;
 }
-export interface HistoryQuery {
-  path: SignalPath;
-  from_ns?: NsString;
-  to_ns?: NsString;
-  max_points?: number;
-  stream_id?: string;
+export interface CurrentRun {
+  name: string;
+  start_ns: NsString;
+  stored_to_ns: NsString | null;
   [k: string]: unknown;
 }
 export interface HistoryResponse {
@@ -221,6 +240,13 @@ export interface HistoryResponse {
   truncated: boolean;
   downsampled: boolean;
   stream_id?: string | null;
+  current_run?: CurrentRun | null;
+  [k: string]: unknown;
+}
+export interface HistoryBatchResponse {
+  current_run: CurrentRun | null;
+  results: HistoryResponse[];
+  unknown_paths: SignalPath[];
   [k: string]: unknown;
 }
 export interface HttpError {
@@ -252,6 +278,7 @@ export interface CatalogueSnapshotOp {
   catalogue_epoch: string;
   revision: number;
   signals: SignalDescriptor[];
+  current_run?: CurrentRun | null;
   [k: string]: unknown;
 }
 export interface CatalogueUpsertOp {
@@ -273,6 +300,11 @@ export interface AvailabilityOp {
   path: SignalPath;
   state: AvailabilityState;
   last_seen_ns: NsString | null;
+  [k: string]: unknown;
+}
+export interface CurrentRunOp {
+  op: "current_run";
+  current_run: CurrentRun | null;
   [k: string]: unknown;
 }
 export interface SubscriptionAckOp {

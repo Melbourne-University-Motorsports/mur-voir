@@ -470,6 +470,16 @@
           "items": {
             "$ref": "#/definitions/SignalDescriptor"
           }
+        },
+        "current_run": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CurrentRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -486,6 +496,15 @@
         "path": {
           "$ref": "#/definitions/SignalPath"
         },
+        "paths": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SignalPath"
+          },
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true
+        },
         "from_ns": {
           "$ref": "#/definitions/NsString"
         },
@@ -500,10 +519,38 @@
           "type": "string"
         }
       },
-      "required": [
-        "path"
-      ],
-      "additionalProperties": true
+      "additionalProperties": true,
+      "oneOf": [
+        {
+          "required": [
+            "path"
+          ],
+          "not": {
+            "required": [
+              "paths"
+            ]
+          }
+        },
+        {
+          "required": [
+            "paths"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "required": [
+                  "stream_id"
+                ]
+              }
+            ]
+          }
+        }
+      ]
     },
     "HistoryResponse": {
       "type": "object",
@@ -532,6 +579,16 @@
               "type": "null"
             }
           ]
+        },
+        "current_run": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CurrentRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -539,6 +596,67 @@
         "samples",
         "truncated",
         "downsampled"
+      ],
+      "additionalProperties": true
+    },
+    "CurrentRun": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "start_ns": {
+          "$ref": "#/definitions/NsString"
+        },
+        "stored_to_ns": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/NsString"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "start_ns",
+        "stored_to_ns"
+      ],
+      "additionalProperties": true
+    },
+    "HistoryBatchResponse": {
+      "type": "object",
+      "properties": {
+        "current_run": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CurrentRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HistoryResponse"
+          }
+        },
+        "unknown_paths": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SignalPath"
+          }
+        }
+      },
+      "required": [
+        "current_run",
+        "results",
+        "unknown_paths"
       ],
       "additionalProperties": true
     },
@@ -657,6 +775,16 @@
           "items": {
             "$ref": "#/definitions/SignalDescriptor"
           }
+        },
+        "current_run": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CurrentRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -753,6 +881,30 @@
         "path",
         "state",
         "last_seen_ns"
+      ],
+      "additionalProperties": true
+    },
+    "CurrentRunOp": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "current_run",
+          "type": "string"
+        },
+        "current_run": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CurrentRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "current_run"
       ],
       "additionalProperties": true
     },
@@ -864,6 +1016,9 @@
         },
         {
           "$ref": "#/definitions/AvailabilityOp"
+        },
+        {
+          "$ref": "#/definitions/CurrentRunOp"
         },
         {
           "$ref": "#/definitions/SubscriptionAckOp"
