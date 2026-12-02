@@ -678,7 +678,13 @@ export default class LineGraphController implements TabController {
       let stats = this.periodStats.get(field);
       if (!stats) this.periodStats.set(field, (stats = new TraceGapCache()));
       const freshness = window.liveStatus?.getFieldFreshness(logKey);
-      const gaps = stats.update(log, logKey, edge, freshness === "stale" || freshness === "offline");
+      const gaps = stats.update(
+        log,
+        logKey,
+        edge,
+        freshness === "stale" || freshness === "offline",
+        window.liveStatus?.getCoarseRanges?.(logKey) ?? null
+      );
       gapsByKey.set(logKey, gaps);
       return gaps;
     });

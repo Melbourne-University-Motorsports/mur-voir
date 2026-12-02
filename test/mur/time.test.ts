@@ -112,3 +112,25 @@ test("LiveClock.reset allows the edge to restart at an earlier time (new segment
   clock.observe(0.1, 10);
   assert.equal(clock.now(10), 0.1);
 });
+
+test("setEpochFromRunStart sets the epoch before any sample and never overrides one", () => {
+  const runStart = 1793328600000000000n;
+  const base = new SessionTimeBase();
+  assert.equal(base.secondsOf(runStart), null);
+  assert.equal(base.setEpochFromRunStart(runStart), true);
+  assert.equal(base.getEpochNs(), runStart - UNIX_EPOCH_MARGIN_NS);
+  assert.equal(base.secondsOf(runStart), 3600);
+  // A run that started 3 hours before the first sample we see still lands at positive seconds
+  const sample = base.sampleTime({
+    t_ns: String(runStart + 3n * 3600n * 1000000000n),
+    received_ns: null,
+    time_quality: "synchronised"
+  } as any);
+  assert.equal(sample!.seconds, 3600 + 3 * 3600);
+  assert.equal(base.setEpochFromRunStart(runStart + 1n), false);
+
+  const withSample = new SessionTimeBase();
+  withSample.observeReference(runStart);
+  assert.equal(withSample.setEpochFromRunStart(runStart - 5n), false);
+  assert.equal(withSample.getEpochNs(), runStart - UNIX_EPOCH_MARGIN_NS);
+});

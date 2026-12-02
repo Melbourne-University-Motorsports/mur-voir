@@ -5,6 +5,8 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import type { CoarseRange } from "../../shared/TraceGaps";
+
 export type BackendState = "connecting" | "connected" | "error";
 export type Freshness = "online" | "stale" | "offline" | "unknown";
 
@@ -23,4 +25,9 @@ export interface LiveStatusProvider {
   getFieldFreshness(key: string): Freshness | null;
   /** Whether a field's recent samples have unsynchronised timestamps. */
   isFieldUnsynchronised(key: string): boolean;
+  /**
+   * Downsampled stretches of a field's loaded history, sorted by start, or null when all of it is full rate.
+   * Line graphs use it so the spacing of downsampled points does not draw as gaps.
+   */
+  getCoarseRanges?(key: string): readonly CoarseRange[] | null;
 }

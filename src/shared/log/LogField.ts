@@ -113,6 +113,93 @@ export default class LogField {
     this.discardVersion++;
   }
 
+  /**
+   * Replaces the samples with timestamps in [start, end] by the samples of `source` in that range, in one pass
+   * over the retained tail. A null source clears the range. Neighbouring values keep their sample-and-hold
+   * meaning: the value before `start` is unchanged, and a first new sample equal to it is coalesced away.
+   * Returns whether anything changed. Number arrivals are replaced over the same range.
+   */
+  replaceRange(source: LogField | null, start: number, end: number): boolean {
+    if (source === this || (source !== null && source.type !== this.type)) source = null;
+    let changed = this.replaceOwnRange(source, start, end);
+    const sourceArrivals = source?.numberArrivals?.field ?? null;
+    if (this.numberArrivals || sourceArrivals) {
+      if (!this.numberArrivals && sourceArrivals) {
+        const field = new LogField(LoggableType.Number);
+        field.retainAllSamples();
+        this.numberArrivals = { field, historyVersion: 0 };
+      }
+      if (this.numberArrivals!.field.replaceOwnRange(sourceArrivals, start, end)) {
+        this.numberArrivals!.historyVersion++;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  private replaceOwnRange(source: LogField | null, start: number, end: number): boolean {
+    if (!(end >= start)) return false;
+    this.compactDiscarded();
+    const timestamps = this.data.timestamps;
+    const values = this.data.values;
+    const absolute = (field: LogField, boundary: number, inclusive: boolean) => {
+      const index = field.findTimestampIndex(boundary, inclusive);
+      return index === -1 ? field.data.timestamps.length : index;
+    };
+    const lo = absolute(this, start, true);
+    const hi = absolute(this, end, false);
+    let newStart = 0;
+    let newEnd = 0;
+    if (source !== null) {
+      newStart = absolute(source, start, true);
+      newEnd = absolute(source, end, false);
+      // Bounded histories refuse samples older than their discard time, like putData.
+      while (newStart < newEnd && source.data.timestamps[newStart] < this.discardTimestamp) newStart++;
+      const childLog = this.retainSamples || isChildLog(this.wpilibType, this.structuredType);
+      if (
+        !childLog &&
+        newStart < newEnd &&
+        lo > 0 &&
+        logValuesEqual(this.type, source.data.values[newStart], values[lo - 1])
+      ) {
+        newStart++;
+      }
+    }
+    const removed = hi - lo;
+    const added = newEnd - newStart;
+    if (removed === 0 && added === 0) return false;
+
+    if (removed === added) {
+      for (let i = 0; i < added; i++) {
+        timestamps[lo + i] = source!.data.timestamps[newStart + i];
+        values[lo + i] = source!.data.values[newStart + i];
+      }
+    } else {
+      const tailTimestamps = timestamps.slice(hi);
+      const tailValues = values.slice(hi);
+      timestamps.length = lo;
+      values.length = lo;
+      for (let i = newStart; i < newEnd; i++) {
+        timestamps.push(source!.data.timestamps[i]);
+        values.push(source!.data.values[i]);
+      }
+      for (let i = 0; i < tailTimestamps.length; i++) {
+        timestamps.push(tailTimestamps[i]);
+        values.push(tailValues[i]);
+      }
+    }
+    this.retainedTimestamps = null;
+    this.getRangeCache = {};
+    this.lazyStrings.clear();
+    this.dataVersion++;
+    if (lo === 0) {
+      this.firstSampleTimestamp = undefined;
+      this.discardVersion++;
+      if ((added - removed) % 2) this.stripingReference = !this.stripingReference;
+    }
+    return true;
+  }
+
   /** Bounded message histories preserve receipt times, including identical payloads. */
   retainAllSamples() {
     this.retainSamples = true;

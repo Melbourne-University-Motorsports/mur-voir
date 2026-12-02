@@ -68,6 +68,23 @@ export class SessionTimeBase {
     }
   }
 
+  /**
+   * Fixes the epoch from the current run's start (absolute unix ns) when no sample has set it yet, so a run
+   * that began more than the margin before connecting does not land at negative seconds. Returns whether
+   * the epoch was set by this call. Does nothing once an epoch exists, so a source that never reports a run
+   * behaves as before.
+   */
+  setEpochFromRunStart(runStartNs: bigint): boolean {
+    if (this.epochNs !== null) return false;
+    this.epochNs = runStartNs - UNIX_EPOCH_MARGIN_NS;
+    return true;
+  }
+
+  /** Session seconds of an absolute time (e.g. the run start), or null before the epoch is known. */
+  secondsOf(ns: bigint): number | null {
+    return this.epochNs === null ? null : nsToSessionSeconds(ns, this.epochNs);
+  }
+
   /** Forgets everything learned from samples (new segment). Unix epochs are re-derived from the next sample. */
   resetSegment() {
     this.epochNs = null;

@@ -23,6 +23,26 @@ export type TraceGap = {
   anchorEnd?: boolean;
 };
 
+/** A downsampled stretch of a field: neighbouring points can be up to 2x `resolution` seconds apart. */
+export type CoarseRange = { start: number; end: number; resolution: number };
+
+/** Extra step length tolerated between points of a downsampled stretch, in resolutions. */
+const COARSE_GAP_FACTOR = 2;
+const COARSE_EDGE_EPSILON = 1e-6;
+
+/** Slack (seconds) added to the gap threshold for a step from t0 to t1 that touches a downsampled stretch. */
+export function coarseSlack(coarse: readonly CoarseRange[], t0: number, t1: number): number {
+  let slack = 0;
+  for (const range of coarse) {
+    if (range.start > t1 + COARSE_EDGE_EPSILON) break; // sorted by start
+    const touches =
+      (t0 >= range.start - COARSE_EDGE_EPSILON && t0 <= range.end + COARSE_EDGE_EPSILON) ||
+      (t1 >= range.start - COARSE_EDGE_EPSILON && t1 <= range.end + COARSE_EDGE_EPSILON);
+    if (touches) slack = Math.max(slack, COARSE_GAP_FACTOR * range.resolution);
+  }
+  return slack;
+}
+
 const MIN_GAP_SECONDS = 2;
 const GAP_PERIOD_FACTOR = 10;
 const PERIOD_AT_GAP_FLOOR = MIN_GAP_SECONDS / GAP_PERIOD_FACTOR;
@@ -225,7 +245,17 @@ export class TraceGapCache {
   private last: { time: number; value: number } | null = null;
   private sawNaN = false;
 
-  update(log: Log, key: string, edge: number, streamDown = false): TraceGap[] | undefined {
+  /**
+   * `coarse` lists the downsampled stretches of this field, sorted by start (null or empty for none): a step
+   * touching one is a gap only beyond the normal threshold plus twice its resolution.
+   */
+  update(
+    log: Log,
+    key: string,
+    edge: number,
+    streamDown = false,
+    coarse: readonly CoarseRange[] | null = null
+  ): TraceGap[] | undefined {
     const valueField = log.getField(key);
     const arrivals = valueField?.getNumberArrivals();
     const field = arrivals?.field ?? valueField;
@@ -324,7 +354,11 @@ export class TraceGapCache {
     if (threshold === null) return undefined;
     const gaps = this.candidates
       .slice(this.candidateHead)
-      .filter((gap) => gap.nan || gap.t1 - gap.t0 > threshold)
+      .filter(
+        (gap) =>
+          gap.nan ||
+          gap.t1 - gap.t0 > threshold + (coarse !== null && coarse.length > 0 ? coarseSlack(coarse, gap.t0, gap.t1) : 0)
+      )
       .map(({ t0, v0, t1, v1 }) => ({ t0, v0, t1, v1, ...(arrivals ? { anchorStart: true, anchorEnd: true } : {}) }));
     if (this.last && trailingGap) {
       gaps.push({
