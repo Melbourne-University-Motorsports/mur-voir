@@ -18,10 +18,10 @@ import { MDF } from "../../src/hub/dataSources/mf4/MDF";
 import { busDBCsFromAttachments, createMDFImporter } from "../../src/hub/dataSources/mf4/MDFImporter";
 
 const fixture = (name: string) => new Uint8Array(fs.readFileSync("test/fixtures/mf4/" + name));
-const PEDAL = "PEDALBOX/PEDAL_Position1";
-// Rear_Dynamics is REAR's in the control DBC and ECU's in the telemetry one; the bundled set keys it
-// REAR, and so must a run whose bus 1 snapshot is the telemetry DBC.
-const SHOCK = "REAR/REAR_ShockPotRearLeft";
+const PEDAL = "/vehicles/mur27/can0/pedal_status/pedal_position1";
+// Rear_Dynamics is REAR's in the control DBC and ECU's in the telemetry one. The key doesn't depend on
+// the transmitter: these frames are on bus 1 however they are decoded.
+const SHOCK = "/vehicles/mur27/can1/rear_dynamics/rear_shockpotrearleft";
 
 function open(name: string, dbcPack: Uint8Array | null = null) {
   const importer = createMDFImporter();
@@ -70,8 +70,8 @@ test("attachment names map to interfaces by BusChannel; other attachments are ig
 
 test("an attached DBC wins over the bundled one for its bus", () => {
   const { values, meta } = open("dbc-attached.mf4");
-  assert.deepEqual(values(PEDAL), [20, 40, 60], "Scaled by the snapshot's 0.2, not the bundled 0.1");
-  assert.deepEqual(values(SHOCK), [50, 60, 70]);
+  assert.deepEqual(values(PEDAL), [0.2, 0.4, 0.6], "Scaled by the snapshot's 0.2, not the bundled 0.1");
+  assert.deepEqual(values(SHOCK), [0.05, 0.06, 0.07]);
   assert.deepEqual(meta.dbcsByBus, {
     can0: { from: "attached", files: ["bus0_mur_control_can.dbc"] },
     can1: { from: "attached", files: ["bus1_mur_telemetry_can.dbc"] }
@@ -80,16 +80,16 @@ test("an attached DBC wins over the bundled one for its bus", () => {
 
 test("a file without attachments decodes with the bundled DBCs, as before", () => {
   const { values, meta } = open("dbc-none.mf4");
-  assert.deepEqual(values(PEDAL), [10, 20, 30]);
-  assert.deepEqual(values(SHOCK), [50, 60, 70]);
+  assert.deepEqual(values(PEDAL), [0.1, 0.2, 0.3]);
+  assert.deepEqual(values(SHOCK), [0.05, 0.06, 0.07]);
   assert.equal(meta.dbcsByBus.can0.from, "bundled");
   assert.equal(meta.dbcsByBus.can1.from, "bundled");
 });
 
 test("a bus without an attachment falls back to the bundled DBCs, or the DBC folder when set", () => {
   const { values, meta } = open("dbc-one-bus.mf4");
-  assert.deepEqual(values(PEDAL), [20, 40, 60], "bus 0: its snapshot");
-  assert.deepEqual(values(SHOCK), [50, 60, 70], "bus 1: bundled");
+  assert.deepEqual(values(PEDAL), [0.2, 0.4, 0.6], "bus 0: its snapshot");
+  assert.deepEqual(values(SHOCK), [0.05, 0.06, 0.07], "bus 1: bundled");
   assert.equal(meta.dbcsByBus.can0.from, "attached");
   assert.equal(meta.dbcsByBus.can1.from, "bundled");
 
@@ -103,8 +103,8 @@ test("a bus without an attachment falls back to the bundled DBCs, or the DBC fol
   };
   assert.notEqual(folder["control.dbc"], control);
   const withFolder = open("dbc-one-bus.mf4", new TextEncoder().encode(JSON.stringify(folder)));
-  assert.deepEqual(withFolder.values(PEDAL), [20, 40, 60]);
-  assert.deepEqual(withFolder.values(SHOCK), [500, 600, 700]);
+  assert.deepEqual(withFolder.values(PEDAL), [0.2, 0.4, 0.6]);
+  assert.deepEqual(withFolder.values(SHOCK), [0.5, 0.6, 0.7]);
   assert.deepEqual(withFolder.meta.dbcsByBus.can1, { from: "DBC folder", files: ["control.dbc"] });
 });
 
@@ -124,7 +124,7 @@ test("field keys and their metadata keys match between attached and bundled deco
   assert.equal(meta("dbc-attached.mf4", PEDAL).dbcSignal, meta("dbc-none.mf4", PEDAL).dbcSignal);
   assert.equal(meta("dbc-attached.mf4", PEDAL).dbc, "bus0_mur_control_can.dbc");
   assert.equal(meta("dbc-none.mf4", PEDAL).dbc, "mur_control_can.dbc");
-  assert.equal(meta("dbc-one-bus.mf4", SHOCK).dbc, "mur_control_can.dbc", "Bundled: control wins the ID");
+  assert.equal(meta("dbc-one-bus.mf4", SHOCK).dbc, "mur_telemetry_can.dbc", "Bundled: bus 1's definition");
   assert.equal(meta("dbc-attached.mf4", SHOCK).dbc, "bus1_mur_telemetry_can.dbc");
   assert.equal(meta("dbc-attached.mf4", SHOCK).node, "ECU", "Metadata shows what the snapshot says");
 });
@@ -132,8 +132,11 @@ test("field keys and their metadata keys match between attached and bundled deco
 test("the archive's run file decodes with its attached snapshots", () => {
   const importer = createMDFImporter();
   const log = importer.start([fixture("archive-run.mf4")]);
-  importer.decode(["INVERTER/INV_MotorSpeedRPM"]);
-  assert.deepEqual(log.getNumber("INVERTER/INV_MotorSpeedRPM", 0, 2)?.values, [1000, 2000, 3000, 4000]);
+  importer.decode(["/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm"]);
+  assert.deepEqual(
+    log.getNumber("/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm", 0, 2)?.values,
+    [1000, 2000, 3000, 4000].map((rpm) => rpm * ((2 * Math.PI) / 60))
+  );
   const meta = JSON.parse(log.getString("Metadata/Import", -Infinity, Infinity)!.values[0]);
   assert.equal(meta.dbcsByBus.can0.from, "attached");
   assert.ok(meta.dbcsByBus.can0.files.includes("bus0_Cascadia_PM100DZ.dbc"));
@@ -155,7 +158,10 @@ test("a signal a snapshot renames keeps the name the file has", () => {
   const renamed = BUNDLED_DBCS["mur_control_can.dbc"].replace("SG_ PEDAL_Position1 :", "SG_ PEDAL_Travel1 :");
   const importer = createCandumpImporter();
   const log = importer.start([null, null, null, null], index, { can0: { "bus0_mur_control_can.dbc": renamed } });
-  assert.ok(log.getFieldKeys().includes("PEDALBOX/PEDAL_Travel1"));
+  assert.ok(log.getFieldKeys().includes("/vehicles/mur27/can0/pedal_status/pedal_travel1"));
   assert.ok(!log.getFieldKeys().includes(PEDAL));
-  assert.ok(log.getFieldKeys().includes("PEDALBOX/PEDAL_Position2"), "Unchanged signals keep their keys");
+  assert.ok(
+    log.getFieldKeys().includes("/vehicles/mur27/can0/pedal_status/pedal_position2"),
+    "Unchanged signals keep their keys"
+  );
 });

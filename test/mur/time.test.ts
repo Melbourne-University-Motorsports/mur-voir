@@ -14,7 +14,7 @@ import {
   nsToSessionSeconds,
   parseNs,
   sessionSecondsToNs
-} from "../../src/hub/dataSources/mur/MURTime.ts";
+} from "../../src/hub/dataSources/SessionTime.ts";
 
 test("nsToSessionSeconds keeps nanosecond precision for Unix-epoch timestamps", () => {
   const epoch = 1793328600000000000n;

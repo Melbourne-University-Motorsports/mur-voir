@@ -532,6 +532,13 @@ export default class SourceList {
         };
       }
       let candidates = this.dbcLookup.keys.get(item.dbcSignal) ?? [];
+      const bus = item.logKey.match(/^\/vehicles\/[^/]+\/can[01]\//)?.[0];
+      if (bus !== undefined) {
+        candidates = candidates.filter((key) => {
+          const candidateBus = key.match(/^\/vehicles\/[^/]+\/can[01]\//)?.[0];
+          return candidateBus === undefined || candidateBus === bus;
+        });
+      }
       let matches = candidates.filter((logKey) => this.isFieldAvailable({ ...item, logKey }));
       if (matches.length === 0 && candidates.length === 1) {
         let candidateType = window.log.getType(candidates[0]);

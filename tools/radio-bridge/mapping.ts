@@ -5,17 +5,14 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { BUNDLED_DBCS } from "../../src/hub/dataSources/can/BundledDBCs";
-import { getNodeName } from "../../src/hub/dataSources/can/CANKeys";
-import { DBCSignal, parseDBC, sortDBCFiles } from "../../src/hub/dataSources/can/DBC";
+import { enumLabel, RAW_SUFFIX, resolveSampleName, signalValue } from "../../src/hub/dataSources/can/SignalCatalogue";
 import { mqttTimestamp } from "../../src/hub/dataSources/mqtt/MQTTPayload";
 
 /**
  * Maps base-station JSONL samples to MQTT messages for mur-voir's "JSON per signal" mapping with
- * topic filter `mur/signal/#`. Paths match the JSONL importer: CAN signals found in the bundled
- * DBCs become `<NODE>/<Signal>` (enum signals publish the label, plus the number at `/raw`);
- * everything else becomes its dotted name with slashes. Units and enum tables come from the DBC
- * metadata mur-voir attaches to those canonical paths.
+ * topic filter `mur/signal/#`. Topics carry the signal catalogue's keys, as the JSONL importer
+ * does (enum signals publish the label, plus the number at `/raw`). Units and enum tables come
+ * from the DBC metadata mur-voir attaches to those keys.
  */
 export const TOPIC_PREFIX = "mur/signal/";
 
@@ -26,20 +23,6 @@ export interface BridgeMessage {
 export interface PacketInfo {
   runId: string | null;
   messages: BridgeMessage[];
-}
-
-let lookup: Map<string, DBCSignal & { node: string }> | null = null;
-function getLookup() {
-  if (lookup) return lookup;
-  lookup = new Map();
-  sortDBCFiles(Object.keys(BUNDLED_DBCS)).forEach((file) =>
-    parseDBC(BUNDLED_DBCS[file], file).messages.forEach((message) =>
-      message.signals.forEach((signal) => {
-        if (!lookup!.has(signal.name)) lookup!.set(signal.name, Object.assign(signal, { node: getNodeName(message) }));
-      })
-    )
-  );
-  return lookup;
 }
 
 /** Quotes integer `time` values before parsing: Unix nanoseconds exceed 2^53. */
@@ -58,17 +41,20 @@ export function sampleToMessages(sample: any): BridgeMessage[] {
   if (typeof value === "number" && !Number.isFinite(value)) return [];
   const t = mqttTimestamp(sample.time);
   if (t === null) return [];
-  const parts = sample.signal.split(".");
-  const dbc = /^can\d+$/.test(parts[0]) ? getLookup().get(parts[parts.length - 1]) : undefined;
+  const resolved = resolveSampleName(sample.signal);
+  const key = resolved.key.replace(/^\//, "");
+  const dbc = resolved.field?.signal;
   const send = (path: string, v: number | string | boolean): BridgeMessage => ({
     topic: TOPIC_PREFIX + path,
     payload: JSON.stringify({ t, v })
   });
-  if (!dbc) return [send(parts.join("/"), value)];
-  const key = dbc.node + "/" + dbc.name;
-  if (dbc.valueTable === null) return typeof value === "number" ? [send(key, value)] : [];
+  if (!dbc) return [send(key, value)];
+  if (dbc.valueTable === null) {
+    const unit = typeof sample.unit === "string" && sample.unit !== "" ? sample.unit : dbc.unit;
+    return typeof value === "number" ? [send(key, signalValue(dbc, value, unit))] : [];
+  }
   const raw = Number(value);
-  return [send(key, dbc.valueTable.get(raw) ?? String(value)), send(key + "/raw", raw)];
+  return [send(key, enumLabel(dbc, raw)), send(key + RAW_SUFFIX, raw)];
 }
 
 /** Converts one JSONL line (a radio packet) into messages. Returns null for an unparseable line. */

@@ -12,6 +12,7 @@ import { LapSourceConfigs } from "../src/hub/controllers/LapController_Config";
 import { lapService } from "../src/hub/LapService";
 import { analyze, Sample } from "../src/shared/laps/LapEngine";
 import Log from "../src/shared/log/Log";
+import LoggableType from "../src/shared/log/LoggableType";
 import LapRenderer, { lapSummary } from "../src/shared/renderers/LapRenderer";
 
 function controllerFor(legacyMap: boolean, log = new Log()): any {
@@ -103,6 +104,40 @@ test("switching to Laps fills the table metric without changing the map colour",
   assert.equal(command.view, "laps");
   controller.view = "map";
   assert.equal(controller.getCommand().field, "");
+});
+
+test("the map and table show a field in its display unit, as Trackside does", () => {
+  const log = new Log();
+  const field = (key: string, unit: string, dbcUnit: string, value: number) => {
+    log.createBlankField(key, LoggableType.Number);
+    log.setMetadataString(key, JSON.stringify({ unit, dbcUnit, dbcSignal: key }));
+    for (let t = 0; t < 10; t++) log.putNumber(key, t, value);
+  };
+  for (let t = 0; t < 10; t++) {
+    log.putNumber("gps/latitude", t, -37 + t * 1e-5);
+    log.putNumber("gps/longitude", t, 145);
+  }
+  field("/can1/speed", "m/s", "km/h", 20 / 3.6);
+  field("/can1/temp", "K", "degC", 300.15);
+  field("/can1/charge", "1", "%", 0.37);
+  const controller = controllerFor(true, log);
+  lapService.invalidate();
+  const command = (map: string, table: string) => {
+    controller.mapField = map;
+    controller.tableField = table;
+    controller.view = "split";
+    return controller.getCommand();
+  };
+  let c = command("/can1/speed", "/can1/temp");
+  assert.equal(c.unit, "kph");
+  assert.ok(c.values.length > 0 && c.values.every((v: number) => Math.abs(v - 20) < 1e-9), "values in kph");
+  assert.equal(c.tableUnit, "°C");
+  assert.ok(
+    c.metrics.length === 0 || c.metrics.flat().every((v: number) => Number.isNaN(v) || Math.abs(v - 27) < 1e-9)
+  );
+  c = command("/can1/charge", "/can1/charge");
+  assert.equal(c.unit, "%");
+  assert.ok(c.values.every((v: number) => Math.abs(v - 37) < 1e-9));
 });
 
 test("the summary names the timing source and counts gates apart from sectors", () => {

@@ -6,6 +6,8 @@
 // at the root directory of this project.
 
 import { DBCDatabase, DBCSignal } from "../can/DBC";
+import { PUBLISHER_UNIT_NAMES } from "../can/PublisherUnits";
+import { ResolvedName, signalMetadata } from "../can/SignalCatalogue";
 
 /** Match qualified message/signal names, falling back to unambiguous signal names. */
 export function matchDBCChannel(name: string, databases: DBCDatabase[]): DBCSignal | undefined {
@@ -19,20 +21,31 @@ export function matchDBCChannel(name: string, databases: DBCDatabase[]): DBCSign
   if (qualified.length === 1) return qualified[0].signal;
   return matches.length === 1 ? matches[0].signal : undefined;
 }
+export function csvInputUnit(resolved: ResolvedName, unit?: string | null): string {
+  const dbcUnit = resolved.field?.signal.unit ?? "";
+  return unit || (resolved.isLivePath ? PUBLISHER_UNIT_NAMES[dbcUnit] ?? dbcUnit : dbcUnit);
+}
+
 export function csvChannelMetadata(
   name: string,
   unit: string | null | undefined,
   databases: DBCDatabase[],
-  sidecar: Record<string, Record<string, string>> = {}
+  sidecar: Record<string, Record<string, string>> = {},
+  resolved?: ResolvedName
 ) {
-  const signal = matchDBCChannel(name, databases);
+  const signal = resolved?.field?.signal ?? matchDBCChannel(name, databases);
   const suffix = name.split(/[./]/).slice(-2).join(".");
   const leaf = name.split(/[./]/).at(-1)!;
   const enumLabels =
     sidecar[name] ??
     sidecar[suffix] ??
     sidecar[leaf] ??
+    (signal ? sidecar[signal.name] : undefined) ??
     (signal?.valueTable ? Object.fromEntries(signal.valueTable) : undefined);
+  if (resolved?.field) {
+    const metadata = signalMetadata(resolved.field.message, resolved.field.signal, csvInputUnit(resolved, unit));
+    return { ...metadata, enumLabels, column: name };
+  }
   return {
     dbcSignal: signal?.name,
     comment: signal?.comment,

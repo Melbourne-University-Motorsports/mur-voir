@@ -11,6 +11,8 @@ import LoggableType from "../../../shared/log/LoggableType";
 import { setMetadata } from "../ImporterUtil";
 import { CandumpIndex, DATA_STRIDE, FLAG_EXTENDED } from "../can/Candump";
 import { BusDBCs, createCandumpImporter } from "../can/CandumpImporter";
+import { DBCSignal } from "../can/DBC";
+import { bmsKey, enumLabel, RAW_SUFFIX, resolveSignalName, signalMetadata, signalValue } from "../can/SignalCatalogue";
 import { Attachment, Channel, Group, MDF, rawValue, sample, timestamp } from "./MDF";
 
 /** `bus<id>_<name>.dbc`: a DBC snapshot for the bus whose CAN_DataFrame.BusChannel is <id>. */
@@ -35,7 +37,7 @@ export function busDBCsFromAttachments(attachments: Attachment[]): BusDBCs {
 /** Discover records once; engineering values and DBC signals are decoded on request. */
 export function createMDFImporter() {
   let log = new Log(false);
-  const fields = new Map<string, { group: Group; channel: Channel }>();
+  const fields = new Map<string, { group: Group; channel: Channel; signal?: DBCSignal; unit: string }>();
   const decoded = new Set<string>();
   const can = createCandumpImporter();
   let hasCAN = false;
@@ -101,21 +103,36 @@ export function createMDFImporter() {
       if (group.channels.some((c) => c.name.startsWith("CAN_"))) continue;
       for (const channel of group.channels) {
         if (channel.kind === 2 || channel.kind === 3) continue;
-        let key = group.name + "/" + channel.name;
+        const resolved = /^can\d+\./.test(channel.name) ? resolveSignalName(channel.name) : undefined;
+        const base =
+          resolved?.key ?? (/^lvb\d+\./.test(channel.name) ? bmsKey(channel.name) : group.name + "/" + channel.name);
+        const signal = resolved?.field?.signal;
+        const unit = channel.unit || signal?.unit || "";
+        let key = base;
         let suffix = 2;
-        while (fields.has(key)) key = group.name + "/" + channel.name + "_" + suffix++;
-        fields.set(key, { group, channel });
+        while (log.getType(key) !== null) key = base + "_" + suffix++;
+        const target = { group, channel, signal, unit };
+        fields.set(key, target);
         const type =
           channel.type === 10
             ? LoggableType.Raw
-            : channel.type >= 6 || [7, 8].includes(channel.conversion.type)
+            : channel.type >= 6 || signal?.valueTable || [7, 8].includes(channel.conversion.type)
             ? LoggableType.String
             : LoggableType.Number;
         log.createBlankField(key, type);
-        setMetadata(log, key, { unit: channel.unit, source: "ASAM MDF4", channel: channel.name, group: group.name });
-        if ([7, 8].includes(channel.conversion.type)) {
-          fields.set(key + "/raw", { group, channel });
-          log.createBlankField(key + "/raw", LoggableType.Number);
+        const metadata = {
+          unit,
+          source: "ASAM MDF4",
+          channel: channel.name,
+          group: group.name,
+          ...(resolved?.field ? signalMetadata(resolved.field.message, resolved.field.signal, unit) : {})
+        };
+        const hasRaw = signal?.valueTable || [7, 8].includes(channel.conversion.type);
+        setMetadata(log, key, hasRaw ? { ...metadata, unit: undefined } : metadata);
+        if (hasRaw) {
+          fields.set(key + RAW_SUFFIX, target);
+          log.createBlankField(key + RAW_SUFFIX, LoggableType.Number);
+          setMetadata(log, key + RAW_SUFFIX, metadata);
         }
       }
     }
@@ -126,16 +143,19 @@ export function createMDFImporter() {
     for (const key of keys) {
       const target = fields.get(key);
       if (!target || decoded.has(key)) continue;
-      const { group, channel } = target;
+      const { group, channel, signal, unit } = target;
       if (isEnnoidCellSignal(channel.name)) log.getField(key)?.retainAllSamples();
       for (const record of group.records) {
         const t = timestamp(group, record);
+        const raw = key.endsWith(RAW_SUFFIX);
         const value =
-          key.endsWith("/raw") && [7, 8].includes(channel.conversion.type)
+          (raw || signal?.valueTable) && [7, 8].includes(channel.conversion.type)
             ? rawValue(group.data, record, channel)
             : sample(group, channel, record);
-        if (typeof value === "number") log.putNumber(key, t, value);
-        else if (typeof value === "string") log.putString(key, t, value);
+        if (typeof value === "number") {
+          if (signal?.valueTable && !raw) log.putString(key, t, enumLabel(signal, value));
+          else log.putNumber(key, t, signal ? signalValue(signal, value, unit) : value);
+        } else if (typeof value === "string") log.putString(key, t, value);
         else log.putRaw(key, t, value.slice());
       }
       decoded.add(key);

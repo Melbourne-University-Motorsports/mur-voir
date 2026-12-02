@@ -37,15 +37,24 @@ for (const compression of [0, 1, 2])
 test("bus logging shares candump DBC decode", () => {
   const importer = createMDFImporter();
   const log = importer.start([fixture("bus.mf4")]);
-  const key = "INVERTER/INV_MotorSpeedRPM";
+  const key = "/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm";
   assert.ok(log.getFieldKeys().includes(key));
   assert.equal(log.getNumber(key, 0, 2)?.values.length, 0);
   importer.decode([key]);
-  assert.deepEqual(log.getNumber(key, 0, 2)?.values, [1000, 2000, 3000, 4000]);
-  importer.decode(["ECU/ECU_ECUState", "ECU/ECU_ECUState/raw", "DASH/DASH_WheelSpeedFL"]);
-  assert.deepEqual(log.getNumber("ECU/ECU_ECUState/raw", 0, 6)?.values, [0, 1, 2, 3]);
-  assert.equal(typeof log.getString("ECU/ECU_ECUState", 0, 6)?.values[0], "string");
-  assert.ok(log.getNumber("DASH/DASH_WheelSpeedFL", 0, 6)?.values.every(Number.isNaN));
+  assert.deepEqual(
+    log.getNumber(key, 0, 2)?.values,
+    [1000, 2000, 3000, 4000].map((rpm) => rpm * ((2 * Math.PI) / 60))
+  );
+  importer.decode([
+    "/vehicles/mur27/can0/ecu_status/ecu_ecustate",
+    "/vehicles/mur27/can0/ecu_status/ecu_ecustate/raw",
+    "/vehicles/mur27/can1/dashboard_wheelspeed/dash_wheelspeedfl"
+  ]);
+  assert.deepEqual(log.getNumber("/vehicles/mur27/can0/ecu_status/ecu_ecustate/raw", 0, 6)?.values, [0, 1, 2, 3]);
+  assert.equal(typeof log.getString("/vehicles/mur27/can0/ecu_status/ecu_ecustate", 0, 6)?.values[0], "string");
+  assert.ok(
+    log.getNumber("/vehicles/mur27/can1/dashboard_wheelspeed/dash_wheelspeedfl", 0, 6)?.values.every(Number.isNaN)
+  );
 });
 
 test("conversion functions", () => {

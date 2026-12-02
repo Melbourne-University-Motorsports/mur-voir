@@ -45,6 +45,7 @@ import { LiveDataSource, LiveDataSourceStatus } from "./dataSources/LiveDataSour
 import LiveDataTuner from "./dataSources/LiveDataTuner";
 import { getLiveSource, getLiveSourceInfo } from "./dataSources/LiveSourceRegistry";
 import { LiveStatusProvider } from "./dataSources/LiveStatus";
+import { migrateSignalKeys } from "./dataSources/can/LegacyKeys";
 
 // Constants
 const STATE_SAVE_PERIOD_MS = 250;
@@ -331,8 +332,9 @@ function saveState(): HubState {
 
 /** Restores to the provided state. */
 function restoreState(state: HubState) {
-  window.sidebar.restoreState(state.sidebar);
-  window.tabs.restoreState(state.tabs);
+  const current = migrateSignalKeys(state);
+  window.sidebar.restoreState(current.sidebar);
+  window.tabs.restoreState(current.tabs);
 }
 
 // Input and catalogue remaps can both change the saved layout.

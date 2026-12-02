@@ -30,18 +30,10 @@ import type {
 } from "../../../shared/mur/contract";
 import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
 import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../LiveStatus";
+import { LiveClock, SessionTimeBase } from "../SessionTime";
 import { SampleDeduplicator } from "./MURDedup";
-import {
-  createField,
-  deleteField,
-  getLayoutSignature,
-  getMetadataString,
-  keyToPath,
-  pathToKey,
-  writeValue
-} from "./MURLogAdapter";
+import { createField, deleteField, getLayoutSignature, keyToPath, pathToKey, writeValue } from "./MURLogAdapter";
 import { SegmentTracker } from "./MURSegments";
-import { LiveClock, SessionTimeBase } from "./MURTime";
 
 const API_VERSION = 1;
 const SUBSCRIPTION_ID = "mur-voir-active";
@@ -302,10 +294,6 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     this.descriptors.set(descriptor.path, descriptor);
     this.layouts.set(descriptor.path, layout);
     createField(this.log, descriptor);
-    const metadata = getMetadataString(descriptor);
-    if (this.log.getMetadataString("/" + descriptor.path) !== metadata) {
-      this.log.setMetadataString("/" + descriptor.path, metadata);
-    }
   }
 
   private handleSample(sample: TelemetrySample, now: number) {
