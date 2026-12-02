@@ -64,7 +64,7 @@ export default class VideoController implements TabController {
 
     // Source selection
     this.LOCAL_SOURCE.addEventListener("click", () => {
-      window.sendMainMessage("select-video", { uuid: this.UUID });
+      window.sendHubMessage("select-video", { uuid: this.UUID });
     });
 
     // Lock buttons

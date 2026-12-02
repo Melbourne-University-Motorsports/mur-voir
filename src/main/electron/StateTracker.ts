@@ -7,8 +7,10 @@
 
 import { app, BrowserWindow, screen } from "electron";
 import fs from "fs";
-import jsonfile from "jsonfile";
+import { HubState } from "../../shared/HubState";
 import { getAllTabTypes } from "../../shared/TabType";
+import { LayoutSatellite, WindowBounds } from "../common/layouts";
+import { readSavedState, writeSavedState } from "../common/state";
 import {
   HUB_DEFAULT_HEIGHT,
   HUB_DEFAULT_WIDTH,
@@ -16,6 +18,7 @@ import {
   SATELLITE_DEFAULT_WIDTH,
   STATE_FILENAME
 } from "./ElectronConstants";
+import { electronStore } from "./electronStore";
 
 export default class StateTracker {
   private SAVE_PERIOD_MS = 1000;
@@ -51,48 +54,52 @@ export default class StateTracker {
     if (state.hubs.length === 0) return;
     const serialized = JSON.stringify(state);
     if (serialized === this.lastSaved) return;
-    jsonfile.writeFileSync(STATE_FILENAME, state);
+    writeSavedState(electronStore, state.hubs, state.satellites);
     this.lastSaved = serialized;
   }
 
   /** Reads the full application state based on the saved file. */
   getSavedApplicationState(allowReset = true): ApplicationState | null {
-    if (fs.existsSync(STATE_FILENAME)) {
-      try {
-        let state: ApplicationState = jsonfile.readFileSync(STATE_FILENAME);
-        state.satellites = state.satellites.filter((satellite) => getAllTabTypes().includes(satellite.state.type));
-        [...state.hubs, ...state.satellites].forEach((window, index) => {
-          if (allowReset) {
-            let reset = !screen
-              .getAllDisplays()
-              .some(
-                (display) =>
-                  window.x >= display.bounds.x &&
-                  window.y >= display.bounds.y &&
-                  window.x + window.width <= display.bounds.x + display.bounds.width &&
-                  window.y + window.height <= display.bounds.y + display.bounds.height
-              );
-            if (reset) {
-              const primaryBounds = screen.getPrimaryDisplay().bounds;
-              const isHub = index < state.hubs.length;
-              const defaultWidth = isHub ? HUB_DEFAULT_WIDTH : SATELLITE_DEFAULT_WIDTH;
-              const defaultHeight = isHub ? HUB_DEFAULT_HEIGHT : SATELLITE_DEFAULT_HEIGHT;
-              window.x = primaryBounds.x + primaryBounds.width / 2 - defaultWidth / 2;
-              window.y = primaryBounds.y + primaryBounds.height / 2 - defaultHeight / 2;
-              window.width = defaultWidth;
-              window.height = defaultHeight;
-            }
-          }
-        });
-        return state;
-      } catch (e) {
-        console.error("Unable to load state. Reverting to default settings.", e);
-        fs.copyFileSync(STATE_FILENAME, STATE_FILENAME.slice(0, -5) + "-corrupted.json");
-        return null;
-      }
-    } else {
+    if (!fs.existsSync(STATE_FILENAME)) return null;
+    const saved = readSavedState(electronStore);
+    if (saved === null || "error" in saved) {
+      console.error("Unable to load state. Reverting to default settings.", saved?.error);
+      fs.copyFileSync(STATE_FILENAME, STATE_FILENAME.slice(0, -5) + "-corrupted.json");
       return null;
     }
+    // A window keeps its place when it is fully on a display. Otherwise, or with no place saved, it is centred.
+    // Without a reset (the constructor, before the app is ready and the screen can be read) windows stay as saved.
+    const placed = (isHub: boolean, window: Partial<WindowBounds>): WindowBounds => {
+      const { x, y, width, height } = window;
+      if (!allowReset) return { x: x ?? 0, y: y ?? 0, width: width ?? 0, height: height ?? 0 };
+      if (x !== undefined && y !== undefined && width !== undefined && height !== undefined) {
+        const visible = screen
+          .getAllDisplays()
+          .some(
+            (display) =>
+              x >= display.bounds.x &&
+              y >= display.bounds.y &&
+              x + width <= display.bounds.x + display.bounds.width &&
+              y + height <= display.bounds.y + display.bounds.height
+          );
+        if (visible) return { x, y, width, height };
+      }
+      const primaryBounds = screen.getPrimaryDisplay().bounds;
+      const defaultWidth = isHub ? HUB_DEFAULT_WIDTH : SATELLITE_DEFAULT_WIDTH;
+      const defaultHeight = isHub ? HUB_DEFAULT_HEIGHT : SATELLITE_DEFAULT_HEIGHT;
+      return {
+        x: primaryBounds.x + primaryBounds.width / 2 - defaultWidth / 2,
+        y: primaryBounds.y + primaryBounds.height / 2 - defaultHeight / 2,
+        width: defaultWidth,
+        height: defaultHeight
+      };
+    };
+    return {
+      hubs: saved.hubs.map((hub) => ({ ...hub, ...placed(true, hub) })),
+      satellites: saved.satellites
+        .filter((satellite) => satellite.state.type !== null && getAllTabTypes().includes(satellite.state.type))
+        .map((satellite) => ({ ...satellite, ...placed(false, satellite) }))
+    };
   }
 
   /** Returns the full application state. */
@@ -146,15 +153,6 @@ export default class StateTracker {
 
 export type ApplicationState = { hubs: WindowState[]; satellites: SatelliteWindowState[] };
 
-export type WindowState = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  state: any;
-};
+export type WindowState = WindowBounds & { state: HubState };
 
-export type SatelliteWindowState = WindowState & {
-  uuid: string;
-  hubIndex?: number;
-};
+export type SatelliteWindowState = WindowBounds & Omit<LayoutSatellite, keyof WindowBounds>;

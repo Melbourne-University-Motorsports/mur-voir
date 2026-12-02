@@ -249,7 +249,7 @@ export default class Tabs {
           event.clientY >= rect.top &&
           event.clientY <= rect.bottom
         ) {
-          window.sendMainMessage("ask-rename-tab", {
+          window.sendHubMessage("ask-rename-tab", {
             index: index,
             name:
               this.tabList[index].title === ""
@@ -284,7 +284,7 @@ export default class Tabs {
     this.POPUP_BUTTON.addEventListener("click", () => this.newSatellite());
     this.ADD_BUTTON.addEventListener("click", () => {
       const rect = this.ADD_BUTTON.getBoundingClientRect();
-      window.sendMainMessage("ask-new-tab", {
+      window.sendHubMessage("ask-new-tab", {
         x: rect.x,
         y: rect.y,
         width: rect.width,
@@ -410,7 +410,7 @@ export default class Tabs {
     resized.observe(this.TAB_STRIP);
     this.OVERFLOW_BUTTON.addEventListener("click", () => {
       const rect = this.OVERFLOW_BUTTON.getBoundingClientRect();
-      window.sendMainMessage("ask-tab-list", {
+      window.sendHubMessage("ask-tab-list", {
         rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
         // The docs tab is only an icon in the bar, which would be a blank menu row. A tab the bar hides (the docs
         // tab on a phone) is null, so the list leaves it out and keeps the other tabs' indices.
@@ -795,7 +795,7 @@ export default class Tabs {
     }
     const revision = this.SATELLITE_SESSION + ":" + (++this.satelliteRevision).toString();
     this.satelliteSends.set(uuid, { time: now, title, command: saved, revision });
-    window.sendMainMessage("update-satellite", { uuid, title, revision, ...update });
+    window.sendHubMessage("update-satellite", { uuid, title, revision, ...update });
   }
 
   /** Whether a tab draws laps, so it needs the lap service's fields. */
@@ -1090,7 +1090,7 @@ export default class Tabs {
   /** Create new sallite for current tab. */
   newSatellite() {
     if (this.selectedTab >= 0) {
-      window.sendMainMessage("create-satellite", {
+      window.sendHubMessage("create-satellite", {
         uuid: this.tabList[this.selectedTab].controller.UUID,
         type: this.tabList[this.selectedTab].type
       });

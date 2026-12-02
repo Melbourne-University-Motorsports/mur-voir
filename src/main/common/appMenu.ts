@@ -12,6 +12,7 @@ import { DEFAULT_LAYOUTS } from "../../shared/DefaultLayouts";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
 import { MainToHub } from "../../shared/MainMessages";
 import { MessageSender } from "../../shared/NamedMessage";
+import TabType, { getTabAccelerator } from "../../shared/TabType";
 import { GITHUB_REPOSITORY } from "../github";
 import { MenuItemEntry } from "./menus";
 
@@ -66,6 +67,12 @@ export interface AppMenuContext {
   run(command: AppCommand): void;
   selectLiveSource(id: string): void;
   openLink(url: string): void;
+}
+
+/** How Lite shows a New Tab shortcut ("⌥ G"), or "" for a tab type with none (its accelerator is a bare "Alt+"). */
+export function liteTabShortcut(type: TabType): string {
+  const key = getTabAccelerator(type).replace("Alt+", "");
+  return key === "" ? "" : "\u2325 " + key;
 }
 
 /** The live source the preferences pick, falling back to MUR Telemetry, then the first source. */

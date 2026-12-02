@@ -299,9 +299,13 @@ export interface MainToSourceListHelp {
 declare global {
   interface Window {
     /**
-     * Sends a message to the main process. Hubs and pop-outs share the renderers, so this accepts either page's
-     * messages; each page assigns its own sender, and each main process handles its own page's map.
+     * Sends a message the hub and the pop-outs both send, for the renderers they share. Each page assigns its own
+     * sender, so the main process gets the message in its own page's map.
      */
-    sendMainMessage: MessageSender<HubToMain> & MessageSender<SatelliteToMain>;
+    sendMainMessage: MessageSender<RendererToMain>;
+    /** The hub page's sender: only the hub's messages. Set by hub.ts. */
+    sendHubMessage: MessageSender<HubToMain>;
+    /** A pop-out page's sender: only a pop-out's messages. Set by satellite.ts. */
+    sendSatelliteMessage: MessageSender<SatelliteToMain>;
   }
 }

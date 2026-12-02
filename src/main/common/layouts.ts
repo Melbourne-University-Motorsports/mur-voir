@@ -39,9 +39,25 @@ export function singleHubLayout(version: string, state: HubState): LayoutFile {
   return { version, hubs: [{ state }], satellites: [] };
 }
 
-function isHubState(value: unknown): value is HubState {
-  const state = value as HubState | null;
-  return typeof state === "object" && state !== null && Array.isArray(state?.tabs?.tabs);
+/**
+ * Whether a value has the shape of a hub's saved state. The hub reads the sidebar's width and expanded fields and
+ * each tab's type when it restores, so a file missing them is refused here instead of throwing there.
+ */
+export function isHubState(value: unknown): value is HubState {
+  const state = value as Partial<HubState> | null;
+  if (typeof state !== "object" || state === null) return false;
+  const { sidebar, tabs } = state;
+  return (
+    typeof sidebar === "object" &&
+    sidebar !== null &&
+    typeof sidebar.width === "number" &&
+    Array.isArray(sidebar.expanded) &&
+    typeof tabs === "object" &&
+    tabs !== null &&
+    typeof tabs.selected === "number" &&
+    Array.isArray(tabs.tabs) &&
+    tabs.tabs.every((tab) => typeof tab === "object" && tab !== null && typeof tab.type === "number")
+  );
 }
 
 /**

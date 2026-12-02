@@ -121,12 +121,14 @@ function updateVisualizer() {
   }
 }
 
-window.sendMainMessage = (name: string, data?: unknown) => {
+window.sendSatelliteMessage = (name: string, data?: unknown) => {
   messagePort?.postMessage({ name, data });
 };
+// The renderers a pop-out shares with the hub send through this
+window.sendMainMessage = window.sendSatelliteMessage;
 
 window.addEventListener("sector-zoom", (event) => {
-  window.sendMainMessage("sector-zoom", (event as CustomEvent).detail);
+  window.sendSatelliteMessage("sector-zoom", (event as CustomEvent).detail);
 });
 
 window.addEventListener("message", (event) => {
@@ -195,7 +197,7 @@ window.addEventListener("message", (event) => {
             // Update table range
             if (type === TabType.Table) {
               let tableRenderer = renderer as TableRenderer;
-              window.sendMainMessage("add-table-range", {
+              window.sendSatelliteMessage("add-table-range", {
                 uuid: tableRenderer.UUID,
                 range: tableRenderer.getTimestampRange()
               });
@@ -239,14 +241,14 @@ function processAspectRatio(aspectRatio: number | null) {
       if (aspectRatio > MAX_ASPECT_RATIO) aspectRatio = MAX_ASPECT_RATIO;
       if (aspectRatio < 1 / MAX_ASPECT_RATIO) aspectRatio = 1 / MAX_ASPECT_RATIO;
     }
-    window.sendMainMessage("set-aspect-ratio", { aspectRatio, lock: type !== TabType.Field2d });
+    window.sendSatelliteMessage("set-aspect-ratio", { aspectRatio, lock: type !== TabType.Field2d });
   }
 }
 
 window.addEventListener("beforeunload", () => {
   if (type === TabType.Table) {
     let tableRenderer = renderer as TableRenderer;
-    window.sendMainMessage("add-table-range", {
+    window.sendSatelliteMessage("add-table-range", {
       uuid: tableRenderer.UUID,
       range: null
     });
@@ -292,7 +294,7 @@ function scheduleSaveState() {
     const serialized = JSON.stringify(state);
     if (serialized === lastSavedState) return;
     lastSavedState = serialized;
-    window.sendMainMessage("save-state", state);
+    window.sendSatelliteMessage("save-state", state);
   }, SAVE_PERIOD_MS);
 }
 for (const event of ["pointerup", "wheel", "keyup", "resize", "change"]) {
@@ -311,7 +313,7 @@ class MockSelection implements Selection {
   }
 
   setHoveredTime(value: number | null): void {
-    window.sendMainMessage("call-selection-setter", { name: "setHoveredTime", args: [value] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "setHoveredTime", args: [value] });
   }
 
   getSelectedTime(): number | null {
@@ -319,39 +321,39 @@ class MockSelection implements Selection {
   }
 
   setSelectedTime(time: number): void {
-    window.sendMainMessage("call-selection-setter", { name: "setSelectedTime", args: [time] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "setSelectedTime", args: [time] });
   }
 
   goIdle(): void {
-    window.sendMainMessage("call-selection-setter", { name: "goIdle", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "goIdle", args: [] });
   }
 
   play(): void {
-    window.sendMainMessage("call-selection-setter", { name: "play", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "play", args: [] });
   }
 
   pause(): void {
-    window.sendMainMessage("call-selection-setter", { name: "pause", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "pause", args: [] });
   }
 
   togglePlayback(): void {
-    window.sendMainMessage("call-selection-setter", { name: "togglePlayback", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "togglePlayback", args: [] });
   }
 
   lock(): void {
-    window.sendMainMessage("call-selection-setter", { name: "lock", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "lock", args: [] });
   }
 
   unlock(): void {
-    window.sendMainMessage("call-selection-setter", { name: "unlock", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "unlock", args: [] });
   }
 
   toggleLock(): void {
-    window.sendMainMessage("call-selection-setter", { name: "toggleLock", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "toggleLock", args: [] });
   }
 
   stepCycle(isForward: boolean): void {
-    window.sendMainMessage("call-selection-setter", { name: "stepCycle", args: [isForward] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "stepCycle", args: [isForward] });
   }
 
   setLiveConnected(timeSupplier: () => number): void {
@@ -382,7 +384,7 @@ class MockSelection implements Selection {
   }
 
   setGrabZoomRange(range: [number, number] | null) {
-    window.sendMainMessage("call-selection-setter", { name: "setGrabZoomRange", args: [range] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "setGrabZoomRange", args: [range] });
   }
 
   getGrabZoomRange(): [number, number] | null {
@@ -390,7 +392,7 @@ class MockSelection implements Selection {
   }
 
   finishGrabZoom() {
-    window.sendMainMessage("call-selection-setter", { name: "finishGrabZoom" });
+    window.sendSatelliteMessage("call-selection-setter", { name: "finishGrabZoom" });
   }
 
   getTimelineRange(): [number, number] {
@@ -406,7 +408,7 @@ class MockSelection implements Selection {
   }
 
   applyTimelineScroll(dx: number, dy: number, widthPixels: number): void {
-    window.sendMainMessage("call-selection-setter", { name: "applyTimelineScroll", args: [dx, dy, widthPixels] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "applyTimelineScroll", args: [dx, dy, widthPixels] });
   }
 }
 

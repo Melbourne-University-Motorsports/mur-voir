@@ -280,7 +280,7 @@ export default class SourceList {
       "click",
       () => {
         let rect = this.CLEAR_BUTTON.getBoundingClientRect();
-        window.sendMainMessage("source-list-clear-prompt", {
+        window.sendHubMessage("source-list-clear-prompt", {
           uuid: this.UUID,
           rect: {
             x: rect.x,
@@ -299,7 +299,7 @@ export default class SourceList {
     this.HELP_BUTTON.addEventListener(
       "click",
       () => {
-        window.sendMainMessage("source-list-help", this.config);
+        window.sendHubMessage("source-list-help", this.config);
       },
       { signal: this.events.signal }
     );
@@ -1069,7 +1069,7 @@ export default class SourceList {
     let typeNameElement = item.getElementsByClassName("type-name")[0] as HTMLElement;
     let promptType = (rect: ButtonRect) => {
       let index = Array.from(this.LIST.children).indexOf(item);
-      window.sendMainMessage("source-list-type-prompt", {
+      window.sendHubMessage("source-list-type-prompt", {
         uuid: this.UUID,
         config: this.config,
         state: this.state[index],
