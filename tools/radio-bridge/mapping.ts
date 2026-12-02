@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { enumLabel, RAW_SUFFIX, resolveSampleName } from "../../src/hub/dataSources/can/SignalCatalogue";
+import { enumLabel, RAW_SUFFIX, resolveSampleName, signalValue } from "../../src/hub/dataSources/can/SignalCatalogue";
 import { mqttTimestamp } from "../../src/hub/dataSources/mqtt/MQTTPayload";
 
 /**
@@ -49,7 +49,10 @@ export function sampleToMessages(sample: any): BridgeMessage[] {
     payload: JSON.stringify({ t, v })
   });
   if (!dbc) return [send(key, value)];
-  if (dbc.valueTable === null) return typeof value === "number" ? [send(key, value)] : [];
+  if (dbc.valueTable === null) {
+    const unit = typeof sample.unit === "string" && sample.unit !== "" ? sample.unit : dbc.unit;
+    return typeof value === "number" ? [send(key, signalValue(dbc, value, unit))] : [];
+  }
   const raw = Number(value);
   return [send(key, enumLabel(dbc, raw)), send(key + RAW_SUFFIX, raw)];
 }

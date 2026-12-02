@@ -13,7 +13,7 @@
 // | int64        | Number (values beyond 2^53 lose precision)                 |                  |
 // | bool         | Boolean                                                    |                  |
 // | string       | String                                                     |                  |
-// | enum         | String holding the label from `enum_values` (else the int) |                  |
+// | enum         | String label with a Number child at `/raw`                 |                  |
 // | vector3      | children x/y/z                                             | Translation3d    |
 // | quaternion   | children q/w, q/x, q/y, q/z                                | Rotation3d       |
 // | pose3        | children translation/{x,y,z}, rotation/q/{w,x,y,z}         | Pose3d           |
@@ -29,7 +29,8 @@
 import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
 import type { ConeArray, Pose3, Quaternion, SignalDescriptor, Trajectory, Vector3 } from "../../../shared/mur/contract";
-import { isLiveSentinel, liveDbcComment, liveDbcUnit } from "./LiveSentinels";
+import { enumLabel, RAW_SUFFIX } from "../can/SignalCatalogue";
+import { bundledSignal, isLiveSentinel, liveDbcComment, liveDbcUnit } from "./LiveSentinels";
 
 /** Converts a catalogue path to a Log key. */
 export function pathToKey(path: string): string {
@@ -96,7 +97,7 @@ export function getMetadataString(descriptor: SignalDescriptor): string {
     description: descriptor.description,
     source: descriptor.source
   };
-  if (descriptor.unit !== null && descriptor.unit !== "") {
+  if (descriptor.type !== "enum" && descriptor.unit !== null && descriptor.unit !== "") {
     metadata.unit = UNIT_ALIASES[descriptor.unit] ?? descriptor.unit;
   }
   if (descriptor.dbc?.signal) metadata.dbcSignal = descriptor.dbc.signal;
@@ -138,7 +139,15 @@ export function createField(log: Log, descriptor: SignalDescriptor) {
     log.setStructuredType(key, structuredType);
     log.setGeneratedParent(key);
   }
-  log.setMetadataString(key, getMetadataString(descriptor));
+  const metadata = getMetadataString(descriptor);
+  if (descriptor.type === "enum") {
+    log.setMetadataString(key, metadata);
+    log.createBlankField(key + RAW_SUFFIX, LoggableType.Number);
+    const unit = bundledSignal(descriptor)?.unit ?? descriptor.unit;
+    log.setMetadataString(key + RAW_SUFFIX, JSON.stringify({ ...JSON.parse(metadata), unit: unit || undefined }));
+  } else {
+    log.setMetadataString(key, metadata);
+  }
 }
 
 /** Deletes a field and all of its generated children. */
@@ -173,9 +182,10 @@ export function writeValue(log: Log, descriptor: SignalDescriptor, timestamp: nu
       log.putString(key, timestamp, value);
       return true;
     case "enum": {
-      if (typeof value !== "number" && typeof value !== "string") return false;
-      const label = descriptor.enum_values?.[String(value)];
-      log.putString(key, timestamp, label ?? `Unknown (${value})`);
+      const raw = parseInt64Number(value);
+      if (raw === null) return false;
+      log.putString(key, timestamp, enumLabel(bundledSignal(descriptor), raw, descriptor.enum_values));
+      log.putNumber(key + RAW_SUFFIX, timestamp, raw, true);
       return true;
     }
     case "vector3":

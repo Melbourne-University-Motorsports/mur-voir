@@ -353,10 +353,6 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     this.descriptors.set(descriptor.path, descriptor);
     this.layouts.set(descriptor.path, layout);
     createField(this.log, descriptor);
-    const metadata = getMetadataString(descriptor);
-    if (this.log.getMetadataString("/" + descriptor.path) !== metadata) {
-      this.log.setMetadataString("/" + descriptor.path, metadata);
-    }
   }
 
   private handleSample(sample: TelemetrySample, now: number) {

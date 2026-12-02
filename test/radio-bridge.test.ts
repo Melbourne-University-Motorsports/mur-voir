@@ -82,7 +82,7 @@ test("CAN samples map to catalogue key topics with exact nanoseconds", () => {
   assert.equal(packet.runId, "r1");
   assert.equal(packet.messages.length, 1);
   assert.equal(packet.messages[0].topic, "mur/signal/vehicles/mur27/can0/pedal_status/pedal_position1");
-  assert.deepEqual(JSON.parse(packet.messages[0].payload), { t: "1793337911758980001", v: 50 });
+  assert.deepEqual(JSON.parse(packet.messages[0].payload), { t: "1793337911758980001", v: 0.5 });
 });
 
 test("a bus that lacks the message doesn't change the path, and BMS values take their live path", () => {
@@ -119,7 +119,7 @@ test("truncate and refill clears a pending fragment even if size grows", async (
   assert.deepEqual(resets, ["truncated"]);
 });
 
-test("bridge messages decode with the existing MQTT direct mapping and DBC units", () => {
+test("bridge messages decode with the MQTT direct mapping and publisher units", () => {
   const packet = lineToPacket(
     '{"samples":[{"time":1793337911758980001,"signal":"can0.Pedal_Status.PEDAL_Position1","value":50}]}'
   )!;
@@ -130,8 +130,10 @@ test("bridge messages decode with the existing MQTT direct mapping and DBC units
       timestampPrefix: false
     })
   );
-  assert.deepEqual(decoded, [
-    { path: "/vehicles/mur27/can0/pedal_status/pedal_position1", value: 50, tNs: "1793337911758980001" }
-  ]);
-  assert.equal(bundledCatalogue().metadata(decoded[0].path)?.unit, "%");
+  assert.deepEqual(
+    decoded.map(({ path, value, tNs }) => ({ path, value, tNs })),
+    [{ path: "/vehicles/mur27/can0/pedal_status/pedal_position1", value: 0.5, tNs: "1793337911758980001" }]
+  );
+  assert.equal(bundledCatalogue().metadata(decoded[0].path)?.unit, "1");
+  assert.equal(decoded[0].metadata?.unit, "1");
 });

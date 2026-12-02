@@ -9,7 +9,7 @@ import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
 import { runLazyWorker, sendProgress, setMetadata } from "../ImporterUtil";
 import { DBCSignal } from "../can/DBC";
-import { enumLabel, RAW_SUFFIX, resolveSampleName, signalMetadata } from "../can/SignalCatalogue";
+import { enumLabel, RAW_SUFFIX, resolveSampleName, signalMetadata, signalValue } from "../can/SignalCatalogue";
 
 /**
  * Base-station JSONL importer. Each line is one radio packet:
@@ -22,6 +22,7 @@ import { enumLabel, RAW_SUFFIX, resolveSampleName, signalMetadata } from "../can
 let log = new Log(false);
 const samples = new Map<string, { times: number[]; values: (number | string | boolean)[] }>();
 const enumSignals = new Map<string, DBCSignal>(); // Label key → signal
+const numericSignals = new Map<string, { signal: DBCSignal; unit: string }>();
 const decoded = new Set<string>();
 
 runLazyWorker(start, decode, () => log);
@@ -92,9 +93,9 @@ function start(files: (Uint8Array | null)[]): Log {
 function createField(signal: string, unit: string, firstValue: unknown): string {
   const { key, field: dbc } = resolveSampleName(signal);
   if (dbc !== undefined) {
+    unit ||= dbc.signal.unit;
     const metadata = {
-      ...signalMetadata(dbc.message, dbc.signal),
-      unit: unit || dbc.signal.unit,
+      ...signalMetadata(dbc.message, dbc.signal, unit),
       bus: signal.split(".")[0],
       signal: signal
     };
@@ -106,6 +107,7 @@ function createField(signal: string, unit: string, firstValue: unknown): string 
       enumSignals.set(key, dbc.signal);
       samples.set(key + RAW_SUFFIX, { times: [], values: [] }); // Filled at decode time
     } else {
+      numericSignals.set(key, { signal: dbc.signal, unit });
       log.createBlankField(key, LoggableType.Number);
       setMetadata(log, key, metadata);
     }
@@ -135,6 +137,7 @@ function decode(keys: string[]): string[] {
     if (series === undefined) return;
     const enumSignal = enumSignals.get(key);
     const type = log.getType(key);
+    const numeric = numericSignals.get(key);
     for (let i = 0; i < series.times.length; i++) {
       const value = series.values[i];
       const time = series.times[i];
@@ -143,7 +146,8 @@ function decode(keys: string[]): string[] {
         log.putString(key, time, enumLabel(enumSignal, raw));
         log.putNumber(key + RAW_SUFFIX, time, raw);
       } else if (type === LoggableType.Number) {
-        log.putNumber(key, time, value === null ? NaN : Number(value));
+        const number = value === null ? NaN : Number(value);
+        log.putNumber(key, time, numeric ? signalValue(numeric.signal, number, numeric.unit) : number);
       } else if (type === LoggableType.Boolean) {
         log.putBoolean(key, time, Boolean(value));
       } else {

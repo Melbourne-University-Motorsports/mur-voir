@@ -7,7 +7,7 @@
 
 import { reportOnce } from "../../../shared/report";
 import { decodeCANFrame, LiveValue } from "../can/CANFrame";
-import { resolveSignalName } from "../can/SignalCatalogue";
+import { enumLabel, RAW_SUFFIX, resolveSignalName, signalMetadata, signalValue } from "../can/SignalCatalogue";
 import { MQTTSettings } from "./MQTTConfig";
 
 /** Integer strings preserve Unix nanoseconds exactly; numeric seconds may include a fraction. */
@@ -28,7 +28,31 @@ const clean = (s: string) => s.replace(/^\/+|\/+$/g, "");
 export function parseMQTTPayload(topic: string, bytes: Uint8Array, settings: MQTTSettings): LiveValue[] {
   if (settings.mode === "raw-can") return decodeMQTTCAN(bytes, settings.timestampPrefix);
   // A topic that names a CAN signal lands on the catalogue's field.
-  return parseTopic(topic, bytes, settings).map((v) => ({ ...v, path: resolveSignalName(v.path)?.key ?? v.path }));
+  return parseTopic(topic, bytes, settings).flatMap((sample) => {
+    const resolved = resolveSignalName(sample.path);
+    if (!resolved) return [sample];
+    const { key: path, field, isLivePath } = resolved;
+    if (!field) return [{ ...sample, path }];
+    const { signal, message } = field;
+    const metadata = signalMetadata(message, signal);
+    const { value, tNs } = sample;
+    if (signal.valueTable && !path.endsWith(RAW_SUFFIX)) {
+      const label = { path, value, tNs, metadata: { ...metadata, unit: undefined } };
+      if (typeof value !== "number") return [label];
+      return [
+        { ...label, value: enumLabel(signal, value) },
+        { path: path + RAW_SUFFIX, value, tNs, metadata }
+      ];
+    }
+    return [
+      {
+        path,
+        tNs,
+        metadata,
+        value: !isLivePath && typeof value === "number" ? signalValue(signal, value) : value
+      }
+    ];
+  });
 }
 function parseTopic(topic: string, bytes: Uint8Array, settings: MQTTSettings): LiveValue[] {
   const prefix = settings.topic
