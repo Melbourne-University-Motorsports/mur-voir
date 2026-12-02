@@ -214,6 +214,7 @@ export function todayIn(timeZone = "Australia/Melbourne", now = new Date()): str
       now
     );
   } catch {
+    // Expected for a time zone Intl does not know. Use the local date.
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   }

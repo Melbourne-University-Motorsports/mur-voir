@@ -135,6 +135,7 @@ export default class RadioSource extends LiveDataSource implements LiveStatusPro
       if (port === null && userAction)
         port = await serial.requestPort({ filters: RADIO_USB_VENDORS.map((usbVendorId) => ({ usbVendorId })) });
     } catch {
+      // Expected when no radio is chosen.
       port = null;
     }
     if (this.stopped()) return;
@@ -156,6 +157,7 @@ export default class RadioSource extends LiveDataSource implements LiveStatusPro
         return;
       }
       if (this.stopped()) {
+        // Already stopped, so a failed close changes nothing.
         await port.close().catch(() => {});
         return;
       }
@@ -219,10 +221,14 @@ export default class RadioSource extends LiveDataSource implements LiveStatusPro
     this.port = null;
     try {
       await this.reader?.cancel();
-    } catch {}
+    } catch {
+      // Expected when the radio is already gone.
+    }
     try {
       await port?.close();
-    } catch {}
+    } catch {
+      // Expected when the port is already closed.
+    }
   }
 
   private markConnected() {

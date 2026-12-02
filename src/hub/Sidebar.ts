@@ -1122,6 +1122,7 @@ export default class Sidebar {
             .map((key) => key + ": " + metadataParsed[key])
             .join("\n");
         } catch {
+          // Expected for metadata that isn't JSON. Show it as written.
           label.title = metadata;
         }
       };

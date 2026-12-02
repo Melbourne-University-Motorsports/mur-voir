@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import ExportOptions from "./shared/ExportOptions";
+import { bindPopupButtons, connectPopup } from "./shared/popup";
 
 const HELP_URL = "https://docs.advantagescope.org/more-features/export/#options";
 
@@ -15,33 +16,13 @@ const SAMPLING_MODE_AKIT = SAMPLING_MODE.children[2] as HTMLOptionElement;
 const SAMPLING_PERIOD = document.getElementById("samplingPeriod") as HTMLInputElement;
 const PREFIXES = document.getElementById("prefixes") as HTMLInputElement;
 const INCLUDE_GENERATED = document.getElementById("includeGenerated") as HTMLInputElement;
-const EXIT_BUTTON = document.getElementById("exit") as HTMLInputElement;
-const CONFIRM_BUTTON = document.getElementById("confirm") as HTMLInputElement;
 const HELP_BUTTON = document.getElementsByClassName("help-div")[0].firstElementChild as HTMLElement;
 
-window.addEventListener("message", (event) => {
-  if (event.data === "port") {
-    let messagePort = event.ports[0];
-    messagePort.onmessage = (event) => {
-      if (typeof event.data === "object") {
-        // Update button focus
-        if ("isFocused" in event.data) {
-          Array.from(document.getElementsByTagName("button")).forEach((button) => {
-            if (event.data.isFocused) {
-              button.classList.remove("blurred");
-            } else {
-              button.classList.add("blurred");
-            }
-          });
-        }
-
-        if ("supportsAkit" in event.data) {
-          let supportsAkit: boolean = event.data.supportsAkit;
-          SAMPLING_MODE_AKIT.disabled = !supportsAkit;
-        }
-      }
-    };
-
+connectPopup<{ supportsAkit?: boolean }>(
+  (data) => {
+    if (data.supportsAkit !== undefined) SAMPLING_MODE_AKIT.disabled = !data.supportsAkit;
+  },
+  (messagePort) => {
     // Close function
     function confirm() {
       let format: "csv-table" | "csv-list" | "wpilog" | "mcap" = "csv-table";
@@ -79,18 +60,11 @@ window.addEventListener("message", (event) => {
       }
     });
 
-    // Set up exit triggers
-    EXIT_BUTTON.addEventListener("click", () => {
-      messagePort.postMessage(null);
-    });
-    CONFIRM_BUTTON.addEventListener("click", confirm);
-    window.addEventListener("keydown", (event) => {
-      if (event.code === "Enter") confirm();
-    });
+    bindPopupButtons(confirm, () => messagePort.postMessage(null));
 
     // Help button
     HELP_BUTTON.addEventListener("click", () => {
       messagePort.postMessage(HELP_URL);
     });
   }
-});
+);

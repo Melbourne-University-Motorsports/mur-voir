@@ -63,7 +63,9 @@ export class VideoProcessor {
           resolve();
         });
       });
-    } catch {}
+    } catch {
+      // Expected without a system FFmpeg. The bundled download follows.
+    }
     if (systemFFmpegValid) {
       return "ffmpeg";
     }
@@ -284,6 +286,7 @@ export class VideoProcessor {
 
     this.getLocalPath(window)
       .then((path) => loadPath(path, VIDEO_CACHE))
+      // getLocalPath rejects when there is no video to load, such as a cancelled picker.
       .catch(() => {});
   }
 

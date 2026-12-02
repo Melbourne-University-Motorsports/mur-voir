@@ -7,24 +7,19 @@
 
 // Run after npm run compile: node --test tools/satellite-smoke.mjs
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { _electron } from "playwright";
+import { launchApp, waitForWindows } from "./lib/app.mjs";
 
 test("hubs restored with the same tab UUID publish independent satellite revisions", { timeout: 30000 }, async () => {
-  const userData = await mkdtemp(join(tmpdir(), "mur-voir-satellite-test-"));
-  let app;
+  let launched;
   try {
     const layout = JSON.parse(await readFile("src/shared/layouts/default.json", "utf8")).hubs[0];
     const trackside = layout.tabs.tabs.find((tab) => tab.type === 15);
     const uuid = trackside.controllerUUID;
     const state = { ...layout, tabs: { selected: 1, tabs: [layout.tabs.tabs[0], trackside] } };
-    const preferenceFile = join(userData, "prefs.json");
-    await writeFile(preferenceFile, JSON.stringify({ theme: "dark" }));
-
     const saved = {
       hubs: [0, 1].map((index) => ({
         x: 40 + index * 30,
@@ -38,19 +33,15 @@ test("hubs restored with the same tab UUID publish independent satellite revisio
       })),
       satellites: []
     };
-    await writeFile(join(userData, "state-dev.json"), JSON.stringify(saved));
-    const env = { ...process.env, MURVOIR_HEADLESS: "1", MURVOIR_USER_DATA: userData };
-    delete env.ELECTRON_RUN_AS_NODE;
-    app = await _electron.launch({ args: ["bundles/main.js"], env });
-    await app.firstWindow();
-    const nextWindow = async (name, count) => {
-      for (let attempt = 0; attempt < 160; attempt++) {
-        const existing = app.windows().filter((page) => page.url().endsWith("/" + name + ".html"));
-        if (existing.length === count) return existing;
-        await delay(50);
+    launched = await launchApp({
+      prefix: "mur-voir-satellite-test-",
+      setup: async (userData) => {
+        await writeFile(join(userData, "prefs.json"), JSON.stringify({ theme: "dark" }));
+        await writeFile(join(userData, "state-dev.json"), JSON.stringify(saved));
       }
-      throw new Error(`Expected ${count} ${name} windows`);
-    };
+    });
+    const { app, userData } = launched;
+    const nextWindow = (name, count) => waitForWindows(app, name, count, 8000);
     const hubs = await nextWindow("hub", 2);
     await Promise.all(
       hubs.map((hub) => hub.waitForFunction((uuid) => window.tabs?.saveState().tabs[1]?.controllerUUID === uuid, uuid))
@@ -117,10 +108,6 @@ test("hubs restored with the same tab UUID publish independent satellite revisio
     }
     assert.fail("Both satellites should save their hub");
   } finally {
-    try {
-      await app?.close();
-    } finally {
-      await rm(userData, { recursive: true, force: true });
-    }
+    await launched?.close();
   }
 });

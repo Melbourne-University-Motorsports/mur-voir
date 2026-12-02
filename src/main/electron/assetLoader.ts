@@ -10,6 +10,7 @@ import jsonfile from "jsonfile";
 import path from "path";
 import { AdvantageScopeAssets } from "../../shared/AdvantageScopeAssets";
 import Preferences from "../../shared/Preferences";
+import { reportOnce } from "../../shared/report";
 import { filterAndSortAssets, parseField2d } from "../assetUtil";
 import { BUNDLED_ASSETS, DEFAULT_USER_ASSETS, PREFS_FILENAME } from "./ElectronConstants";
 
@@ -56,7 +57,8 @@ export function loadAssets(): AdvantageScopeAssets {
         let configRaw: unknown;
         try {
           configRaw = jsonfile.readFileSync(configPath);
-        } catch {
+        } catch (error) {
+          reportOnce("assets", error, "unreadable " + configPath);
           return;
         }
 

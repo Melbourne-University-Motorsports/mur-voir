@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import { AdvantageScopeAssets } from "../../shared/AdvantageScopeAssets";
+import { reportOnce } from "../../shared/report";
 import { filterAndSortAssets, parseField2d } from "../assetUtil";
 
 /** Loads all current assets. */
@@ -36,6 +37,7 @@ export async function loadAssets(): Promise<AdvantageScopeAssets> {
         let configResponse = await fetch(`assets/${configPath}`);
         configRaw = await configResponse.json();
       } catch (e) {
+        reportOnce("assets", e, "unreadable " + configPath);
         continue;
       }
     }

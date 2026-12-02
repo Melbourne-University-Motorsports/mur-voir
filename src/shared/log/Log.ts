@@ -8,6 +8,7 @@
 import { Decoder } from "@msgpack/msgpack";
 import { ChannelProfile, channelProfile } from "../display/ChannelProfile";
 import { Pose2d, Translation2d } from "../geometry";
+import { reportOnce } from "../report";
 import { Units } from "../units";
 import { arraysEqual, checkArrayType } from "../util";
 import LogField from "./LogField";
@@ -339,10 +340,17 @@ export default class Log {
     const cached = this.profileCache.get(key);
     if (cached && cached.metadata === metadataString && cached.sourceUnit === sourceUnit) return cached.profile;
     let metadata: any = {};
-    try {
-      const parsed = JSON.parse(metadataString);
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) metadata = parsed;
-    } catch {}
+    if (metadataString.trim() !== "") {
+      try {
+        const parsed = JSON.parse(metadataString);
+        if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) metadata = parsed;
+        else reportOnce("channel metadata", "Not a JSON object: " + metadataString, key);
+      } catch (error) {
+        // Hoot also stores units in plain-text metadata. getUnit reads that format.
+        const legacyHoot = !/^\s*[\[{]/.test(metadataString) && /^[ \t]*units?[ \t]*:/im.test(metadataString);
+        if (!legacyHoot) reportOnce("channel metadata", error, key);
+      }
+    }
     const profile = channelProfile({
       ...metadata,
       name: key,
@@ -412,7 +420,9 @@ export default class Log {
           });
           if (unitValue !== "" && unitValue in Units.UNIT_SUFFIXES) return Units.UNIT_SUFFIXES[unitValue];
         }
-      } catch {}
+      } catch {
+        // Plain-text Hoot metadata is parsed below. getChannelProfile reports malformed JSON.
+      }
 
       // Parse from metadata string (nonstandard, Hoot only)
       let unitLines = this.fields[key].metadataString
@@ -898,7 +908,9 @@ export default class Log {
       let decodedValue: unknown = null;
       try {
         decodedValue = JSON.parse(value) as unknown;
-      } catch {}
+      } catch (error) {
+        reportOnce("JSON field", error, key);
+      }
       if (decodedValue !== null) {
         this.putUnknownStruct(key, timestamp, decodedValue);
       }
@@ -914,7 +926,9 @@ export default class Log {
       let decodedValue: unknown = null;
       try {
         decodedValue = this.msgpackDecoder.decode(value);
-      } catch {}
+      } catch (error) {
+        reportOnce("MessagePack field", error, key);
+      }
       if (decodedValue !== null) {
         this.putUnknownStruct(key, timestamp, decodedValue);
       }
@@ -933,7 +947,9 @@ export default class Log {
       let decodedData: { data: unknown; schemaTypes: { [key: string]: string } } | null = null;
       try {
         decodedData = this.photonDecoder.decode(schemaType, value);
-      } catch {}
+      } catch {
+        // Expected until the schema arrives. The value is queued and decoded then.
+      }
       if (decodedData !== null) {
         this.putUnknownStruct(key, timestamp, decodedData.data);
         Object.entries(decodedData.schemaTypes).forEach(([childKey, schemaType]) => {
@@ -978,7 +994,9 @@ export default class Log {
         decodedData = isArray
           ? this.structDecoder.decodeArray(schemaType, value)
           : this.structDecoder.decode(schemaType, value);
-      } catch {}
+      } catch {
+        // Expected until the schema arrives. The value is queued and decoded then.
+      }
       if (decodedData !== null) {
         this.putUnknownStruct(key, timestamp, decodedData.data);
         Object.entries(decodedData.schemaTypes).forEach(([childKey, schemaType]) => {
@@ -1021,7 +1039,10 @@ export default class Log {
       let decodedData: { data: unknown; schemaTypes: { [key: string]: string } } | null = null;
       try {
         decodedData = this.protoDecoder.decode(schemaType, value);
-      } catch {}
+      } catch (error) {
+        reportOnce("protobuf field", error, key);
+        return;
+      }
       if (decodedData !== null) {
         this.putUnknownStruct(key, timestamp, decodedData.data);
         Object.entries(decodedData.schemaTypes).forEach(([childKey, schemaType]) => {
