@@ -1477,9 +1477,26 @@ try {
   await picker.setFiles({
     name: "smoke.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("time,Speed [m/s]\n0,1\n1,2\n2,3\n")
+    buffer: Buffer.from(
+      "Timestamp,lap_count,vehicle_speed\n" +
+        Array.from({ length: 171 }, (_, i) => `${i / 2},${Math.floor(i / 40)},10\n`).join("")
+    )
   });
-  await frame.waitForFunction(() => window.log.getFieldKeys().some((key) => key.includes("Speed")));
+  await frame.waitForFunction(() => window.log.getFieldKeys().some((key) => key.endsWith("lap_count")));
+  await frame.evaluate(() => {
+    const tabs = window.tabs;
+    tabs.addTab(4);
+    for (let index = tabs.tabList.length - 1; index > 0; index--) {
+      if (tabs.tabList[index].type !== 4) tabs.close(index);
+    }
+    tabs.setSelected(tabs.tabList.findIndex((tab) => tab.type === 4));
+    const fields = ["lap_count", "vehicle_speed"].map((name) =>
+      window.log.getFieldKeys().find((key) => key.endsWith(name))
+    );
+    tabs.tabList[tabs.getSelectedTab()].controller.restoreState(fields);
+  });
+  await frame.waitForFunction(() => window.log.getNumber("Laps/Number", -Infinity, Infinity)?.values.at(-1) === 4);
+  assert.deepEqual(await frame.evaluate(() => window.tabs.timeline.bandSupplier()), []);
   assert.deepEqual(errors, [], "Browser errors");
 
   // Exercise the same TLS termination used by the hosted dashboard.

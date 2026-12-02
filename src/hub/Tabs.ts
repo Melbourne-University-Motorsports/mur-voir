@@ -121,7 +121,7 @@ export default class Tabs {
   private readonly SATELLITE_SESSION = Math.random().toString(36).slice(2);
   private fieldDragHover: { index: number; timer: number } | null = null;
 
-  constructor() {
+  constructor(updateDerivedFields: () => void) {
     // Hover and click handling
     let mouseDownInfo: [number, number] | null = null;
     this.SCROLL_OVERLAY.addEventListener("mousedown", (event) => {
@@ -419,6 +419,7 @@ export default class Tabs {
         this.tabsScrollSensor.periodic();
 
         // Update timeline and controls
+        updateDerivedFields();
         this.timeline.periodic();
         this.updateTimelineVisibility();
         const layout = this.controlsLayoutKey();
@@ -453,7 +454,12 @@ export default class Tabs {
                 if (isMobileLayout() && controller.getHeaderReadouts) this.updateMobileReadouts(tab);
               }
               if (activeSatellite) {
-                this.sendSatelliteCommand(controller.UUID, command, this.tabDisplayName(tab), tab.satelliteEncoding);
+                this.sendSatelliteCommand(
+                  controller.UUID,
+                  command,
+                  this.satelliteDisplayName(tab),
+                  tab.satelliteEncoding
+                );
               }
             },
             () =>
@@ -771,8 +777,15 @@ export default class Tabs {
     if (cache && now - cache.at < 250 && cache.shown === shown) return cache;
     const keys = new Set<string>();
     const byTab = new Map<Tabs["tabList"][number], Set<string>>();
+    const backgroundFields = new Map<() => string[], string[]>();
     shown.forEach(({ tab }) => {
-      const fields = [...tab.controller.getActiveFields(), ...(tab.controller.getBackgroundFields?.() ?? [])];
+      const supplier = tab.controller.getBackgroundFieldSupplier?.();
+      let suppliedFields = supplier && backgroundFields.get(supplier);
+      if (supplier && !suppliedFields) {
+        suppliedFields = supplier();
+        backgroundFields.set(supplier, suppliedFields);
+      }
+      const fields = [...tab.controller.getActiveFields(), ...(suppliedFields ?? [])];
       const related = new Set<string>();
       fields.forEach((field) => {
         for (let key = field; key.length > 0 && !related.has(key); key = key.substring(0, key.lastIndexOf("/"))) {
@@ -803,7 +816,8 @@ export default class Tabs {
   getActiveFields(onlyVisible = false): Set<string> {
     const tabs = onlyVisible ? this.getShownTabs().map(({ tab }) => tab) : this.tabList;
     let activeFields = new Set<string>(this.getDbcFields());
-    this.tabList.forEach((tab) => tab.controller.getBackgroundFields?.().forEach((field) => activeFields.add(field)));
+    const suppliers = new Set(this.tabList.map(({ controller }) => controller.getBackgroundFieldSupplier?.()));
+    for (const supplier of suppliers) supplier?.().forEach((field) => activeFields.add(field));
     tabs.forEach((tab) => {
       tab.controller.getActiveFields().forEach((field) => {
         activeFields.add(field);
@@ -868,7 +882,9 @@ export default class Tabs {
     let rendererElement = document.getElementById(rendererTemplateId(type))?.cloneNode(true) as HTMLElement;
     controlsElement.removeAttribute("id");
     rendererElement.removeAttribute("id");
-    const { controller, renderer } = (HUB_TABS[type] ?? NOOP_TAB).create(controlsElement, rendererElement);
+    const { controller, renderer } = (HUB_TABS[type] ?? NOOP_TAB).create(controlsElement, rendererElement, () => {
+      this.visibleFields = null;
+    });
 
     // Create title element
     let titleElement = document.createElement("div");
@@ -1162,6 +1178,10 @@ export default class Tabs {
 
   private tabDisplayName(tab: Tabs["tabList"][number]): string {
     return tab.title === "" ? getTabName(tab.type) : tab.title;
+  }
+
+  private satelliteDisplayName(tab: Tabs["tabList"][number]): string {
+    return getTabDescriptor(tab.type).home ? getTabName(tab.type) : this.tabDisplayName(tab);
   }
 
   private selectMobileDefault() {

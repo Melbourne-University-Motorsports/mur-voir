@@ -50,9 +50,10 @@ export default interface TabController {
 
   /**
    * Fields the tab needs whenever it is open, even while another tab is shown (lap detection inputs).
-   * Live sources keep these subscribed, unlike `getActiveFields`, which counts only while the tab is shown.
+   * Live sources keep these subscribed even when the tab is hidden. Tabs with the same background
+   * inputs return the same supplier function so the host reads it once per query.
    */
-  getBackgroundFields?(): string[];
+  getBackgroundFieldSupplier?(): (() => string[]) | undefined;
 
   /** Bands drawn behind the timeline (laps). The first open tab that returns some supplies them. */
   getTimelineBands?(): TimelineBand[] | undefined;

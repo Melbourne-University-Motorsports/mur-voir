@@ -10,7 +10,7 @@
 import { indexAt, interpolate } from "../../shared/laps/LapEngine";
 import { LapCommand, LapView } from "../../shared/renderers/LapRenderer";
 import { createUUID } from "../../shared/util";
-import { lapService, LapSettings } from "../LapService";
+import { getLapInputFields, lapService, LapSettings } from "../LapService";
 import SourceList from "../SourceList";
 import { LapSourceConfigs, LapSourceGroups } from "./LapController_Config";
 import TabController from "./TabController";
@@ -230,10 +230,10 @@ export default class LapController implements TabController {
   newAssets() {}
   getActiveFields() {
     // Both fields stay subscribed, so switching view in live shows a colour scale and metrics with their history.
-    return [...lapService.fields(), ...[this.mapField, this.tableField].filter((field) => field)];
+    return [this.mapField, this.tableField].filter((field) => field);
   }
-  getBackgroundFields() {
-    return lapService.fields();
+  getBackgroundFieldSupplier() {
+    return getLapInputFields;
   }
   getTimelineBands() {
     return lapService.bands();
