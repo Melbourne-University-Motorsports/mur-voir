@@ -38,6 +38,8 @@ Connect the dashboard's MUR source to `http://localhost:8090`.
 | `--unsync-source <source>` | Source for the clock offset, default `ennoid-bms`.                                                                                                  |
 | `--no-history`             | Return HTTP 501 for history requests.                                                                                                               |
 | `--history-seconds <n>`    | History retention in model seconds, default 360.                                                                                                    |
+| `--run-age <seconds>`      | Start with a dated current run and seed 0–7200 model seconds of history. Range queries can span the run.                                            |
+| `--new-run-after <s>`      | Start a second run after 1–7200 model seconds from launch. Requires `--run-age`.                                                                    |
 | `--archive-today <date>`   | `YYYY-MM-DD` of the newest archive runs, default today in Melbourne.                                                                                |
 | `--archive-no-prepare`     | Serve unfinished runs' files at once instead of answering the first request with 202 preparing.                                                     |
 | `--archive-drop`           | Cut each run's first full file download halfway, so clients must resume with a Range request.                                                       |

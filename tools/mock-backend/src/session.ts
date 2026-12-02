@@ -19,7 +19,7 @@ import type {
   TelemetrySample
 } from "../../../src/shared/mur/contract.ts";
 import { API_VERSION } from "../../../src/shared/mur/contract.ts";
-import type { BackendListener, MockBackend } from "./backend.ts";
+import type { BackendListener, CurrentRun, MockBackend } from "./backend.ts";
 
 export interface Transport {
   send(text: string): void;
@@ -76,7 +76,7 @@ export class Session implements BackendListener {
     this.subs.clear();
   }
 
-  private send(op: CoreServerOp): void {
+  private send(op: CoreServerOp | { op: "current_run"; current_run: CurrentRun }): void {
     this.stats.sentMessages++;
     this.transport.send(JSON.stringify(op));
   }
@@ -206,6 +206,10 @@ export class Session implements BackendListener {
       }
     }
     this.send(op);
+  }
+
+  onCurrentRun(current_run: CurrentRun): void {
+    if (this.helloed) this.send({ op: "current_run", current_run });
   }
 
   onAvailability(op: AvailabilityOp): void {

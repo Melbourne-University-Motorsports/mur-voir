@@ -71,7 +71,14 @@ export function handleHttp(
     if (!backend.opts.history)
       return err(res, 501, "not_implemented", "History is disabled on this server (--no-history)");
     const p = url.searchParams.get("path");
-    if (!p) return err(res, 400, "bad_request", "Missing 'path'");
+    const params = url.searchParams.get("paths");
+    const paths = backend.opts.runAge === null ? undefined : params?.split(",");
+    if (p !== null && paths) return err(res, 400, "bad_request", "Use either 'path' or 'paths'");
+    if (!p && !paths) return err(res, 400, "bad_request", "Missing 'path'");
+    if (paths && (paths.length > 64 || paths.some((path) => !path) || new Set(paths).size !== paths.length))
+      return err(res, 400, "bad_request", "'paths' must contain 1 to 64 distinct paths");
+    const stream = url.searchParams.get("stream_id") ?? undefined;
+    if (paths && stream !== undefined) return err(res, 400, "bad_request", "'stream_id' requires 'path'");
     const fromS = url.searchParams.get("from_ns");
     const toS = url.searchParams.get("to_ns");
     const mpS = url.searchParams.get("max_points");
@@ -88,9 +95,20 @@ export function handleHttp(
     const from = fromS === null ? null : BigInt(fromS);
     const to = toS === null ? null : BigInt(toS);
     if (from !== null && to !== null && from > to) return err(res, 400, "bad_request", "from_ns must be <= to_ns");
-    const result = backend.queryHistory(p, from, to, maxPoints, url.searchParams.get("stream_id") ?? undefined);
+    const run = backend.currentRunFields();
+    if (paths) {
+      const results = [];
+      const unknown_paths = [];
+      for (const path of paths) {
+        const result = backend.queryHistory(path, from, to, maxPoints);
+        if (result) results.push(result);
+        else unknown_paths.push(path);
+      }
+      return json(res, 200, { ...run, results, unknown_paths });
+    }
+    const result = backend.queryHistory(p!, from, to, maxPoints, stream);
     if (!result) return err(res, 404, "unknown_signal", `Unknown path: ${p}`);
-    return json(res, 200, result);
+    return json(res, 200, { ...result, ...run });
   }
 
   if (path === "" || path === "/api" || path === "/api/v1") {

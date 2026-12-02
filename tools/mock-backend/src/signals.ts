@@ -10,7 +10,7 @@
 // values are SI at the API boundary.
 
 import type { ConeArray, Pose3, SampleValue, SignalDescriptor } from "../../../src/shared/mur/contract.ts";
-import type { Rng } from "./prng.ts";
+import { Rng } from "./prng.ts";
 import { GPS_ORIGIN, type Track, mapToLatLon } from "./track.ts";
 import { CAR, type VehicleState } from "./vehicle.ts";
 
@@ -45,6 +45,7 @@ export interface SignalDef {
   desc: SignalDescriptor;
   /** Production rate in Hz on the 100 Hz sim tick; null = event-driven (polled every tick). */
   rateHz: number | null;
+  defer?: (c: SampleCtx, seed: number) => () => SampleValue;
   /** Returns the value, or undefined to skip this tick. */
   read: (c: SampleCtx) => SampleValue | undefined;
 }
@@ -120,6 +121,7 @@ interface Spec {
   tags: string[];
   chart?: string;
   extra?: Partial<SignalDescriptor>;
+  defer?: SignalDef["defer"];
   read: (c: SampleCtx) => SampleValue | undefined;
 }
 
@@ -147,7 +149,7 @@ function def(s: Spec): SignalDef {
     writable: false,
     ...s.extra
   };
-  return { desc, rateHz: s.rate, read: s.read };
+  return { desc, rateHz: s.rate, read: s.read, defer: s.defer };
 }
 
 const K = (c: number) => c + 273.15;
@@ -189,6 +191,42 @@ export function buildSignals(opts: SignalOptions): SignalDef[] {
     position: { x: round(st.x, 4), y: round(st.y, 4), z: 0 },
     orientation: { x: 0, y: 0, z: round(Math.sin(st.yaw / 2), 6), w: round(Math.cos(st.yaw / 2), 6) }
   });
+
+  function trajectory(track: Track, lapS: number, lateralOffset: number) {
+    const poses: Pose3[] = [];
+    for (let i = 0; i < 25; i++) {
+      const p = track.at(lapS + i * 2);
+      // planner converges from the current offset back to the centre line
+      const off = lateralOffset * Math.exp(-i / 6);
+      poses.push({
+        position: { x: round(p.x - Math.sin(p.yaw) * off, 3), y: round(p.y + Math.cos(p.yaw) * off, 3), z: 0 },
+        orientation: { x: 0, y: 0, z: round(Math.sin(p.yaw / 2), 6), w: round(Math.cos(p.yaw / 2), 6) }
+      });
+    }
+    return { poses };
+  }
+
+  function cones(track: Track, x: number, y: number, yaw: number, rng: Rng): ConeArray {
+    const out: ConeArray = { cones: [] };
+    const cy = Math.cos(yaw),
+      sy = Math.sin(yaw);
+    for (const cone of track.cones) {
+      const dx = cone.x - x,
+        dy = cone.y - y;
+      const fwd = dx * cy + dy * sy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 22 || fwd < 0.5 || Math.abs(Math.atan2(-dx * sy + dy * cy, fwd)) > 1.4) continue;
+      const sigma = 0.02 + 0.008 * dist;
+      const conf = Math.min(0.99, Math.max(0.3, 0.99 - 0.022 * dist + rng.gauss(0.03)));
+      out.cones.push({
+        id: cone.id,
+        position: { x: round(cone.x + rng.gauss(sigma), 3), y: round(cone.y + rng.gauss(sigma), 3), z: 0 },
+        class: rng.next() < 0.03 ? "unknown" : cone.cls,
+        confidence: round(conf, 3)
+      });
+    }
+    return out;
+  }
 
   const signals: SignalDef[] = [
     // ------------------------------------------------------------------ powertrain / inverter
@@ -1091,19 +1129,11 @@ export function buildSignals(opts: SignalOptions): SignalDef[] {
       source: "autonomy",
       rate: 10,
       tags: ["autonomy", "planning", "3d"],
-      read: (c) => {
-        const poses: Pose3[] = [];
-        for (let i = 0; i < 25; i++) {
-          const p = c.track.at(c.st.lapS + i * 2);
-          // planner converges from the current offset back to the centre line
-          const off = c.st.lateralOffset * Math.exp(-i / 6);
-          poses.push({
-            position: { x: round(p.x - Math.sin(p.yaw) * off, 3), y: round(p.y + Math.cos(p.yaw) * off, 3), z: 0 },
-            orientation: { x: 0, y: 0, z: round(Math.sin(p.yaw / 2), 6), w: round(Math.cos(p.yaw / 2), 6) }
-          });
-        }
-        return { poses };
-      }
+      read: ({ track, st }) => trajectory(track, st.lapS, st.lateralOffset),
+      defer:
+        ({ track, st: { lapS, lateralOffset } }) =>
+        () =>
+          trajectory(track, lapS, lateralOffset)
     }),
     def({
       path: "autonomy/cones",
@@ -1115,26 +1145,10 @@ export function buildSignals(opts: SignalOptions): SignalDef[] {
       rate: 10,
       tags: ["autonomy", "perception", "3d"],
       extra: { type_id: "mur.cones.v1" },
-      read: (c): ConeArray => {
-        const out: ConeArray = { cones: [] };
-        const cy = Math.cos(c.st.yaw),
-          sy = Math.sin(c.st.yaw);
-        for (const cone of c.track.cones) {
-          const dx = cone.x - c.st.x,
-            dy = cone.y - c.st.y;
-          const fwd = dx * cy + dy * sy;
-          const dist = Math.hypot(dx, dy);
-          if (dist > 22 || fwd < 0.5 || Math.abs(Math.atan2(-dx * sy + dy * cy, fwd)) > 1.4) continue;
-          const sigma = 0.02 + 0.008 * dist;
-          const conf = Math.min(0.99, Math.max(0.3, 0.99 - 0.022 * dist + c.rng.gauss(0.03)));
-          out.cones.push({
-            id: cone.id,
-            position: { x: round(cone.x + c.rng.gauss(sigma), 3), y: round(cone.y + c.rng.gauss(sigma), 3), z: 0 },
-            class: c.rng.next() < 0.03 ? "unknown" : cone.cls,
-            confidence: round(conf, 3)
-          });
-        }
-        return out;
+      read: ({ track, st, rng }) => cones(track, st.x, st.y, st.yaw, rng),
+      defer: ({ track, st: { x, y, yaw }, tSec }, seed) => {
+        const frameSeed = seed ^ Math.round(tSec * 100);
+        return () => cones(track, x, y, yaw, new Rng(frameSeed));
       }
     })
   ];

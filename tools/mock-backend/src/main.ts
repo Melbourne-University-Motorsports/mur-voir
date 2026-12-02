@@ -31,6 +31,8 @@ Usage: node tools/mock-backend/src/main.ts [options]
   --lap-counter           add vehicles/mur27/timing/{lap_count,last_lap_time} (beacon lap source)
   --no-history            GET /api/v1/history returns 501 not_implemented
   --history-seconds <n>   rolling history length (default 360)
+  --run-age <seconds>     seed a current run ahead by 0..7200 model seconds
+  --new-run-after <s>     start another run after this many model seconds (requires --run-age)
   --start-time-ns <ns>    fix the Unix start time (makes output bit-reproducible)
   --archive-today <date>  YYYY-MM-DD of the newest archive runs (default today in Melbourne)
   --archive-no-prepare    serve unfinished runs' files at once instead of a first 202 preparing
@@ -56,6 +58,8 @@ const { values } = parseArgs({
     "lap-counter": { type: "boolean", default: false },
     "no-history": { type: "boolean", default: false },
     "history-seconds": { type: "string", default: "360" },
+    "run-age": { type: "string" },
+    "new-run-after": { type: "string" },
     "start-time-ns": { type: "string" },
     "archive-today": { type: "string" },
     "archive-no-prepare": { type: "boolean", default: false },
@@ -101,6 +105,8 @@ const opts = {
   lapCounter: values["lap-counter"]!,
   history: !values["no-history"],
   historySeconds: num("history-seconds", values["history-seconds"]!, 10, 3600),
+  runAge: values["run-age"] === undefined ? null : num("run-age", values["run-age"], 0, 7200),
+  newRunAfter: values["new-run-after"] === undefined ? null : num("new-run-after", values["new-run-after"], 1, 7200),
   startTimeNs: values["start-time-ns"] ? BigInt(values["start-time-ns"]) : null,
   archive: {
     today: values["archive-today"],
@@ -110,6 +116,11 @@ const opts = {
 };
 if (opts.archive.today !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(opts.archive.today)) {
   console.error("--archive-today must be YYYY-MM-DD");
+  process.exit(2);
+}
+
+if (opts.newRunAfter !== null && opts.runAge === null) {
+  console.error("--new-run-after requires --run-age");
   process.exit(2);
 }
 

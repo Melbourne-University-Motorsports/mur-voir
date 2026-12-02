@@ -58,6 +58,7 @@ test("HTTP catalogue + history; reconnect yields a fresh snapshot and no data un
     const base = `http://127.0.0.1:${h.port}`;
     const cat = await (await fetch(`${base}/api/v1/catalogue`)).json();
     assert.equal(cat.api_version, 1);
+    assert.equal("current_run" in cat, false);
     assert.equal(cat.signals.length, h.backend.catalogue.size);
 
     await sleep(300);
@@ -66,6 +67,8 @@ test("HTTP catalogue + history; reconnect yields a fresh snapshot and no data un
     const hb = await hist.json();
     assert.ok(hb.samples.length > 0 && hb.samples.length <= 10);
     assert.equal(typeof hb.samples[0].t_ns, "string");
+    assert.equal("current_run" in hb, false);
+    assert.equal((await fetch(`${base}/api/v1/history?paths=${P}/driver/throttle`)).status, 400);
     assert.equal((await fetch(`${base}/api/v1/history?path=nope`)).status, 404);
     assert.equal((await fetch(`${base}/api/v1/history?path=${P}/driver/throttle&from_ns=1.5`)).status, 400);
 
@@ -100,6 +103,70 @@ test("--no-history -> 501 not_implemented", async () => {
     const r = await fetch(`http://127.0.0.1:${h.port}/api/v1/history?path=${P}/driver/throttle`);
     assert.equal(r.status, 501);
     assert.equal((await r.json()).error, "not_implemented");
+  } finally {
+    await h.close();
+  }
+});
+
+test("aged history batches span the recording and live join at full or reduced rate", async () => {
+  const h = await startServer({ port: 0, host: "127.0.0.1", runAge: 2, startTimeNs: START_NS });
+  h.backend.stop();
+  h.backend.advance(10);
+  try {
+    const base = `http://127.0.0.1:${h.port}/api/v1`;
+    const paths = [`${P}/powertrain/inverter/motor_speed`, `${P}/driver/throttle`];
+    const unknown = `${P}/missing`;
+    const cat = await (await fetch(`${base}/catalogue`)).json();
+    const run = cat.current_run;
+    assert.match(run.name, /^\d{4}-\d\d-\d\d_[a-z]{3}_\d\d-\d\d-\d\d$/);
+    assert.equal(run.start_ns, String(START_NS - 2_000_000_000n));
+    assert.equal(run.stored_to_ns, String(START_NS - 10_000_000n));
+    const search = new URLSearchParams({
+      paths: [paths[0], unknown, paths[1]].join(","),
+      from_ns: run.start_ns,
+      to_ns: String(START_NS + 80_000_000n)
+    });
+    const query = async (limit: number) => {
+      search.set("max_points", String(limit));
+      const response = await fetch(`${base}/history?${search}`);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const full = await query(200);
+    assert.deepEqual(full.current_run, run);
+    assert.deepEqual(full.unknown_paths, [unknown]);
+    assert.deepEqual(
+      full.results.map((result: { path: string }) => result.path),
+      paths
+    );
+    for (const result of full.results) {
+      assert.equal(result.downsampled, false);
+      assert.equal(result.truncated, false);
+      assert.equal(result.samples.length, 105);
+      for (const [i, sample] of result.samples.entries()) {
+        assert.equal(sample.t_ns, String(BigInt(run.start_ns) + BigInt(i) * 20_000_000n));
+        if (i < 100) {
+          assert.equal(sample.stream_id, `recording:${run.name}`);
+          assert.equal(sample.seq, i);
+          assert.equal(sample.time_quality, "synchronised");
+          assert.equal("ingress_link" in sample, false);
+        } else {
+          assert.equal(sample.stream_id, result.stream_id);
+          assert.equal(sample.ingress_link, "cellular");
+        }
+      }
+    }
+    const reduced = await query(12);
+    for (const [i, result] of reduced.results.entries()) {
+      assert.equal(result.downsampled, true);
+      assert.equal(result.truncated, false);
+      assert.ok(result.samples.length <= 12);
+      assert.deepEqual(result.samples.at(-1), full.results[i].samples.at(-1));
+    }
+    assert.equal((await fetch(`${base}/history?${search}&path=${paths[0]}`)).status, 400);
+    assert.equal((await fetch(`${base}/history?${search}&stream_id=stream`)).status, 400);
+    assert.equal((await fetch(`${base}/history?paths=${paths[0]},${paths[0]}`)).status, 400);
+    assert.equal((await fetch(`${base}/history?path=${unknown}`)).status, 404);
   } finally {
     await h.close();
   }
