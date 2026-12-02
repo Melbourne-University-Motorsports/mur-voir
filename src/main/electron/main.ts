@@ -60,6 +60,7 @@ import { createUUID, formatDate } from "../../shared/util";
 import { MainHost } from "../common/MainHost";
 import { AppCommand, appMenu, AppMenuSection, selectedLiveSourceId } from "../common/appMenu";
 import {
+  LayoutFile,
   LayoutHub,
   LayoutSatellite,
   mergeLayoutFiles,
@@ -76,29 +77,21 @@ import {
   showSourceListClearMenu,
   showSourceListTypeMenu
 } from "../common/menus";
-import {
-  MainStore,
-  readPreferences,
-  readTypeMemory,
-  saveTypeMemory,
-  StoreKey,
-  updatePreferences
-} from "../common/store";
+import { readPreferences, readTypeMemory, saveTypeMemory, updatePreferences } from "../common/store";
 import {
   APP_VERSION,
   HUB_DEFAULT_HEIGHT,
   HUB_DEFAULT_WIDTH,
   PREFS_FILENAME,
-  RECENT_UNITS_FILENAME,
   SATELLITE_DEFAULT_HEIGHT,
   SATELLITE_DEFAULT_WIDTH,
-  TYPE_MEMORY_FILENAME,
   WINDOW_ICON
 } from "./ElectronConstants";
-import StateTracker, { ApplicationState, SatelliteWindowState, WindowState } from "./StateTracker";
+import StateTracker, { SatelliteWindowState, WindowState } from "./StateTracker";
 import { VideoProcessor } from "./VideoProcessor";
 import { DownloadRuns } from "./downloadRuns";
 import { electronMenuTemplate, popupElectronMenu } from "./electronMenus";
+import { electronStore } from "./electronStore";
 import { readCandumpExtras } from "./importerFiles";
 
 // Dynamically load lzma-native to handle platforms without prebuilt binaries
@@ -273,25 +266,6 @@ function installRendererRecovery(window: BrowserWindow, isHub: boolean) {
   });
   window.on("unresponsive", () => void recover("Renderer is unresponsive"));
 }
-
-/** Desktop keeps preferences, field type memory and recent unit conversions in JSON files in the user data folder. */
-const STORE_FILES: Record<StoreKey, string> = {
-  prefs: PREFS_FILENAME,
-  "type-memory": TYPE_MEMORY_FILENAME,
-  "recent-units": RECENT_UNITS_FILENAME
-};
-const electronStore: MainStore = {
-  read(key) {
-    try {
-      return fs.existsSync(STORE_FILES[key]) ? jsonfile.readFileSync(STORE_FILES[key]) : null;
-    } catch {
-      return null;
-    }
-  },
-  write(key, value) {
-    jsonfile.writeFileSync(STORE_FILES[key], value);
-  }
-};
 
 /** The shared main-process code's view of one window (a hub, or a pop-out for its dialogs). */
 function hostFor(window: BrowserWindow): MainHost {
@@ -920,9 +894,9 @@ function runAppCommand(command: AppCommand) {
         })
         .then((response) => {
           if (!response.canceled) {
-            let state = stateTracker.getCurrentApplicationState() as ApplicationState & { version: string };
-            state.version = APP_VERSION;
-            jsonfile.writeFile(response.filePath!, state, { spaces: 2 });
+            const { hubs, satellites } = stateTracker.getCurrentApplicationState();
+            const layout: LayoutFile = { version: APP_VERSION, hubs, satellites };
+            jsonfile.writeFile(response.filePath!, layout, { spaces: 2 });
           }
         });
       break;

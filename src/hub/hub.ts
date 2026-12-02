@@ -310,7 +310,7 @@ function updateFancyWindow() {
 function setExporting(exporting: boolean) {
   if (exporting !== isExporting) {
     isExporting = exporting;
-    window.sendMainMessage("set-exporting", exporting);
+    window.sendHubMessage("set-exporting", exporting);
   }
 }
 
@@ -341,7 +341,7 @@ const saveChangedState = () => {
   const serialized = JSON.stringify(state);
   if (serialized === lastSavedState) return;
   lastSavedState = serialized;
-  window.sendMainMessage("save-state", state);
+  window.sendHubMessage("save-state", state);
 };
 afterFrames(saveChangedState, STATE_SAVE_PERIOD_MS, QUIET_SAVE_PERIOD_MS);
 let pendingStateSave: ReturnType<typeof setTimeout> | null = null;
@@ -359,7 +359,7 @@ afterFrames(
     const serialized = JSON.stringify(window.typeMemory);
     if (serialized === lastSavedTypeMemory) return;
     lastSavedTypeMemory = serialized;
-    window.sendMainMessage("save-type-memory", window.typeMemory);
+    window.sendHubMessage("save-type-memory", window.typeMemory);
   },
   TYPE_MEMORY_SAVE_PERIOD_MS,
   QUIET_SAVE_PERIOD_MS
@@ -564,7 +564,7 @@ function startHistorical(path: string, clear = true, merge = false) {
           if (source.getCustomError() !== null) {
             message = source.getCustomError()!;
           }
-          window.sendMainMessage("error", {
+          window.sendHubMessage("error", {
             title: "Failed to open log",
             content: message
           });
@@ -609,7 +609,7 @@ function connectLive(sourceId: string, address: string) {
   if (!window.preferences) return;
   window.preferences.liveMode = sourceId;
   sessionAddresses.set(sourceId, address);
-  window.sendMainMessage("update-preferences", { liveMode: sourceId });
+  window.sendHubMessage("update-preferences", { liveMode: sourceId });
   startLive({ sourceId: sourceId, address: address });
   reportViewSource();
 }
@@ -717,7 +717,7 @@ document.addEventListener("drop", (event) => {
   event.stopPropagation();
 
   if (IS_LITE) {
-    if (event.dataTransfer?.files.length) window.sendMainMessage("show-open-log");
+    if (event.dataTransfer?.files.length) window.sendHubMessage("show-open-log");
     return;
   }
   if (event.dataTransfer) {
@@ -726,16 +726,18 @@ document.addEventListener("drop", (event) => {
       files.push(window.electron.getFilePath(file));
     }
     if (files.length > 0) {
-      window.sendMainMessage("open-files-request", { files: files });
+      window.sendHubMessage("open-files-request", { files: files });
     }
   }
 });
 
 // MAIN MESSAGE HANDLING
 
-window.sendMainMessage = (name: string, data?: unknown) => {
+window.sendHubMessage = (name: string, data?: unknown) => {
   window.messagePort?.postMessage({ name, data });
 };
+// The renderers the hub shares with pop-outs send through this
+window.sendMainMessage = window.sendHubMessage;
 
 window.addEventListener("message", (event) => {
   if (event.data === "port") {
@@ -746,7 +748,7 @@ window.addEventListener("message", (event) => {
     };
 
     // Share the registered live sources for the main process menus
-    window.sendMainMessage("set-live-sources", getLiveSourceInfo(IS_LITE));
+    window.sendHubMessage("set-live-sources", getLiveSourceInfo(IS_LITE));
   }
 });
 
@@ -771,13 +773,13 @@ function reportViewSource() {
   const key = JSON.stringify(viewSource);
   if (key === reportedViewSource || window.messagePort === null) return;
   reportedViewSource = key;
-  window.sendMainMessage("set-view-source", viewSource);
+  window.sendHubMessage("set-view-source", viewSource);
   COPY_RUN_LINK.hidden = openRun === null;
 }
 // Most changes report straight away; the interval catches the rest (e.g. a live connection dropping).
 afterFrames(reportViewSource, 250, 1000);
 COPY_RUN_LINK.addEventListener("click", () => {
-  if (openRun !== null) window.sendMainMessage("copy-run-link", openRun);
+  if (openRun !== null) window.sendHubMessage("copy-run-link", openRun);
 });
 
 // Update touch bar slider position, only when it moves
@@ -797,7 +799,7 @@ afterFrames(() => {
     // The slider is a few hundred points wide, so finer changes are invisible
     if (lastTouchBarPercent !== null && Math.abs(timePercent - lastTouchBarPercent) < 0.002) return;
     lastTouchBarPercent = timePercent;
-    window.sendMainMessage("update-touch-bar-slider", timePercent);
+    window.sendHubMessage("update-touch-bar-slider", timePercent);
   }
 }, 100);
 
@@ -807,12 +809,12 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
       canSaveState = true;
       // Wait for DOM updates to finish
       window.requestAnimationFrame(() => {
-        window.sendMainMessage("show");
+        window.sendHubMessage("show");
       });
       break;
 
     case "export-layout":
-      window.sendMainMessage("export-layout", { id: message.data, state: saveState() });
+      window.sendHubMessage("export-layout", { id: message.data, state: saveState() });
       break;
 
     case "restore-state":
@@ -941,12 +943,12 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
       const { files, merge } = message.data;
 
       if (isExporting) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot open file" + (files.length !== 1 ? "s" : ""),
           content: "Please wait for the export to finish, then try again."
         });
       } else if (merge && (liveActive || historicalSources.length === 0)) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot insert file" + (files.length !== 1 ? "s" : ""),
           content: 'No log files are currently loaded. Choose "Open Log(s)" to load new files.'
         });
@@ -983,7 +985,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
 
     case "show-connect-dialog":
       if (isExporting) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot connect",
           content: "Please wait for the export to finish, then try again."
         });
@@ -995,7 +997,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
 
     case "start-live":
       if (isExporting) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot connect",
           content: "Please wait for the export to finish, then try again."
         });
@@ -1100,18 +1102,18 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
     case "start-export": {
       let logPath = historicalSources.length > 0 ? historicalSources[0].path : null;
       if (isExporting) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot export data",
           content: "Please wait for the previous export to finish, then try again."
         });
       } else if (logPath === null && !liveConnected) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot export data",
           content: "Please open a log file or connect to a live source, then try again."
         });
       } else {
         setExporting(true);
-        window.sendMainMessage("prompt-export", {
+        window.sendHubMessage("prompt-export", {
           path: logPath,
           incompleteWarning: liveConnected
         });
@@ -1148,12 +1150,12 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
             setLoading(scaleValue(progress, [0, 1], [mockProgress, 1]));
           }
         );
-        window.sendMainMessage("write-export", {
+        window.sendHubMessage("write-export", {
           path: message.data.path,
           content: content
         });
       } catch {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Failed to export data",
           content: "There was a problem while converting to the export format. Please try again."
         });

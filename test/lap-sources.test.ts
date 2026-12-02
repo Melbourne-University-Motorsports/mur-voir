@@ -41,7 +41,7 @@ test("stock source lists auto-advance, replace occupied roles and reject non-num
   const log = new Log();
   for (const key of ["a", "b", "c", "d"]) log.putNumber(key, 0, 1);
   log.putBoolean("flag", 0, true);
-  (globalThis as any).window = { log, sendMainMessage() {} };
+  (globalThis as any).window = { log, sendHubMessage() {} };
   const list: any = Object.create(SourceList.prototype);
   Object.assign(list, {
     UUID: "lap-sources-test",
@@ -136,7 +136,7 @@ test("old layout strings and empty roles restore into both tabs' source lists", 
 function positionList(fields: string[], state: any[]) {
   const log = new Log();
   for (const key of fields) log.putNumber(key, 0, 1);
-  (globalThis as any).window = { log, sendMainMessage() {} };
+  (globalThis as any).window = { log, sendHubMessage() {} };
   const list: any = Object.create(SourceList.prototype);
   Object.assign(list, {
     UUID: "lap-sources-test",

@@ -8,6 +8,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LayoutFile, mergeLayoutFiles, parseLayoutFile, singleHubLayout, startHub } from "../src/main/common/layouts";
+import { readHubState, readSavedState, saveHubState, writeSavedState } from "../src/main/common/state";
+import { MainStore } from "../src/main/common/store";
+import { getDefaultLayout } from "../src/shared/DefaultLayouts";
 import { HubState } from "../src/shared/HubState";
 import { DEFAULT_PREFS } from "../src/shared/Preferences";
 
@@ -76,4 +79,54 @@ test("a hub restores its layout before it shows", async () => {
     "after",
     "show-when-ready"
   ]);
+});
+
+test("a layout file whose hub lacks a sidebar or its fields is refused, not half restored", () => {
+  const noSidebar: Partial<HubState> = { ...hub("a") };
+  delete noSidebar.sidebar;
+  for (const broken of [
+    noSidebar,
+    { ...hub("a"), sidebar: { expanded: [] } },
+    { ...hub("a"), sidebar: { width: 300 } },
+    { ...hub("a"), tabs: { tabs: [] } },
+    { ...hub("a"), tabs: { selected: 0, tabs: [null] } }
+  ]) {
+    assert.ok("error" in parseLayoutFile({ version: "1", hubs: [{ state: broken }], satellites: [] }));
+    assert.ok("error" in parseLayoutFile({ version: "1", hubs: [broken], satellites: [] }));
+  }
+  assert.ok(
+    !(
+      "error" in
+      parseLayoutFile({ version: "1", hubs: [{ state: getDefaultLayout("default")!.state }], satellites: [] })
+    )
+  );
+});
+
+function memoryStore(): MainStore {
+  const values = new Map<string, unknown>();
+  return {
+    read: (key) => (values.has(key) ? structuredClone(values.get(key)) : null),
+    write: (key, value) => void values.set(key, structuredClone(value))
+  };
+}
+
+test("saved state: desktop's layout file and Lite's bare hub state read back the same way", () => {
+  const store = memoryStore();
+  assert.equal(readSavedState(store), null);
+  assert.equal(readHubState(store), null);
+
+  const bounds = { x: 1, y: 2, width: 800, height: 600 };
+  writeSavedState(store, [{ ...bounds, state: hub("b") }], []);
+  const saved = readSavedState(store) as LayoutFile;
+  assert.deepEqual(saved.hubs[0], { ...bounds, state: hub("b") });
+
+  // Lite keeps the bare state, which other pages read
+  saveHubState(store, hub("c"));
+  assert.deepEqual(store.read("state"), hub("c"));
+  assert.deepEqual(readHubState(store), hub("c"));
+
+  // Anything else is an error for the caller to set aside, and starts a hub with no layout
+  store.write("state", { hubs: [{ state: { tabs: {} } }] });
+  assert.ok("error" in (readSavedState(store) as object));
+  assert.equal(readHubState(store), null);
 });

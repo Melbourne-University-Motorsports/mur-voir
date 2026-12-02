@@ -13,6 +13,7 @@ import {
   AppMenuContext,
   AppMenuSection,
   liteShortcutItem,
+  liteTabShortcut,
   selectedLiveSourceId
 } from "../src/main/common/appMenu";
 import { EditRangeRequest, MainHost } from "../src/main/common/MainHost";
@@ -27,6 +28,7 @@ import { addRecentUnits, MainStore, readPreferences, readRecentUnits, saveTypeMe
 import LineGraphFilter from "../src/shared/LineGraphFilter";
 import { DEFAULT_PREFS } from "../src/shared/Preferences";
 import { SourceListItemState } from "../src/shared/SourceListConfig";
+import TabType, { LITE_COMPATIBLE_TABS, NEW_TAB_TYPES } from "../src/shared/TabType";
 import { Units } from "../src/shared/units";
 
 function memoryStore(): MainStore & { values: Map<string, unknown> } {
@@ -213,4 +215,12 @@ test("both builds' application menus come from one model", () => {
   assert.equal(liteShortcutItem(lite, { key: "o", shiftKey: false, metaKey: true, ctrlKey: false }), undefined);
   assert.deepEqual(commands, ["close-tab"]);
   assert.deepEqual(sent, ["move-tab"]);
+});
+
+test("a Lite New Tab shortcut is shown only for tabs that have one", () => {
+  assert.equal(liteTabShortcut(TabType.LineGraph), "\u2325 G");
+  assert.equal(liteTabShortcut(TabType.Trackside), "");
+  for (const type of NEW_TAB_TYPES.filter((type) => LITE_COMPATIBLE_TABS.includes(type))) {
+    assert.doesNotMatch(liteTabShortcut(type), /^\u2325 ?$/);
+  }
 });

@@ -39,6 +39,7 @@ import {
   AppMenuItem,
   AppMenuSection,
   liteShortcutItem,
+  liteTabShortcut,
   selectedLiveSourceId
 } from "../common/appMenu";
 import { ArchivePopup } from "../common/archivePopup";
@@ -54,6 +55,7 @@ import {
   showSourceListClearMenu,
   showSourceListTypeMenu
 } from "../common/menus";
+import { readHubState, saveHubState } from "../common/state";
 import {
   MainStore,
   readPreferences,
@@ -101,6 +103,7 @@ function applyLiteLook() {
   }
 }
 
+/** A menu label with its shortcut. A phone has no keyboard and a tab without a shortcut shows none. */
 function menuLabel(label: string, shortcut: string) {
   return document.body.classList.contains("phone-hub") || !shortcut ? label : `${label} (${shortcut})`;
 }
@@ -313,7 +316,8 @@ function sendToHelp<K extends keyof MainToSourceListHelp & string>(
 const STORE_KEYS: Record<StoreKey, string> = {
   prefs: LocalStorageKeys.PREFS,
   "type-memory": LocalStorageKeys.TYPE_MEMORY,
-  "recent-units": LocalStorageKeys.RECENT_UNITS
+  "recent-units": LocalStorageKeys.RECENT_UNITS,
+  state: LocalStorageKeys.STATE
 };
 const liteStore: MainStore = {
   read(key) {
@@ -399,10 +403,7 @@ function liteAppMenu(): AppMenuSection[] {
     liveSources,
     selectedLiveSource: selectedLiveSourceId(liveSources, prefs.liveMode),
     newTabItems: NEW_TAB_TYPES.filter((type) => LITE_COMPATIBLE_TABS.includes(type)).map((type) => ({
-      label: menuLabel(
-        `${getTabIcon(type)} ${getDefaultTabTitle(type)}`,
-        getTabAccelerator(type).replace("Alt+", "\u2325 ")
-      ),
+      label: newTabLabel(type),
       click: () => sendMessage(hubPort, "new-tab", type)
     })),
     toHub: (name, ...data) => sendMessage(hubPort, name, ...data),
@@ -759,11 +760,7 @@ async function initHub() {
   }
 
   // Init messages. A browser with no saved layout starts with the bundled default layout.
-  let state: HubState | null = null;
-  let stateStr = localStorage.getItem(LocalStorageKeys.STATE);
-  if (stateStr !== null) {
-    state = JSON.parse(stateStr);
-  }
+  const state = readHubState(liteStore);
   await startHub((name, ...data) => sendMessage(hubPort, name, ...data), {
     version: { platform: "lite", platformRelease: "", platformArch: "", appVersion: LITE_VERSION },
     preferences: readPreferences(liteStore),
@@ -879,7 +876,8 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
       break;
 
     case "save-state":
-      localStorage.setItem(LocalStorageKeys.STATE, JSON.stringify(message.data));
+      saveHubState(liteStore, message.data);
+      // DS Lite's page reads the sidebar width before the hub starts
       localStorage.setItem(LocalStorageKeys.SIDEBAR_WIDTH, JSON.stringify(message.data.sidebar.width));
       break;
 

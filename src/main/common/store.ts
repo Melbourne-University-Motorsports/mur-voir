@@ -11,7 +11,7 @@ import Preferences, { DEFAULT_PREFS, mergePreferences } from "../../shared/Prefe
 import { SourceListTypeMemory } from "../../shared/SourceListConfig";
 import { Units } from "../../shared/units";
 
-export type StoreKey = "prefs" | "type-memory" | "recent-units";
+export type StoreKey = "prefs" | "type-memory" | "recent-units" | "state";
 
 /** Reads and writes JSON values. A missing or unreadable value reads as null. */
 export interface MainStore {

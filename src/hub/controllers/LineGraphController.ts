@@ -200,7 +200,7 @@ export default class LineGraphController implements TabController {
 
         // Send message
         let sourceVisible = source.filter((item) => item.visible && window.log.getField(item.logKey) !== null);
-        window.sendMainMessage("ask-edit-axis", {
+        window.sendHubMessage("ask-edit-axis", {
           rect: rect,
           legend: "left",
           lockedRange: this.leftLockedRange,
@@ -240,7 +240,7 @@ export default class LineGraphController implements TabController {
 
         // Send message
         let sourceVisible = source.filter((item) => item.visible && window.log.getField(item.logKey) !== null);
-        window.sendMainMessage("ask-edit-axis", {
+        window.sendHubMessage("ask-edit-axis", {
           rect: rect,
           legend: "right",
           lockedRange: this.rightLockedRange,
@@ -262,7 +262,7 @@ export default class LineGraphController implements TabController {
       LineGraphController_DiscreteConfig,
       [() => this.leftSourceList.getState(), () => this.rightSourceList.getState()],
       (rect) => {
-        window.sendMainMessage("ask-edit-axis", {
+        window.sendHubMessage("ask-edit-axis", {
           rect: rect,
           legend: "discrete",
           lapMode: this.lapMode,

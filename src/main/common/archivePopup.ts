@@ -43,35 +43,42 @@ export interface ArchivePopupPlatform {
 
 export class ArchivePopup {
   private job: ArchiveJob | null = null;
+  /** Counts the popups that have closed. A reply to a request made of an earlier popup is dropped. */
+  private popupCount = 0;
 
   constructor(private readonly platform: ArchivePopupPlatform) {}
 
   async handle(message: NamedMessage<DownloadToMain>) {
     const platform = this.platform;
+    // A list or copy can finish after its popup closed and the next one opened, which would get the reply
+    const popup = this.popupCount;
+    const reply: MessageSender<MainToDownload> = (name, ...data) => {
+      if (popup === this.popupCount) platform.send(name, ...data);
+    };
     const client = platform.client();
     switch (message.name) {
       case "load":
-        if (client === null) return platform.send("need-connection");
+        if (client === null) return reply("need-connection");
         try {
           const page = await client.listRuns({ before: message.data.before });
-          platform.send("set-runs", { ...page, append: message.data.before !== null });
+          reply("set-runs", { ...page, append: message.data.before !== null });
         } catch (error) {
-          platform.send("list-error", error instanceof Error ? error.message : String(error));
+          reply("list-error", error instanceof Error ? error.message : String(error));
         }
         break;
 
       case "download": {
-        if (client === null) return platform.send("need-connection");
+        if (client === null) return reply("need-connection");
         const names = message.data;
         if (this.job?.running || names.length === 0) return;
         const target = await platform.downloadSinks(names);
-        if (target === null) return;
+        if (target === null || popup !== this.popupCount) return;
         this.start(client, "download", names, target.makeSink, target.destination);
         break;
       }
 
       case "open": {
-        if (client === null) return platform.send("need-connection");
+        if (client === null) return reply("need-connection");
         const run = platform.runRef(message.data.name, client);
         if (message.data.how === "newTab" && platform.openInNewTab) {
           platform.openInNewTab(run);
@@ -79,7 +86,9 @@ export class ArchivePopup {
           return;
         }
         if (this.job?.running) return;
-        this.start(platform.clientFor(run, client), "open", [run.name], await platform.openSinks(run));
+        const sinks = await platform.openSinks(run);
+        if (popup !== this.popupCount) return;
+        this.start(platform.clientFor(run, client), "open", [run.name], sinks);
         break;
       }
 
@@ -91,12 +100,12 @@ export class ArchivePopup {
         this.job?.cancel();
         this.job = null;
         platform.busyChanged?.(false);
-        platform.send("set-job", null);
+        reply("set-job", null);
         break;
 
       case "copy-link": {
         const link = platform.runLink(platform.runRef(message.data, client));
-        platform.send("link-copied", { ok: await platform.copyText(link), link });
+        reply("link-copied", { ok: await platform.copyText(link), link });
         break;
       }
 
@@ -113,6 +122,7 @@ export class ArchivePopup {
 
   /** The popup closed: stop any job. */
   closed() {
+    this.popupCount++;
     this.job?.cancel();
     this.job = null;
   }
