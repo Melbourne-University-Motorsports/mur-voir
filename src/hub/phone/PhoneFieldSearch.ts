@@ -5,13 +5,13 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { formatChannelValue } from "../shared/display/ChannelProfile";
-import { setText } from "../shared/domWrite";
-import { fieldAliases, fieldMatches } from "../shared/log/FieldFilter";
-import { getOrDefault } from "../shared/log/LogUtil";
-import LoggableType from "../shared/log/LoggableType";
-import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
-import type SourceList from "./SourceList";
+import { formatChannelValue } from "../../shared/display/ChannelProfile";
+import { setText } from "../../shared/domWrite";
+import { fieldAliases, fieldMatches } from "../../shared/log/FieldFilter";
+import { getOrDefault } from "../../shared/log/LogUtil";
+import LoggableType from "../../shared/log/LoggableType";
+import { invalidateFrames, isTextFrame, requestFrame } from "../FrameScheduler";
+import type SourceList from "../SourceList";
 
 /**
  * The phone's field search, drawn as the body of the controls sheet. The + on a source list opens it:
@@ -53,7 +53,7 @@ function init(): boolean {
   listEl = element.querySelector(".mobile-field-search-list")!;
   spacer = element.querySelector(".mobile-field-search-spacer")!;
   emptyEl = element.querySelector(".mobile-field-search-empty")!;
-  element.querySelector(".mobile-field-search-done")!.addEventListener("click", () => closeMobileFieldSearch());
+  element.querySelector(".mobile-field-search-done")!.addEventListener("click", () => closePhoneFieldSearch());
   input.addEventListener("input", () => runSearch());
   listEl.addEventListener("scroll", () => renderRows(), { passive: true });
   // Tapping a result must not take focus from the input, or the keyboard drops and the sheet resizes
@@ -66,14 +66,14 @@ function init(): boolean {
 }
 
 /** Whether the field search is open in the controls sheet. */
-export function isMobileFieldSearchOpen(): boolean {
+export function isPhoneFieldSearchOpen(): boolean {
   return panel !== null && !panel.hidden;
 }
 
 /** Opens the field search for a source list, in place of the controls sheet's body. */
-export function openMobileFieldSearch(list: SourceList) {
+export function openPhoneFieldSearch(list: SourceList) {
   if (!init() || !document.body.classList.contains("mobile-layout")) return;
-  if (!isMobileFieldSearchOpen()) {
+  if (!isPhoneFieldSearchOpen()) {
     returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   }
   target = list;
@@ -85,7 +85,7 @@ export function openMobileFieldSearch(list: SourceList) {
   input.focus();
   const mine = ++session;
   const loop = () => {
-    if (mine !== session || !isMobileFieldSearchOpen()) return;
+    if (mine !== session || !isPhoneFieldSearchOpen()) return;
     requestFrame(loop);
     if (isTextFrame()) updateValues();
   };
@@ -93,7 +93,7 @@ export function openMobileFieldSearch(list: SourceList) {
 }
 
 /** Closes the field search and shows the controls sheet's own body again. */
-export function closeMobileFieldSearch() {
+export function closePhoneFieldSearch() {
   if (panel === null || panel.hidden) return;
   session++;
   panel.hidden = true;

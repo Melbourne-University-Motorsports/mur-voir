@@ -28,9 +28,14 @@ export function isOutdoorScheme(): boolean {
   return typeof document !== "undefined" && document.documentElement?.getAttribute?.(ATTRIBUTE) === "outdoor";
 }
 
+/** The scheme on this document's root. */
+export function currentColorScheme(): ColorScheme {
+  return isOutdoorScheme() ? "outdoor" : "standard";
+}
+
 /** A part of a canvas's render state, so that it redraws when its colours change. */
 export function colorSchemeKey(): string {
-  return isOutdoorScheme() ? "outdoor" : "standard";
+  return currentColorScheme();
 }
 
 const resolved = new Map<string, string>();

@@ -5,10 +5,10 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { MQTTSettings } from "../../../shared/MQTTSettings";
 import { BUNDLED_DBCS } from "../can/BundledDBCs";
 import { getSignalKey, getUnknownFrameKey } from "../can/CANKeys";
 import { DBCSet, DBCSignal, decodeSignal, extractRaw, parseDBC, sortDBCFiles } from "../can/DBC";
-import { MQTTSettings } from "./MQTTConfig";
 
 export interface MQTTValue {
   path: string;

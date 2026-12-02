@@ -5,6 +5,8 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { RenderContext } from "./RenderContext";
+
 export default interface TabRenderer {
   dispose?(): void;
 
@@ -17,8 +19,8 @@ export default interface TabRenderer {
   /** Get the desired window aspect ratio for satellites. */
   getAspectRatio(): number | null;
 
-  /** Called once per frame. */
-  render(command: unknown): void;
+  /** Called once per frame, with where the renderer draws. */
+  render(command: unknown, context: RenderContext): void;
 }
 
 export class NoopRenderer implements TabRenderer {

@@ -7,6 +7,7 @@
 
 // Manages sources, settings and the view choice for the Track and laps tab, and builds its render commands.
 
+import { compareLaps, sectorOrder } from "../../shared/laps/LapComparison";
 import { indexAt, interpolate } from "../../shared/laps/LapEngine";
 import { LapCommand, LapView } from "../../shared/renderers/LapRenderer";
 import { createUUID } from "../../shared/util";
@@ -281,6 +282,7 @@ export default class LapController implements TabController {
         : this.tableField === this.mapField && showsMap
         ? values
         : valuesOf(window.log.getNumber(this.tableField, -Infinity, Infinity));
+    const config = lapService.localConfig();
     this.cached = {
       view: this.view,
       split: this.split,
@@ -288,7 +290,7 @@ export default class LapController implements TabController {
       setupVisible,
       origin: lapService.origin,
       result: lapService.result,
-      settings: { ...lapService.settings, config: lapService.localConfig() },
+      settings: { ...lapService.settings, config },
       field: this.mapField,
       unit: window.log.getUnit(this.mapField) ?? "",
       values,
@@ -300,6 +302,11 @@ export default class LapController implements TabController {
       time: window.selection.getRenderTime(),
       version: lapService.version,
       focus: lapService.focus?.id !== this.focusAtStart ? lapService.focus : undefined,
+      sectorOrder: showsMap ? sectorOrder(lapService.result, lapService.reference, config.sectors ?? []) : [],
+      compare:
+        showsMap && this.display?.colorMode === "compare"
+          ? compareLaps(lapService.result.laps, lapService.reference, lapService.selected, lapService.overlays)
+          : null,
       metrics: !showsTable
         ? []
         : lapService.result.laps.map((l) => {

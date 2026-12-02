@@ -32,8 +32,8 @@ import LoggableType from "../shared/log/LoggableType";
 import { Units } from "../shared/units";
 import { createUUID, jsonCopy } from "../shared/util";
 import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
-import { openMobileFieldSearch } from "./MobileFieldSearch";
 import { isMobileLayout } from "./MobileLayout";
+import { openPhoneFieldSearch } from "./phone/PhoneFieldSearch";
 
 export default class SourceList {
   private events = new AbortController();
@@ -196,7 +196,7 @@ export default class SourceList {
     const addIcon = document.createElement("img");
     this.ADD_BUTTON.appendChild(addIcon);
     addIcon.src = "symbols/add.svg";
-    this.ADD_BUTTON.addEventListener("click", () => openMobileFieldSearch(this), { signal: this.events.signal });
+    this.ADD_BUTTON.addEventListener("click", () => openPhoneFieldSearch(this), { signal: this.events.signal });
 
     this.EDIT_BUTTON = document.createElement("button");
     this.ROOT.appendChild(this.EDIT_BUTTON);

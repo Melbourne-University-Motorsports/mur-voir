@@ -5,10 +5,10 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { LiveStatusProvider } from "../../shared/LiveStatus";
 import Log from "../../shared/log/Log";
 import { createUUID } from "../../shared/util";
 import LiveDataTuner from "./LiveDataTuner";
-import { LiveStatusProvider } from "./LiveStatus";
 
 /** A provider of live log data (i.e. the data is updated as it is received). */
 export abstract class LiveDataSource {

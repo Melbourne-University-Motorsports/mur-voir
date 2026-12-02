@@ -5,8 +5,8 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { MQTTSettings, normaliseMQTTSettings } from "../hub/dataSources/mqtt/MQTTConfig";
 import { ColorScheme } from "./ColorScheme";
+import { MQTTSettings, normaliseMQTTSettings } from "./MQTTSettings";
 
 /** A set of application preferences. */
 export default interface Preferences {

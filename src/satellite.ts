@@ -6,9 +6,10 @@
 // at the root directory of this project.
 
 import { AdvantageScopeAssets } from "./shared/AdvantageScopeAssets";
+import { currentColorScheme } from "./shared/ColorScheme";
 import NamedMessage from "./shared/NamedMessage";
 import Preferences from "./shared/Preferences";
-import { RenderGuard, inlineStatus } from "./shared/RenderGuard";
+import { inlineStatus, RenderGuard } from "./shared/RenderGuard";
 import Selection, { SelectionMode } from "./shared/Selection";
 import TabType, { getAllTabTypes, getTabIcon } from "./shared/TabType";
 import { applyTracksidePatch } from "./shared/Trackside";
@@ -23,6 +24,7 @@ import LapRenderer from "./shared/renderers/LapRenderer";
 import LineGraphRenderer from "./shared/renderers/LineGraphRenderer";
 import MetadataRenderer from "./shared/renderers/MetadataRenderer";
 import PointsRenderer from "./shared/renderers/PointsRenderer";
+import { makeRenderContext, RenderContext, renderContextForTab } from "./shared/renderers/RenderContext";
 import StatisticsRenderer from "./shared/renderers/StatisticsRenderer";
 import TabRenderer from "./shared/renderers/TabRenderer";
 import TableRenderer from "./shared/renderers/TableRenderer";
@@ -188,8 +190,9 @@ window.addEventListener("message", (event) => {
           lastCommand = patch ? applyTracksidePatch(lastCommand, patch) : message.data.command;
           if (renderer) {
             guardedRender(() => {
-              if (patch && renderer instanceof TracksideRenderer) renderer.render(lastCommand, patch);
-              else renderer!.render(lastCommand);
+              if (patch && renderer instanceof TracksideRenderer)
+                renderer.render(lastCommand, satelliteRenderContext(), patch);
+              else renderer!.render(lastCommand, satelliteRenderContext());
             });
             let aspectRatio = renderer.getAspectRatio();
             processAspectRatio(aspectRatio);
@@ -220,11 +223,24 @@ window.addEventListener("message", (event) => {
   }
 });
 
+let renderContext: RenderContext | null = null;
+
+/** A satellite is a wide window of its own, with no controller and no tab chrome. */
+function satelliteRenderContext(): RenderContext {
+  renderContext = makeRenderContext(renderContext, {
+    layout: "desktop",
+    colorScheme: currentColorScheme(),
+    satellite: true,
+    touchGestures: false
+  });
+  return type === null ? renderContext : renderContextForTab(renderContext, type);
+}
+
 function redrawLastCommand() {
   if (renderer === null || lastCommand === null) {
     return;
   }
-  guardedRender(() => renderer!.render(lastCommand));
+  guardedRender(() => renderer!.render(lastCommand, satelliteRenderContext()));
   let aspectRatio = renderer.getAspectRatio();
   if (aspectRatio) processAspectRatio(aspectRatio);
 }
