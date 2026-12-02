@@ -110,12 +110,13 @@ test("manual markers remain usable with an incompatible auto-detected counter", 
 });
 
 test("numeric geometry array lengths cannot allocate more than available fields", async () => {
-  const { grabModuleVelocities, grabRotation2dArray } = await import("../src/shared/geometry");
+  const { grabTranslations } = await import("../src/shared/geometry");
   const log = new Log();
-  log.putNumber("Modules/length", 0, 1e300);
-  log.putNumber("Modules/0/velocity", 0, 1);
-  assert.ok(grabModuleVelocities(log, "Modules", 0).length <= log.getFieldKeys().length);
-  assert.ok(grabRotation2dArray(log, "Modules", 0).length <= log.getFieldKeys().length);
+  log.putNumber("Points/length", 0, 1e300);
+  log.putNumber("Points/0/x", 0, 1);
+  const points = grabTranslations(log, "Points", "Translation2d[]", 0);
+  assert.ok(points.length <= log.getFieldKeys().length);
+  assert.deepEqual(points[0], [1, 0]);
 });
 
 test("a counter that never confirms a lap does not block GPS laps", () => {

@@ -10,7 +10,6 @@ import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
 import { LiveDataSource } from "./LiveDataSource";
 import MQTTSource from "./mqtt/MQTTSource";
 import MURSource from "./mur/MURSource";
-import NT4Source, { NT4Mode } from "./nt4/NT4Source";
 import RadioSource from "./radio/RadioSource";
 
 /** A live data source that can be selected by the user. */
@@ -25,13 +24,6 @@ export interface LiveSourceDefinition extends LiveSourceInfo {
  * (see getLiveSourceInfo). To add a source, register it here.
  */
 export const LIVE_SOURCES: LiveSourceDefinition[] = [
-  {
-    id: "nt4",
-    name: "NetworkTables 4",
-    defaultAddress: "127.0.0.1",
-    liteCompatible: true,
-    create: () => new NT4Source(NT4Mode.Default)
-  },
   {
     id: "mur",
     name: "MUR Telemetry",
@@ -62,7 +54,7 @@ export const DEFAULT_LIVE_SOURCE_ID = "mur";
 
 /** Returns the registered sources available on the current platform. */
 export function getAvailableLiveSources(isLite: boolean): LiveSourceDefinition[] {
-  return LIVE_SOURCES.filter((source) => source.id !== "nt4" && (!isLite || source.liteCompatible));
+  return LIVE_SOURCES.filter((source) => !isLite || source.liteCompatible);
 }
 
 /** Returns the source with the given ID, falling back to the default source. */

@@ -216,8 +216,7 @@ export default class Timeline {
 
   /**
    * Sets the source of bands drawn behind the timeline. Lap bands will be
-   * supplied here by the lap engine; no bands are drawn by default. (The
-   * FRC auto/teleop coloring was removed.)
+   * supplied here by the lap engine; no bands are drawn by default.
    */
   setBandSupplier(supplier: () => TimelineBand[]) {
     this.bandSupplier = supplier;

@@ -3,9 +3,7 @@
     "**/!(*.js|*.mjs|*.ts|*.tsx|*.swift|*.html|*.css|*.c|*.h|*.metal|*.py)",
     "bundles",
     "lite/static/bundles",
-    "lite/ipk/overlay/**/bundles",
     "runOwletDownload.js",
-    "src/hub/dataSources/schema/spark/*",
     ".claude/**"
   ],
   "license": "file-header.txt",

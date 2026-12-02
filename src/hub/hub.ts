@@ -5,7 +5,6 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { AdvantageScopeAssets } from "../shared/AdvantageScopeAssets";
 import { CONNECT_GRACE_MS, LiveLink, liveLink } from "../shared/ConnectionStatus";
 import { getDefaultLayout, isLayoutOpen } from "../shared/DefaultLayouts";
 import { HubState } from "../shared/HubState";
@@ -18,7 +17,6 @@ import { IS_LITE } from "../shared/buildConstants";
 import { setHidden, setText } from "../shared/domWrite";
 import Log from "../shared/log/Log";
 import { MERGE_PREFIX } from "../shared/log/LogKeyUtils";
-import { AKIT_TIMESTAMP_KEYS, getEnabledData } from "../shared/log/RobotState";
 import { isRunName, isVehicleId, RunRef } from "../shared/mur/archive";
 import { calcMockProgress, clampValue, htmlEncode, scaleValue } from "../shared/util";
 import {
@@ -42,7 +40,6 @@ import { HistoricalDataSource, HistoricalDataSourceStatus } from "./dataSources/
 import { sessionAddresses } from "./dataSources/LiveAddress";
 import { LiveConnection } from "./dataSources/LiveConnection";
 import { LiveDataSource, LiveDataSourceStatus } from "./dataSources/LiveDataSource";
-import LiveDataTuner from "./dataSources/LiveDataTuner";
 import { getLiveSource, getLiveSourceInfo } from "./dataSources/LiveSourceRegistry";
 import { LiveStatusProvider } from "./dataSources/LiveStatus";
 
@@ -58,7 +55,6 @@ declare global {
   interface Window {
     log: Log;
     preferences: Preferences | null;
-    assets: AdvantageScopeAssets | null;
     typeMemory: SourceListTypeMemory;
     platform: string;
     platformRelease: string;
@@ -72,7 +68,6 @@ declare global {
     selection: Selection;
     sidebar: Sidebar;
     tabs: Tabs;
-    tuner: LiveDataTuner | null;
     liveStatus: LiveStatusProvider | null;
     getLiveLink(): LiveLink;
     getLoadingFields(): Set<string>;
@@ -91,7 +86,6 @@ declare global {
 
 window.log = new Log();
 window.preferences = null;
-window.assets = null;
 window.typeMemory = {};
 window.platform = "";
 window.platformRelease = "";
@@ -109,7 +103,6 @@ window.sidebar = new Sidebar(() =>
 );
 initMobileLayout();
 window.tabs = new Tabs();
-window.tuner = null;
 window.liveStatus = null;
 window.messagePort = null;
 
@@ -337,7 +330,7 @@ function restoreState(state: HubState) {
 
 // Input and catalogue remaps can both change the saved layout.
 let lastSavedState = "";
-// Lite draws frames while it loads assets and before it restores the saved layout.
+// Lite draws frames before it restores the saved layout.
 let canSaveState = !IS_LITE;
 const saveChangedState = () => {
   if (!canSaveState) return;
@@ -454,7 +447,7 @@ function checkLiveAutoStart() {
     liveAutoStartComplete = true;
     // Anything opened before the auto-start (a ?run= link, a file) wins over live data
     if (openRun !== null || historicalSources.length > 0) return;
-    startLive("robot");
+    startLive();
   }
 }
 
@@ -490,7 +483,6 @@ function startHistorical(path: string, clear = true, merge = false) {
   liveConnection = null;
   liveSource = null;
   liveSession = false;
-  window.tuner = null;
   window.liveStatus = null;
   liveActive = false;
   liveConnected = false;
@@ -615,7 +607,7 @@ function connectLive(sourceId: string, address: string) {
   window.preferences.liveMode = sourceId;
   sessionAddresses.set(sourceId, address);
   window.sendMainMessage("update-preferences", { liveMode: sourceId });
-  startLive("robot", { sourceId: sourceId, address: address });
+  startLive({ sourceId: sourceId, address: address });
   reportViewSource();
 }
 
@@ -624,7 +616,6 @@ function stopLive() {
   liveConnection?.stop();
   liveSource = null;
   liveConnection = null;
-  window.tuner = null;
   window.liveStatus = null;
   liveActive = false;
   liveConnected = false;
@@ -634,7 +625,7 @@ function stopLive() {
 }
 
 /** Connects to a live data source. */
-function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; address: string }) {
+function startLive(target?: { sourceId: string; address: string }) {
   openRun = null;
   historicalSources.forEach((entry) => entry.source.stop());
   historicalSources = [];
@@ -651,14 +642,7 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
   liveConnection = connection;
   liveSession = true;
 
-  let address = "";
-  if (target !== undefined) {
-    address = target.address;
-  } else if (sourceType === "sim") {
-    address = sourceDefinition.defaultAddress;
-  } else {
-    address = sessionAddresses.get(sourceDefinition.id) ?? sourceDefinition.defaultAddress;
-  }
+  const address = target?.address ?? sessionAddresses.get(sourceDefinition.id) ?? sourceDefinition.defaultAddress;
   liveAddress = address;
   if (sourceDefinition.id === "mur") murConnectionAddress = address;
   liveStatus = LiveDataSourceStatus.Connecting;
@@ -687,7 +671,6 @@ function startLive(sourceType: "robot" | "sim", target?: { sourceId: string; add
           liveActive = true;
           liveLostAt = null;
           window.liveStatus = source.getStatusProvider();
-          window.tuner = source.getTuner();
           setWindowTitle(address);
           break;
         case LiveDataSourceStatus.Error:
@@ -893,33 +876,6 @@ async function handleMainMessage(message: NamedMessage) {
       checkLiveAutoStart();
       break;
 
-    case "set-assets":
-      if (JSON.stringify(window.assets) !== JSON.stringify(message.data)) {
-        let oldHadFailed = window.assets && window.assets.loadFailures.length > 0;
-        let newHasFailed = message.data && message.data.loadFailures.length > 0;
-        window.assets = message.data;
-        window.tabs.newAssets();
-
-        // Alert about failed assets
-        if (newHasFailed) {
-          console.warn(
-            "Failed to load: " +
-              window.assets!.loadFailures.join(", ") +
-              ". Check that all assets follow the format described in the mur-voir documentation."
-          );
-        }
-        if (newHasFailed && !oldHadFailed) {
-          window.sendMainMessage("error", {
-            title: "Failed to load assets",
-            content: "Some asset files failed to load. Check the developer console for details."
-          });
-        }
-        if (!newHasFailed && oldHadFailed) {
-          console.log("All assets loaded successfully");
-        }
-      }
-      break;
-
     case "set-active-satellites":
       window.tabs.setActiveSatellites(message.data);
       break;
@@ -970,32 +926,6 @@ async function handleMainMessage(message: NamedMessage) {
             window.selection.applyTimelineScroll(args[0], args[1], args[2]);
             break;
         }
-      }
-      break;
-
-    case "zoom-enabled":
-      {
-        let enabledData = getEnabledData(window.log);
-        let range = window.log.getTimestampRange();
-        let firstEnableIndex = enabledData === null ? -1 : enabledData.values.findIndex((value) => value);
-        let lastDisableIndex = -1;
-        if (firstEnableIndex !== -1) {
-          range[0] = enabledData!.timestamps[firstEnableIndex];
-
-          lastDisableIndex = enabledData === null ? -1 : enabledData.values.findLastIndex((value) => !value);
-          if (
-            enabledData !== null &&
-            enabledData.values.length > 0 &&
-            enabledData.values[enabledData.values.length - 1]
-          ) {
-            // Last value was enabled
-            lastDisableIndex = -1;
-          }
-          if (lastDisableIndex < firstEnableIndex) lastDisableIndex = -1;
-          if (lastDisableIndex !== -1) range[1] = enabledData!.timestamps[lastDisableIndex];
-        }
-        window.selection.unlock();
-        window.selection.setTimelineRange(range, false);
       }
       break;
 
@@ -1073,7 +1003,7 @@ async function handleMainMessage(message: NamedMessage) {
           content: "Please wait for the export to finish, then try again."
         });
       } else {
-        startLive(message.data);
+        startLive();
       }
       break;
 
@@ -1146,10 +1076,6 @@ async function handleMainMessage(message: NamedMessage) {
       }
       break;
 
-    case "set-robot-mode-visible":
-      window.tabs.setRobotModeVisible(message.data.showRobotMode);
-      break;
-
     case "edit-trackside-limits":
       window.tabs.editTracksideLimits(message.data.uuid, message.data.key, message.data.limits);
       break;
@@ -1165,10 +1091,6 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "clear-axis":
       window.tabs.clearAxis(message.data);
-      break;
-
-    case "set-2d-camera":
-      window.tabs.set2DCamera(message.data);
       break;
 
     case "add-table-range":
@@ -1193,12 +1115,9 @@ async function handleMainMessage(message: NamedMessage) {
         });
       } else {
         setExporting(true);
-        const incompleteWarning = liveConnected && window.preferences?.liveSubscribeMode === "low-bandwidth";
-        const supportsAkit = window.log.getFieldKeys().find((key) => AKIT_TIMESTAMP_KEYS.includes(key)) !== undefined;
         window.sendMainMessage("prompt-export", {
           path: logPath,
-          incompleteWarning: incompleteWarning,
-          supportsAkit: supportsAkit
+          incompleteWarning: liveConnected
         });
       }
       break;

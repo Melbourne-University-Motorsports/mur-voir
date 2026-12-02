@@ -5,12 +5,10 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import Log from "./Log";
 import ProtoDecoder from "./ProtoDecoder";
 
 export const STRUCT_PREFIX = "struct:";
 export const PROTO_PREFIX = "proto:";
-export const PHOTON_PREFIX = "photonstruct:";
 export const MERGE_PREFIX = "Log";
 export const SCHEMA_REGEX = /(?:^|\/)\.schema\/(.*)/;
 export const SEPARATOR_REGEX = new RegExp(/\/|:/);
@@ -65,8 +63,6 @@ export function getStructuredTypeFromRaw(rawType: string): string | null {
       schemaType = schemaType.slice(0, -2);
     }
     return schemaType;
-  } else if (rawType.startsWith(PHOTON_PREFIX)) {
-    return rawType.split(PHOTON_PREFIX)[1];
   } else if (rawType.startsWith(PROTO_PREFIX)) {
     return ProtoDecoder.getFriendlySchemaType(rawType.split(PROTO_PREFIX)[1]);
   } else if (rawType === "msgpack" || rawType === "MessagePack") {
@@ -87,29 +83,6 @@ export function removeMergePrefix(key: string): string {
     return key.slice(prefix.length);
   }
   return key;
-}
-
-/** Searches for a log key that matches any of the provided search queries. */
-export function findKey(log: Log, search: string[]): string | undefined {
-  let fieldKeys = log.getFieldKeys();
-  let bestKey: string | undefined = undefined;
-  let bestKeySearchIndex = Infinity;
-  for (let i = 0; i < fieldKeys.length; i++) {
-    let unmerged = removeMergePrefix(fieldKeys[i]);
-    let searchIndex: number;
-    if ((searchIndex = search.indexOf(unmerged)) !== -1) {
-      if (searchIndex < bestKeySearchIndex) {
-        bestKey = fieldKeys[i];
-        bestKeySearchIndex = searchIndex;
-      }
-    } else if (unmerged.startsWith("/") && (searchIndex = search.indexOf(unmerged.slice(1))) !== -1) {
-      if (searchIndex < bestKeySearchIndex) {
-        bestKey = fieldKeys[i];
-        bestKeySearchIndex = searchIndex;
-      }
-    }
-  }
-  return bestKey;
 }
 
 /** Adds a prefix to a log key. */

@@ -11,7 +11,6 @@
 import { NeonColors_RedStart } from "../../shared/Colors";
 import { SourceListState } from "../../shared/SourceListConfig";
 import { CarDynamicsRendererCommand } from "../../shared/renderers/CarDynamicsRenderer";
-import { Orientation } from "../../shared/renderers/Field2dRenderer";
 import { Units } from "../../shared/units";
 import { clampValue, createUUID } from "../../shared/util";
 import SourceList from "../SourceList";
@@ -21,6 +20,14 @@ import TabController, { setupKeyboardControls } from "./TabController";
 
 /** Acceleration at the edge of the g circle */
 const G_CIRCLE_FULL_SCALE = 2;
+
+/** Which way the car faces in the view. The values are stored in saved layouts. */
+enum Orientation {
+  DEG_0 = 0,
+  DEG_90 = 1,
+  DEG_180 = 2,
+  DEG_270 = 3
+}
 
 export default class CarDynamicsController implements TabController {
   UUID = createUUID();
@@ -179,8 +186,6 @@ export default class CarDynamicsController implements TabController {
   refresh(): void {
     this.sourceList.refresh();
   }
-
-  newAssets(): void {}
 
   getActiveFields(): string[] {
     return this.sourceList.getActiveFields();

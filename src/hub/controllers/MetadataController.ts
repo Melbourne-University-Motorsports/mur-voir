@@ -5,10 +5,12 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 import { extractMergePrefix, removeMergePrefix } from "../../shared/log/LogKeyUtils";
-import { METADATA_KEYS } from "../../shared/log/RobotState";
 import { MetadataRendererCommand } from "../../shared/renderers/MetadataRenderer";
 import { createUUID } from "../../shared/util";
 import TabController from "./TabController";
+
+/** The table written by the CAN importers and by WPILib's data log metadata. */
+const METADATA_KEY = "/Metadata";
 
 export default class MetadataController implements TabController {
   UUID = createUUID();
@@ -20,7 +22,7 @@ export default class MetadataController implements TabController {
   }
 
   getActiveFields(): string[] {
-    return METADATA_KEYS;
+    return [METADATA_KEY];
   }
 
   refresh(): void {
@@ -28,24 +30,12 @@ export default class MetadataController implements TabController {
     window.log.getFieldKeys().forEach((key) => {
       let unmergedKey = removeMergePrefix(key);
       let mergePrefix = extractMergePrefix(key);
-      METADATA_KEYS.forEach((metadataKey) => {
-        if (unmergedKey.startsWith(metadataKey)) {
-          let cleanKey = mergePrefix + unmergedKey.slice(metadataKey.length);
-          if (!(cleanKey in this.command)) {
-            this.command[cleanKey] = { generic: null, real: null, replay: null };
-          }
-          let logData = window.log.getString(key, Infinity, Infinity);
-          if (logData) {
-            if (metadataKey.includes("RealMetadata")) {
-              this.command[cleanKey]["real"] = logData.values[0];
-            } else if (metadataKey.includes("ReplayMetadata")) {
-              this.command[cleanKey]["replay"] = logData.values[0];
-            } else {
-              this.command[cleanKey]["generic"] = logData.values[0];
-            }
-          }
-        }
-      });
+      if (unmergedKey.startsWith(METADATA_KEY)) {
+        let cleanKey = mergePrefix + unmergedKey.slice(METADATA_KEY.length);
+        if (!(cleanKey in this.command)) this.command[cleanKey] = null;
+        let logData = window.log.getString(key, Infinity, Infinity);
+        if (logData) this.command[cleanKey] = logData.values[0];
+      }
     });
   }
 
@@ -62,6 +52,4 @@ export default class MetadataController implements TabController {
   }
 
   restoreState(state: unknown): void {}
-
-  newAssets(): void {}
 }

@@ -8,8 +8,7 @@
 enum TabType {
   Documentation,
   LineGraph,
-  Field2d,
-  // 3 was 3D Field. This value stays reserved for saved layouts.
+  // 2 and 3 were 2D Field and 3D Field. These values stay reserved for saved layouts.
   Table = 4,
   Console,
   Statistics,
@@ -52,7 +51,6 @@ export const NEW_TAB_TYPES = [
 export const LITE_COMPATIBLE_TABS = [
   TabType.Documentation,
   TabType.LineGraph,
-  TabType.Field2d,
   TabType.Table,
   TabType.Console,
   TabType.Statistics,
@@ -71,8 +69,6 @@ export function getDefaultTabTitle(type: TabType): string {
       return "";
     case TabType.LineGraph:
       return "Line Graph";
-    case TabType.Field2d:
-      return "2D Field";
     case TabType.Table:
       return "Table";
     case TabType.Console:
@@ -108,8 +104,6 @@ export function getTabIcon(type: TabType): string {
       return "📖";
     case TabType.LineGraph:
       return "📉";
-    case TabType.Field2d:
-      return "🗺";
     case TabType.Table:
       return "🔢";
     case TabType.Console:
@@ -140,7 +134,7 @@ export function getTabIcon(type: TabType): string {
 }
 
 export function getTabAccelerator(type: TabType): string {
-  if (type === TabType.Documentation || type === TabType.Field2d) return "";
+  if (type === TabType.Documentation) return "";
   return (
     "Alt+" +
     (() => {

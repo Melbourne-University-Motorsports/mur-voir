@@ -11,7 +11,6 @@ const HELP_URL = "https://docs.advantagescope.org/more-features/export/#options"
 
 const FORMAT = document.getElementById("format") as HTMLInputElement;
 const SAMPLING_MODE = document.getElementById("samplingMode") as HTMLInputElement;
-const SAMPLING_MODE_AKIT = SAMPLING_MODE.children[2] as HTMLOptionElement;
 const SAMPLING_PERIOD = document.getElementById("samplingPeriod") as HTMLInputElement;
 const PREFIXES = document.getElementById("prefixes") as HTMLInputElement;
 const INCLUDE_GENERATED = document.getElementById("includeGenerated") as HTMLInputElement;
@@ -34,11 +33,6 @@ window.addEventListener("message", (event) => {
             }
           });
         }
-
-        if ("supportsAkit" in event.data) {
-          let supportsAkit: boolean = event.data.supportsAkit;
-          SAMPLING_MODE_AKIT.disabled = !supportsAkit;
-        }
       }
     };
 
@@ -50,10 +44,9 @@ window.addEventListener("message", (event) => {
       if (FORMAT.value === "wpilog") format = "wpilog";
       if (FORMAT.value === "mcap") format = "mcap";
 
-      let samplingMode: "changes" | "fixed" | "akit" = "changes";
+      let samplingMode: "changes" | "fixed" = "changes";
       if (SAMPLING_MODE.value === "changes") samplingMode = "changes";
       if (SAMPLING_MODE.value === "fixed") samplingMode = "fixed";
-      if (SAMPLING_MODE.value === "akit") samplingMode = "akit";
 
       let options: ExportOptions = {
         format: format,

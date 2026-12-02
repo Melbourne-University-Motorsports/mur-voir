@@ -32,12 +32,10 @@ import jsonfile from "jsonfile";
 import os from "os";
 import path from "path";
 import { Readable } from "stream";
-import { AdvantageScopeAssets } from "../../shared/AdvantageScopeAssets";
 import ButtonRect from "../../shared/ButtonRect";
 import { ensureThemeContrast } from "../../shared/Colors";
 import { DEFAULT_LAYOUTS } from "../../shared/DefaultLayouts";
 import ExportOptions from "../../shared/ExportOptions";
-import { Field2dCameraMode } from "../../shared/Field2dCameraMode";
 import LineGraphFilter from "../../shared/LineGraphFilter";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
 import NamedMessage from "../../shared/NamedMessage";
@@ -57,9 +55,6 @@ import { Units } from "../../shared/units";
 import { createUUID, formatDate } from "../../shared/util";
 import { GITHUB_REPOSITORY } from "../github";
 import {
-  AKIT_PATH_INPUT,
-  AKIT_PATH_INPUT_PERIOD,
-  AKIT_PATH_OUTPUT,
   APP_VERSION,
   HUB_DEFAULT_HEIGHT,
   HUB_DEFAULT_WIDTH,
@@ -72,7 +67,6 @@ import {
 } from "./ElectronConstants";
 import StateTracker, { ApplicationState, SatelliteWindowState, WindowState } from "./StateTracker";
 import { VideoProcessor } from "./VideoProcessor";
-import { createAssetFolders, getUserAssetsPath, loadAssets } from "./assetLoader";
 import { DownloadRuns } from "./downloadRuns";
 import { readCandumpExtras } from "./importerFiles";
 
@@ -102,11 +96,6 @@ let menuTemplate: (Electron.MenuItemConstructorOptions | Electron.MenuItem)[] | 
 
 let stateTracker = new StateTracker();
 let firstOpenPath: string | null = null; // Cache path to open immediately
-
-let advantageScopeAssets: AdvantageScopeAssets = {
-  field2ds: [],
-  loadFailures: []
-};
 
 // Live sources (from LiveSourceRegistry, reported by the hub)
 let liveSources: LiveSourceInfo[] = [];
@@ -168,97 +157,12 @@ function sendAllPreferences() {
       const item = findMenuTemplateItem(menuTemplate!, "live-source-" + source.id);
       if (item !== undefined) item.checked = source.id === selectedLiveSource;
     });
-    findMenuTemplateItem(menuTemplate, "custom-assets-folder")!.checked = data.userAssetsFolder !== null;
     let menu = Menu.buildFromTemplate(menuTemplate);
     Menu.setApplicationMenu(menu);
     BrowserWindow.getAllWindows().forEach((w) => {
       if (!hubWindows.includes(w)) w.setMenu(null);
     });
   }
-}
-
-/** Sends the current set of assets to all windows. */
-function sendAssets() {
-  satelliteWindows.forEach((window) => {
-    if (!window.isDestroyed()) sendMessage(window, "set-assets", advantageScopeAssets);
-  });
-  hubWindows.forEach((window) => {
-    if (!window.isDestroyed()) {
-      sendMessage(window, "set-assets", advantageScopeAssets);
-    }
-  });
-}
-
-// Reload assets when the user assets folder changes. Every window rebuilds on new assets, so only send changes.
-// A file watcher keeps the synchronous folder scan off the steady state; polling is the fallback.
-let assetWatcher: fs.FSWatcher | null = null;
-let assetPoll: ReturnType<typeof setInterval> | null = null;
-let assetReloadTimer: ReturnType<typeof setTimeout> | null = null;
-async function reloadAssets() {
-  const assets = await loadAssets();
-  if (JSON.stringify(assets) === JSON.stringify(advantageScopeAssets)) return;
-  advantageScopeAssets = assets;
-  sendAssets();
-}
-/** Watches the current user assets folder, replacing any earlier watch. */
-function watchUserAssets() {
-  assetWatcher?.close();
-  assetWatcher = null;
-  if (assetPoll !== null) clearInterval(assetPoll);
-  assetPoll = null;
-  try {
-    assetWatcher = fs.watch(getUserAssetsPath(), { recursive: true }, () => {
-      if (assetReloadTimer !== null) clearTimeout(assetReloadTimer);
-      assetReloadTimer = setTimeout(() => {
-        assetReloadTimer = null;
-        void reloadAssets();
-      }, 500);
-    });
-  } catch {
-    // No recursive watch here: compare file times every 5 s, read asynchronously so main never blocks.
-    // Assets load (synchronously) only after something changed.
-    let lastSignature: string | null = null;
-    let checking = false;
-    assetPoll = setInterval(async () => {
-      if (checking) return;
-      checking = true;
-      try {
-        const signature = await assetSignature(getUserAssetsPath());
-        if (lastSignature !== null && signature !== lastSignature) await reloadAssets();
-        lastSignature = signature;
-      } finally {
-        checking = false;
-      }
-    }, 5000);
-  }
-}
-
-/** Path, modification time and size of every file under `folder`, read asynchronously. */
-async function assetSignature(folder: string): Promise<string> {
-  const parts: string[] = [];
-  const walk = async (dir: string) => {
-    let entries: fs.Dirent[];
-    try {
-      entries = await fs.promises.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await walk(full);
-      } else {
-        try {
-          const stat = await fs.promises.stat(full);
-          parts.push(full + ":" + stat.mtimeMs.toString() + ":" + stat.size.toString());
-        } catch {
-          // Removed while walking; the next check sees it
-        }
-      }
-    }
-  };
-  await walk(folder);
-  return parts.sort().join("\n");
 }
 
 const deliveredSatelliteRevisions = new WeakMap<BrowserWindow, string>();
@@ -506,8 +410,6 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
         if (typeof logPath === "string" && downloadRuns.isCachedRun(logPath)) message.data.deleteAfterRead = true;
         if (!message.data.deleteAfterRead) {
           app.addRecentDocument(logPath);
-          // Writing this file is a supplemental task, so we don't need to block/ensure success
-          fs.writeFile(AKIT_PATH_OUTPUT, logPath, () => {});
         }
 
         if (logPath.endsWith(".csv")) {
@@ -674,24 +576,6 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
         })
       );
       fieldCopyMenu.popup({
-        window: window,
-        x: Math.round(message.data.position[0]),
-        y: Math.round(message.data.position[1])
-      });
-      break;
-
-    case "ask-open-tuning-context-menu":
-      const tuningMenu = new Menu();
-      tuningMenu.append(
-        new MenuItem({
-          label: "Copy Tuned Values",
-          enabled: message.data.isTuningMode,
-          click() {
-            clipboard.writeText(message.data.values);
-          }
-        })
-      );
-      tuningMenu.popup({
         window: window,
         x: Math.round(message.data.position[0]),
         y: Math.round(message.data.position[1])
@@ -1037,20 +921,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
         let legend: string = message.data.legend;
         const editAxisMenu = new Menu();
 
-        if (legend === "discrete") {
-          let showRobotMode: boolean = message.data.showRobotMode;
-          // Discrete controls
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Show Robot Mode",
-              type: "checkbox",
-              checked: showRobotMode,
-              click() {
-                sendMessage(window, "set-robot-mode-visible", { showRobotMode: !showRobotMode });
-              }
-            })
-          );
-        } else {
+        if (legend !== "discrete") {
           // Left and right controls
           let lockedRange: [number, number] | null = message.data.lockedRange;
           let autoUnitGroup: string | "none" | "inconsistent" = message.data.autoUnitGroup;
@@ -1367,10 +1238,6 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       break;
     }
 
-    case "ask-2d-camera":
-      select2DCameraPopup(window, message.data.position, message.data.selectedIndex);
-      break;
-
     case "export-console":
       dialog
         .showSaveDialog(window, {
@@ -1396,19 +1263,19 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
             title: "Warning",
             message: "Incomplete data for export",
             detail:
-              'Some fields will not be available in the exported data. To save all fields from the server, the "Logging" live mode must be selected. Check the mur-voir documentation for details.',
+              "A live connection only streams the fields you have on screen, so the export may be missing fields or history.",
             buttons: ["Continue", "Cancel"],
             icon: WINDOW_ICON
           })
           .then((value) => {
             if (value.response === 0) {
-              createExportWindow(window, message.data.supportsAkit, message.data.path);
+              createExportWindow(window, message.data.path);
             } else {
               sendMessage(window, "cancel-export");
             }
           });
       } else {
-        createExportWindow(window, message.data.supportsAkit, message.data.path);
+        createExportWindow(window, message.data.path);
       }
       break;
 
@@ -1465,45 +1332,6 @@ function newTabPopup(window: BrowserWindow, rect: ButtonRect) {
     window: window,
     x: Math.round(rect.x + rect.width),
     y: Math.round(rect.y)
-  });
-}
-
-function select2DCameraPopup(window: BrowserWindow, position: [number, number], selectedIndex: Field2dCameraMode) {
-  const cameraMenu = new Menu();
-  cameraMenu.append(
-    new MenuItem({
-      label: "Unlocked",
-      type: "checkbox",
-      checked: selectedIndex === Field2dCameraMode.Unlocked,
-      click() {
-        sendMessage(window, "set-2d-camera", Field2dCameraMode.Unlocked);
-      }
-    })
-  );
-  cameraMenu.append(
-    new MenuItem({
-      label: "Locked to Robot",
-      type: "checkbox",
-      checked: selectedIndex === Field2dCameraMode.Robot,
-      click() {
-        sendMessage(window, "set-2d-camera", Field2dCameraMode.Robot);
-      }
-    })
-  );
-  cameraMenu.append(
-    new MenuItem({
-      label: "Locked to Robot && Rotation",
-      type: "checkbox",
-      checked: selectedIndex === Field2dCameraMode.RobotAndRotation,
-      click() {
-        sendMessage(window, "set-2d-camera", Field2dCameraMode.RobotAndRotation);
-      }
-    })
-  );
-  cameraMenu.popup({
-    window: window,
-    x: Math.round(position[0]),
-    y: Math.round(position[1])
   });
 }
 
@@ -1566,39 +1394,6 @@ function setupMenu() {
             openLicenses(window);
           }
         },
-        { type: "separator" },
-        {
-          label: "Show Assets Folder",
-          click() {
-            shell.openPath(getUserAssetsPath());
-          }
-        },
-        {
-          id: "custom-assets-folder",
-          label: "Use Custom Assets Folder",
-          type: "checkbox",
-          async click(item) {
-            const isCustom = item.checked;
-            let prefs: Preferences = await jsonfile.readFile(PREFS_FILENAME);
-            if (isCustom) {
-              let result = await dialog.showOpenDialog({
-                title: "Select folder containing custom mur-voir assets",
-                buttonLabel: "Open",
-                properties: ["openDirectory", "createDirectory", "dontAddToRecent"]
-              });
-              if (result.filePaths.length >= 1) {
-                prefs.userAssetsFolder = result.filePaths[0];
-              }
-            } else {
-              prefs.userAssetsFolder = null;
-            }
-            await jsonfile.writeFile(PREFS_FILENAME, prefs);
-            advantageScopeAssets = await loadAssets();
-            sendAllPreferences();
-            sendAssets();
-            watchUserAssets();
-          }
-        },
         ...(isMac
           ? ([
               { type: "separator" },
@@ -1625,13 +1420,12 @@ function setupMenu() {
             if (window === undefined || !hubWindows.includes(window)) return;
             dialog
               .showOpenDialog(window, {
-                title: "Select the robot log file(s) to open",
-                message: "If multiple files are selected, timestamps will be aligned automatically",
+                title: "Select the log file(s) to open",
                 properties: ["openFile", "multiSelections"],
                 filters: [
                   {
                     name: "Logs",
-                    extensions: ["rlog", "wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
+                    extensions: ["wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
                   }
                 ]
               })
@@ -1650,12 +1444,12 @@ function setupMenu() {
             if (window === undefined || !hubWindows.includes(window)) return;
             dialog
               .showOpenDialog(window, {
-                title: "Select the robot log file(s) to add to the current log",
+                title: "Select the log file(s) to add to the current log",
                 properties: ["openFile", "multiSelections"],
                 filters: [
                   {
                     name: "Logs",
-                    extensions: ["rlog", "wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
+                    extensions: ["wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
                   }
                 ]
               })
@@ -1689,16 +1483,7 @@ function setupMenu() {
           click(_, baseWindow) {
             const window = baseWindow as BrowserWindow | undefined;
             if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "start-live", "robot");
-          }
-        },
-        {
-          label: "Connect to Localhost",
-          accelerator: "CmdOrCtrl+Shift+K",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "start-live", "sim");
+            sendMessage(window, "start-live");
           }
         },
         {
@@ -1876,16 +1661,6 @@ function setupMenu() {
         { role: "resetZoom" },
         { role: "zoomIn" },
         { role: "zoomOut" },
-        { type: "separator" },
-        {
-          label: "Zoom to Enabled Range",
-          accelerator: "CmdOrCtrl+\\",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "zoom-enabled");
-          }
-        },
         { type: "separator" },
         {
           label: "Toggle Sidebar",
@@ -2232,7 +2007,6 @@ function createHubWindow(state?: WindowState, layoutOverride?: any) {
     }
 
     // Init messages
-    sendMessage(window, "set-assets", advantageScopeAssets);
     sendMessage(window, "set-fullscreen", window.isFullScreen());
     sendMessage(window, "set-battery", powerMonitor.isOnBatteryPower());
     sendMessage(window, "set-version", {
@@ -2436,14 +2210,9 @@ function createRenameTabWindow(
 /**
  * Creates a new window for export options.
  * @param parentWindow The parent window to use for alignment
- * @param supportsAkit Whether AdvantageKit timestamps are supported
  * @param currentLogPath The current log path
  */
-function createExportWindow(
-  parentWindow: Electron.BrowserWindow,
-  supportsAkit: boolean,
-  currentLogPath: string | null
-) {
+function createExportWindow(parentWindow: Electron.BrowserWindow, currentLogPath: string | null) {
   const exportWindow = new BrowserWindow({
     width: 300,
     height: 189,
@@ -2500,7 +2269,7 @@ function createExportWindow(
         }
         dialog
           .showSaveDialog(exportWindow, {
-            title: "Select export location for robot log",
+            title: "Select export location for log",
             defaultPath: defaultPath,
             properties: ["createDirectory", "showOverwriteConfirmation", "dontAddToRecent"],
             filters: fileFilters
@@ -2521,7 +2290,6 @@ function createExportWindow(
     });
     exportWindow.on("blur", () => port2.postMessage({ isFocused: false }));
     exportWindow.on("focus", () => port2.postMessage({ isFocused: true }));
-    port2.postMessage({ supportsAkit: supportsAkit });
     port2.start();
   });
   exportWindow.loadFile(path.join(__dirname, "../www/export.html"));
@@ -2591,7 +2359,6 @@ function createSatellite({
       switch (message.name) {
         case "set-aspect-ratio":
           let aspectRatio = message.data.aspectRatio;
-          let lock = message.data.lock;
           if (aspectRatio === null) {
             satellite.setAspectRatio(0);
           } else {
@@ -2599,17 +2366,9 @@ function createSatellite({
             let originalArea = originalSize[0] * originalSize[1];
             let newY = Math.sqrt(originalArea / aspectRatio);
             let newX = aspectRatio * newY;
-            if (lock) {
-              satellite.setAspectRatio(aspectRatio);
-            } else {
-              satellite.setAspectRatio(0);
-            }
+            satellite.setAspectRatio(aspectRatio);
             satellite.setContentSize(Math.round(newX), Math.round(newY));
           }
-          break;
-
-        case "ask-2d-camera":
-          select2DCameraPopup(satellite, message.data.position, message.data.selectedIndex);
           break;
 
         case "add-table-range":
@@ -2653,7 +2412,6 @@ function createSatellite({
       }
     });
     port2.start();
-    sendMessage(satellite, "set-assets", advantageScopeAssets);
     sendMessage(satellite, "set-battery", powerMonitor.isOnBatteryPower());
     const rendererState = (firstLoad ? undefined : stateTracker.getRendererState(satellite)) ?? state?.state;
     if (rendererState !== undefined) {
@@ -2723,7 +2481,7 @@ function openPreferences(parentWindow: Electron.BrowserWindow) {
   }
 
   const width = 400;
-  const optionRows = 13;
+  const optionRows = 6;
   const titleRows = 2;
   const height = optionRows * 27 + titleRows * 34 + 54;
   prefsWindow = new BrowserWindow({
@@ -2876,9 +2634,6 @@ app.whenReady().then(async () => {
     nativeTheme.themeSource = prefs.theme;
   } else {
     mergePreferences(prefs, jsonfile.readFileSync(PREFS_FILENAME));
-    if (prefs.userAssetsFolder !== null && !fs.existsSync(prefs.userAssetsFolder)) {
-      prefs.userAssetsFolder = null;
-    }
     jsonfile.writeFileSync(PREFS_FILENAME, prefs);
     nativeTheme.themeSource = prefs.theme;
   }
@@ -2901,11 +2656,6 @@ app.whenReady().then(async () => {
   // Runs cached by Download Runs in an earlier session
   void downloadRuns.clearCache();
 
-  // Load assets
-  createAssetFolders();
-  watchUserAssets();
-  advantageScopeAssets = await loadAssets();
-
   // Create menu and windows
   setupMenu();
   let applicationState = stateTracker.getSavedApplicationState();
@@ -2916,7 +2666,6 @@ app.whenReady().then(async () => {
     (x) =>
       x.endsWith(".wpilog") ||
       x.endsWith(".wpilogxz") ||
-      x.endsWith(".rlog") ||
       x.endsWith(".log") ||
       x.endsWith(".csv") ||
       x.endsWith(".mf4") ||
@@ -2958,28 +2707,10 @@ app.on("open-file", (_, path) => {
   }
 });
 
-// Monitor for AdvantageKit path input
-if (fs.existsSync(AKIT_PATH_INPUT)) {
-  fs.unlinkSync(AKIT_PATH_INPUT);
-}
-setInterval(() => {
-  if (fs.existsSync(AKIT_PATH_INPUT)) {
-    fs.readFile(AKIT_PATH_INPUT, "utf8", (error, path) => {
-      if (error !== null) return;
-      fs.unlinkSync(AKIT_PATH_INPUT);
-      if (hubWindows.length > 0) {
-        hubWindows[0].focus();
-        openFilesSmart([path.trim()], hubWindows[0]);
-      }
-    });
-  }
-}, AKIT_PATH_INPUT_PERIOD);
-
 // Keep state changes from the last save period
 app.on("before-quit", () => stateTracker.save());
 
 // Clean up files on quit
 app.on("quit", () => {
-  fs.unlink(AKIT_PATH_OUTPUT, () => {});
   VideoProcessor.cleanup();
 });

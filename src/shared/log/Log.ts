@@ -7,12 +7,11 @@
 
 import { Decoder } from "@msgpack/msgpack";
 import { ChannelProfile, channelProfile } from "../display/ChannelProfile";
-import { Pose2d, Translation2d } from "../geometry";
 import { Units } from "../units";
 import { arraysEqual, checkArrayType } from "../util";
 import LogField from "./LogField";
 import LogFieldTree from "./LogFieldTree";
-import { PHOTON_PREFIX, STRUCT_PREFIX, applyKeyPrefix, getSchemaType, splitLogKey } from "./LogKeyUtils";
+import { STRUCT_PREFIX, applyKeyPrefix, getSchemaType, splitLogKey } from "./LogKeyUtils";
 import { TYPE_KEY } from "./LogUtil";
 import {
   LogValueSetAny,
@@ -25,9 +24,7 @@ import {
   LogValueSetStringArray
 } from "./LogValueSets";
 import LoggableType from "./LoggableType";
-import PhotonStructDecoder from "./PhotonStructDecoder";
 import ProtoDecoder from "./ProtoDecoder";
-import { getEnabledData } from "./RobotState";
 import StructDecoder from "./StructDecoder";
 
 /** Represents a collection of log fields. */
@@ -36,7 +33,6 @@ export default class Log {
   private msgpackDecoder = new Decoder();
   private structDecoder = new StructDecoder();
   private protoDecoder = new ProtoDecoder();
-  private photonDecoder = new PhotonStructDecoder();
 
   private fieldKeysVersion = 0;
   getFieldKeysVersion() {
@@ -679,11 +675,6 @@ export default class Log {
     if (schemaType !== null) {
       if (schemaType.startsWith(STRUCT_PREFIX)) {
         this.structDecoder.addSchema(schemaType.slice(STRUCT_PREFIX.length), value);
-        this.photonDecoder.addSchema(schemaType.slice(STRUCT_PREFIX.length), value);
-        this.attemptQueuedStructures();
-      }
-      if (schemaType.startsWith(PHOTON_PREFIX)) {
-        this.photonDecoder.addSchema(schemaType.slice(PHOTON_PREFIX.length), value);
         this.attemptQueuedStructures();
       }
     }
@@ -921,39 +912,6 @@ export default class Log {
     }
   }
 
-  /** Writes a photonstruct-encoded raw value to the field.
-   *
-   * The schema type should not include "photonstruct:"
-   */
-  putPhotonStruct(key: string, timestamp: number, value: Uint8Array, schemaType: string) {
-    this.putRaw(key, timestamp, value);
-    if (this.fields[key].getType() === LoggableType.Raw) {
-      this.setGeneratedParent(key);
-      this.setStructuredType(key, schemaType);
-      let decodedData: { data: unknown; schemaTypes: { [key: string]: string } } | null = null;
-      try {
-        decodedData = this.photonDecoder.decode(schemaType, value);
-      } catch {}
-      if (decodedData !== null) {
-        this.putUnknownStruct(key, timestamp, decodedData.data);
-        Object.entries(decodedData.schemaTypes).forEach(([childKey, schemaType]) => {
-          // Create the key so it can be dragged even though it doesn't have data
-          let fullChildKey = key + "/" + childKey;
-          this.createBlankField(fullChildKey, LoggableType.Empty);
-          this.processTimestamp(fullChildKey, timestamp);
-          this.setStructuredType(fullChildKey, schemaType);
-        });
-      } else {
-        this.queuedStructs.push({
-          key: key,
-          timestamp: timestamp,
-          value: value,
-          schemaType: schemaType
-        });
-      }
-    }
-  }
-
   /** Writes a struct-encoded raw value to the field.
    *
    * The schema type should not include "struct:" or "[]"
@@ -1042,81 +1000,9 @@ export default class Log {
     }
   }
 
-  /** Writes a pose with the "Pose2d" structured type. */
-  putPose(key: string, timestamp: number, pose: Pose2d) {
-    const translationKey = key + "/translation";
-    const rotationKey = key + "/rotation";
-    this.putNumber(translationKey + "/x", timestamp, pose.translation[0]);
-    this.putNumber(translationKey + "/y", timestamp, pose.translation[1]);
-    this.putNumber(rotationKey + "/value", timestamp, pose.rotation);
-    if (!(key in this.fields)) {
-      this.createBlankField(key, LoggableType.Empty);
-      this.setStructuredType(key, "Pose2d");
-      this.setGeneratedParent(key);
-      this.processTimestamp(key, timestamp);
-    }
-    if (!(translationKey in this.fields)) {
-      this.createBlankField(translationKey, LoggableType.Empty);
-      this.setStructuredType(translationKey, "Translation2d");
-      this.processTimestamp(translationKey, timestamp);
-    }
-    if (!(rotationKey in this.fields)) {
-      this.createBlankField(rotationKey, LoggableType.Empty);
-      this.setStructuredType(rotationKey, "Rotation2d");
-      this.processTimestamp(rotationKey, timestamp);
-    }
-  }
-
-  /** Writes a translation array with the "Translation2d[]" structured type. */
-  putTranslationArray(key: string, timestamp: number, translations: Translation2d[]) {
-    if (!(key in this.fields)) {
-      this.createBlankField(key, LoggableType.Empty);
-      this.setStructuredType(key, "Translation2d[]");
-      this.setGeneratedParent(key);
-      this.processTimestamp(key, timestamp);
-    }
-    this.putNumber(key + "/length", timestamp, translations.length);
-    for (let i = 0; i < translations.length; i++) {
-      const itemKey = key + "/" + i.toString();
-      if (!(itemKey in this.fields)) {
-        this.createBlankField(itemKey, LoggableType.Empty);
-        this.setStructuredType(itemKey, "Translation2d");
-        this.processTimestamp(itemKey, timestamp);
-      }
-      this.putNumber(itemKey + "/x", timestamp, translations[i][0]);
-      this.putNumber(itemKey + "/y", timestamp, translations[i][1]);
-    }
-  }
-
-  /** Merges a new log into this log. Returns the timestamp offset. */
-  mergeWith(source: Log, prefix = ""): number {
-    // Serialize source and adjust timestamps
-    let offset = 0;
-    let targetEnabledData = getEnabledData(this);
-    let sourceEnabledData = getEnabledData(source);
-    if (
-      targetEnabledData &&
-      sourceEnabledData &&
-      targetEnabledData.values.includes(true) &&
-      sourceEnabledData.values.includes(true)
-    ) {
-      offset =
-        targetEnabledData.timestamps[targetEnabledData.values.indexOf(true)] -
-        sourceEnabledData.timestamps[sourceEnabledData.values.indexOf(true)];
-    }
+  /** Merges a new log into this log. */
+  mergeWith(source: Log, prefix = "") {
     let sourceSerialized = source.toSerialized();
-    Object.values(sourceSerialized.fields).forEach((field) => {
-      let typedField = field as { timestamps: number[]; values: number[] };
-      typedField.timestamps = typedField.timestamps.map((timestamp) => timestamp + offset);
-    });
-    if (sourceSerialized.timestampRange !== null) {
-      sourceSerialized.timestampRange = (sourceSerialized.timestampRange as number[]).map(
-        (timestamp) => timestamp + offset
-      );
-    }
-    if (sourceSerialized.timestampZero !== null && sourceSerialized.timestampZero !== undefined) {
-      sourceSerialized.timestampZero += offset;
-    }
 
     // Merge fields
     Object.entries(sourceSerialized.fields).forEach(([key, value]) => {
@@ -1172,7 +1058,6 @@ export default class Log {
       protoDescriptors.push(descriptor);
     });
     this.protoDecoder = ProtoDecoder.fromSerialized(protoDescriptors);
-    return offset;
   }
 
   /** Returns a serialized version of the data from this log. */

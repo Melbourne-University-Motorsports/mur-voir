@@ -156,9 +156,6 @@
           <option value="live">Live</option>
           <option value="not-live">Not live</option>
         </select>
-        <button class="side-bar-tuning-button" title="Toggle tuning mode" hidden>
-          <img src="symbols/tune.svg" />
-        </button>
       </div>
 
       <span id="fieldItemIconTemplates" hidden>
@@ -252,41 +249,6 @@
         <div class="line-graph-axis line-graph-discrete"></div>
       </div>
 
-      <!-- 2D Field -->
-      <div id="controller2">
-        <div class="field-2d-sources"></div>
-        <div class="field-2d-settings setting-blocks fix-first">
-          <div class="title">
-            <div class="full">Environment</div>
-          </div>
-          <div class="field input">
-            <div>
-              <select class="field-select mv-select" title="Select field image">
-                <optgroup label="Fields"></optgroup>
-                <optgroup label="FTC Fields"></optgroup>
-              </select>
-              <a class="field-source" href="#" title="Open field image source URL">Source</a>
-            </div>
-          </div>
-
-          <div class="title">
-            <div class="full">Orientation</div>
-          </div>
-          <div class="orientation input tall">
-            <div class="full">
-              <div class="orientation-switcher split split-2">
-                <div tabindex="0" title="Rotate field counter-clockwise">
-                  <img class="invertable" src="symbols/rotateleft.svg" />
-                </div>
-                <div tabindex="0" title="Rotate field clockwise">
-                  <img class="invertable" src="symbols/rotateright.svg" />
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
       <!-- Table -->
       <div id="controller4"></div>
 
@@ -305,9 +267,6 @@
               <select class="time-range mv-select" title="Select time range">
                 <option value="visible">Visible Range</option>
                 <option value="full">Full Log</option>
-                <option value="enabled">Enabled</option>
-                <option value="auto">Auto</option>
-                <option value="teleop">Teleop</option>
                 <option class="live-only" value="live-30">Live: 30 Seconds</option>
                 <option class="live-only" value="live-10">Live: 10 Seconds</option>
               </select>
@@ -623,17 +582,6 @@
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- 2D Field -->
-      <div id="renderer2">
-        <div class="field-2d-canvas-container">
-          <canvas class="field-2d-canvas"></canvas>
-        </div>
-        <div class="field-2d-scroll" tabindex="-1">
-          <div class="field-2d-scroll-content"></div>
-        </div>
-        <div class="field-2d-heatmap-container" hidden></div>
       </div>
 
       <!-- Table -->

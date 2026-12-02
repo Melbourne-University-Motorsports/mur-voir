@@ -14,26 +14,16 @@ import {
   isMergePrefix,
   isSchema
 } from "../../shared/log/LogKeyUtils";
-import { getURCLKeys } from "../../shared/log/LogUtil";
 import LoggableType from "../../shared/log/LoggableType";
-import {
-  AKIT_TIMESTAMP_KEYS,
-  AUTONOMOUS_KEYS,
-  ENABLED_KEYS,
-  SYSTEM_TIME_KEYS,
-  UTILITY_KEYS
-} from "../../shared/log/RobotState";
 import { calcMockProgress, createUUID, scaleValue, setsEqual } from "../../shared/util";
-import { isCandump } from "./can/Candump";
 
 /** A provider of historical log data (i.e. all the data is returned at once). */
 export class HistoricalDataSource {
   private UUID = createUUID();
   private WORKER_NAMES = {
-    ".rlog": "rlogWorker.js",
     ".wpilog": "wpilogWorker.js",
     ".wpilogxz": "wpilogWorker.js", // Decompressed by main process
-    ".log": "roadRunnerWorker.js", // Or candumpWorker.js, see selectWorker()
+    ".log": "candumpWorker.js",
     ".csv": "csvWorker.js",
     ".mf4": "mf4Worker.js",
     ".mdf": "mf4Worker.js",
@@ -80,7 +70,7 @@ export class HistoricalDataSource {
     this.refreshCallback = refreshCallback;
 
     this.setStatus(HistoricalDataSourceStatus.Reading);
-    if (["wpilog", "rlog", "csv", "log", "jsonl", "mf4", "mdf"].includes(extension)) {
+    if (["wpilog", "csv", "log", "jsonl", "mf4", "mdf"].includes(extension)) {
       setTimeout(() => {
         this.handleMainMessage({
           uuid: this.UUID,
@@ -137,9 +127,6 @@ export class HistoricalDataSource {
     this.refreshCallback = refreshCallback;
 
     // Post message to start reading
-    if (this.path.endsWith(".dsevents")) {
-      this.path = this.path.slice(0, -8) + "dslog";
-    }
     this.setStatus(HistoricalDataSourceStatus.Reading);
     window.sendMainMessage("historical-start", { uuid: this.UUID, path: this.path });
 
@@ -223,10 +210,6 @@ export class HistoricalDataSource {
       this.setStatus(HistoricalDataSourceStatus.Error);
       return;
     }
-    if (selectedWorkerName === "roadRunnerWorker.js" && fileContents[0] !== null && isCandump(fileContents[0])) {
-      // ".log" is shared by Road Runner and candump -L; sniff the contents
-      selectedWorkerName = "candumpWorker.js";
-    }
     this.worker = new Worker("../bundles/" + selectedWorkerName, { type: "module" });
     this.worker.onerror = (event) => {
       this.customError = "Could not decode log: " + (event.message || "the importer worker stopped unexpectedly");
@@ -243,7 +226,6 @@ export class HistoricalDataSource {
     );
 
     // Process response
-    let offset = 0;
     this.worker.onmessage = (event) => {
       if (event.data.type === "csvRead") {
         window.sendMainMessage("historical-csv-read", { uuid: this.UUID, ...event.data });
@@ -260,7 +242,7 @@ export class HistoricalDataSource {
 
         case "initial":
           if (this.log !== null) {
-            offset = this.log.mergeWith(Log.fromSerialized(message.log), this.keyPrefix);
+            this.log.mergeWith(Log.fromSerialized(message.log), this.keyPrefix);
           }
           this.logIsPartial = message.isPartial;
           break;
@@ -274,7 +256,6 @@ export class HistoricalDataSource {
           if (this.logIsPartial) {
             message.fields.forEach((field) => {
               let key = applyKeyPrefix(this.keyPrefix, field.key);
-              field.data.timestamps = (field.data.timestamps as number[]).map((timestamp) => timestamp + offset);
               this.log?.setField(key, LogField.fromSerialized(field.data));
               if (field.generatedParent) this.log?.setGeneratedParent(key);
               this.requestedFields.delete(key);
@@ -362,7 +343,6 @@ export class HistoricalDataSource {
         // Normal behavior, use active fields
         window.tabs.getActiveFields().forEach((field) => requestFields.add(field));
         window.sidebar.getActiveFields().forEach((field) => requestFields.add(field));
-        getURCLKeys(window.log).forEach((field) => requestFields.add(field));
         if (forwardedRequests) {
           forwardedRequests.forEach((field) => requestFields.add(field));
         }
@@ -386,9 +366,6 @@ export class HistoricalDataSource {
             requestFields.add(key);
           }
         });
-        [...ENABLED_KEYS, ...AUTONOMOUS_KEYS, ...UTILITY_KEYS, ...SYSTEM_TIME_KEYS, ...AKIT_TIMESTAMP_KEYS].forEach(
-          (key) => requestFields.add(key)
-        );
 
         // Compare to existing fields
         requestFields.forEach((field) => {
@@ -445,24 +422,13 @@ export class HistoricalDataSource {
           childSource.updateFieldRequest(loadEverything, localChildRequests);
         }
 
-        // Decode schemas and URCL metadata first
+        // Decode schemas and child logs first
+        const decodeFirst = (field: string) =>
+          isSchema(field) || isChildLog(this.log?.getWpilibType(field), this.log?.getStructuredType(field));
         let requestFieldsArray = Array.from(requestFields);
         requestFieldsArray = [
-          ...requestFieldsArray.filter(
-            (field) =>
-              isSchema(field) ||
-              // A bit of a hack but it works
-              field.includes("URCL/Raw/Aliases") ||
-              field.includes("URCL/Raw/Persistent") ||
-              isChildLog(this.log?.getWpilibType(field), this.log?.getStructuredType(field))
-          ),
-          ...requestFieldsArray.filter(
-            (field) =>
-              !isSchema(field) &&
-              !field.includes("URCL/Raw/Aliases") &&
-              !field.includes("URCL/Raw/Persistent") &&
-              !isChildLog(this.log?.getWpilibType(field), this.log?.getStructuredType(field))
-          )
+          ...requestFieldsArray.filter(decodeFirst),
+          ...requestFieldsArray.filter((field) => !decodeFirst(field))
         ];
 
         // Send requests

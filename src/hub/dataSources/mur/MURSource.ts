@@ -11,7 +11,7 @@
 // - Catalogue: hello -> catalogue_snapshot builds the tree; upserts/removes update it live. The descriptor
 //   unit goes into field metadata so Log.getUnit and unit conversion work (MURLogAdapter).
 // - Subscriptions: one subscription ("mur-voir-active") holding exactly the active fields of the tabs and
-//   sidebar, replaced atomically whenever that set changes (same diff as NT4Source.periodic()).
+//   sidebar, replaced atomically whenever that set changes.
 // - History: fetched when a field becomes active in a tab; a 501 response disables later history requests.
 // - Dedup on (path, stream_id, seq) (MURDedup). Time: BigInt session-relative seconds (MURTime).
 // - Segments: a clock rewind starts a new segment (MURSegments): the Log is replaced and the hub
