@@ -50,7 +50,9 @@ export default class NT4Tuner implements LiveDataTuner {
         if (typeof parsed === "object" && parsed !== null && typeof parsed.mutable === "boolean") {
           return parsed.mutable;
         }
-      } catch {}
+      } catch {
+        // Free-form topic metadata has no JSON mutable flag.
+      }
     }
     return true;
   }

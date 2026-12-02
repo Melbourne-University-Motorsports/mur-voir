@@ -48,10 +48,18 @@ export default class ProtoDecoder {
     }
   }
 
-  /** Decodes protobuf data to a JS object. */
-  decode(name: string, data: Uint8Array): { data: unknown; schemaTypes: { [key: string]: string } } {
-    let type = this.root.lookupType(name); // Throws if not found
-    let decodedData = type.decode(data) as any;
+  /** Decodes protobuf data, or returns null while a required descriptor is missing. */
+  decode(name: string, data: Uint8Array): { data: unknown; schemaTypes: { [key: string]: string } } | null {
+    const type = this.root.lookup(name, protobuf.Type);
+    if (!(type instanceof protobuf.Type)) return null;
+    let decodedData: any;
+    try {
+      decodedData = type.decode(data);
+    } catch (error) {
+      // protobufjs uses an ordinary Error when a referenced message or enum has not been loaded.
+      if (error instanceof Error && error.message.startsWith("no such Type or Enum '")) return null;
+      throw error;
+    }
     let schemaTypes: { [key: string]: string } = {};
     let findSchemaTypes = (root: any, key: string) => {
       if (typeof root === "object") {

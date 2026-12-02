@@ -22,6 +22,11 @@ export function reportOnce(context: string, error: unknown, key = "") {
   const id = JSON.stringify([context, key]);
   if (reported.has(id)) return;
   reported.add(id);
+  logWarning(context, error, key === error ? "" : key);
+}
+
+/** Logs an existing diagnostic each time it occurs. */
+export function logWarning(context: string, error: unknown, key = "") {
   output?.("warn", key === "" ? `[${context}]` : `[${context}] ${key}:`, error);
 }
 

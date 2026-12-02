@@ -115,8 +115,11 @@ function processAlive(pid: number): boolean {
  */
 export async function clearRunCache(cacheFolder: string, alive = processAlive): Promise<void> {
   const root = path.dirname(cacheFolder);
-  // No cache folder yet means nothing to clear.
-  const entries = await fs.promises.readdir(root).catch(() => [] as string[]);
+  const entries = await fs.promises.readdir(root).catch((error: NodeJS.ErrnoException) => {
+    // No cache folder yet means nothing to clear.
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
   await Promise.all(
     entries
       .filter((entry) => {

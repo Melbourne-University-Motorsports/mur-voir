@@ -7,6 +7,7 @@
 
 import { Pose2d } from "../../../shared/geometry";
 import Log from "../../../shared/log/Log";
+import { logWarning } from "../../../shared/report";
 import { Units } from "../../../shared/units";
 import { ArraySchema, EnumSchema, MessageSchema, PrimitiveSchema, RRMessage, StructSchema } from "./RRLOGCommon";
 
@@ -250,7 +251,7 @@ export default class RRLOGDecoder {
           if (e instanceof RangeError && e.message === "Offset is outside the bounds of the DataView") {
             break;
           } else {
-            console.error(e);
+            logWarning("Road Runner", e);
             return false;
           }
         }
@@ -266,7 +267,7 @@ export default class RRLOGDecoder {
       }
       return true;
     } catch (e) {
-      console.error(e);
+      logWarning("Road Runner", e);
       return false;
     }
   }

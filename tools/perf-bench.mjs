@@ -856,7 +856,7 @@ function printTable(results, format = (scenario, key, digits) => range(scenario.
   }
   const scrub = results.find(({ id }) => id === "scrub");
   if (scrub) {
-    console.log();
+    process.stdout.write("\n");
     header(["Scrub probe", "Value"]);
     for (const [label, key, digits] of [
       ["Launch to first graph stroke, ms", "launchToDrawMs"],

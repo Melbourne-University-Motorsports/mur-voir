@@ -9,6 +9,7 @@
 // CLI: node tools/mock-backend/src/main.ts [flags]
 
 import { parseArgs } from "node:util";
+import { logWarning } from "../../../src/shared/report.ts";
 import { startServer } from "./server.ts";
 import { SOURCES, type Source } from "./signals.ts";
 
@@ -120,7 +121,7 @@ if (opts.archive.today !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(opts.archive
 }
 
 if (opts.newRunAfter !== null && opts.runAge === null) {
-  console.error("--new-run-after requires --run-age");
+  logWarning("mock-backend", "--new-run-after requires --run-age");
   process.exit(2);
 }
 

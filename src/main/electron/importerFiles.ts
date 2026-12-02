@@ -22,8 +22,10 @@ export function readCandumpExtras(logPath: string, dbcFolder: string): (Buffer |
   const readOptional = (filePath: string): Buffer | null => {
     try {
       return fs.readFileSync(filePath);
-    } catch {
-      // Expected when the optional file is absent.
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        reportOnce("candump sidecar", error, filePath);
+      }
       return null;
     }
   };

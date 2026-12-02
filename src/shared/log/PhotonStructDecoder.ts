@@ -5,6 +5,8 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { logWarning } from "../report";
+
 /** Class to manage decoding Photon structs. Like WPIlib structs, but without enums/bitfields for now
  *
  * Specification: https://github.com/mcm001/photonvision/blob/serde-hashes/photon-serde/README.md#dynamic-decoding
@@ -74,7 +76,7 @@ export default class PhotonStructDecoder {
         if (arrayLengthStr === "?") {
           isArray = true; // VLA
         } else {
-          console.warn("Fixed length arrays are unimplemented");
+          logWarning("Photon struct", "Fixed length arrays are unimplemented");
           return false;
         }
       } else {
@@ -83,7 +85,7 @@ export default class PhotonStructDecoder {
       }
 
       if (isOptional && isArray) {
-        console.warn("Can't be optional AND array?");
+        logWarning("Photon struct", "Can't be optional AND array?");
         return false;
       }
 

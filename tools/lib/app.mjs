@@ -63,15 +63,16 @@ export async function launchApp({
   return { app, userData, close, launchMs };
 }
 
-/** Waits until exactly `count` windows show `<name>.html`. */
-export async function waitForWindows(app, name, count = 1, timeoutMs = 20000) {
+/** Waits for the first matching window, or exactly `count` matches when specified. */
+export async function waitForWindows(app, name, count, timeoutMs = 20000) {
   const end = Date.now() + timeoutMs;
   do {
     const pages = app.windows().filter((page) => page.url().endsWith(`/${name}.html`));
+    if (count === undefined && pages.length > 0) return pages.slice(0, 1);
     if (pages.length === count) return pages;
     await delay(50);
   } while (Date.now() < end);
-  throw new Error(`Expected ${count} ${name} window(s)`);
+  throw new Error(`Expected ${count ?? 1} ${name} window(s)`);
 }
 
 /** Waits until a hub page has its port to the main process and its preferences. */
