@@ -1,6 +1,6 @@
 # Architecture
 
-Read this first. Terms are defined in [GLOSSARY.md](GLOSSARY.md), past decisions are in [decisions/](decisions/), and [DEVELOPING.md](../DEVELOPING.md) covers commands. Paths without a prefix are under `src/`.
+Read this first. Terms are defined in [GLOSSARY.md](GLOSSARY.md), past decisions are in [decisions/](decisions/), and [DEVELOPING.md](../DEVELOPING.md) covers commands. Paths starting with `hub/`, `main/` or `shared/` are under `src/`. The files `preload.ts` and `satellite.ts` are also under `src/`. All other paths start at the repository root.
 
 mur-voir is a fork of AdvantageScope. It builds as an Electron app and as "Lite", a browser build. Hosted Lite is the [first design target](decisions/2026-11-18-lite-first.md).
 
@@ -8,7 +8,7 @@ mur-voir is a fork of AdvantageScope. It builds as an Electron app and as "Lite"
 
 ```text
 live source            log file
-(hub/dataSources)      (worker per format)
+(hub/dataSources)      (import worker)
        \                  /
         v                v
       Log (window.log: timestamped fields by key)
@@ -21,27 +21,27 @@ live source            log file
                  \-> main process -> satellite window -> TabRenderer
 ```
 
-- `shared/log/Log.ts` holds all data. Live sources and importers write it. Tabs read it.
-- Each tab has a controller (`hub/controllers/`) that owns its settings, source lists and saved state, and a renderer (`shared/renderers/`) that only draws the command it is given.
-- `getActiveFields()` runs the other direction. `Tabs.getActiveFields` collects the keys that tabs, laps and fault alerts need. Live sources subscribe to them and some importers decode them on demand.
+- `shared/log/Log.ts` stores timestamped fields and their metadata. Live sources write to a log. Import workers send decoded fields to the hub. Controllers read the hub log.
+- Each tab has a controller (`hub/controllers/`) that owns its settings, source lists and saved state, and a renderer (`shared/renderers/`) that uses the command to draw the view.
+- `getActiveFields()` runs the other direction. `Tabs.getActiveFields` collects keys for tabs, open lap views, DBC faults and timeline state. MUR Telemetry uses active fields for its subscription. NT4 uses them in low-bandwidth mode. Historical sources request fields on demand from workers that support partial loading. MQTT uses its configured broker filter, which defaults to `mur/#`.
 - `hub/SelectionImpl.ts` holds the timeline cursor, zoom, playback and live lock.
-- `hub/FrameScheduler.ts` decides when to draw. Some subsystems still throttle their own work (#62 will change this).
+- `hub/FrameScheduler.ts` decides when to draw. Some subsystems still throttle their own work. #62 will change this.
 
 ## Processes and windows
 
 - **Main process.** `main/electron/main.ts` owns windows, native menus, file reads, popups and saved files in Electron's user data folder.
-- **Hub window.** `hub/hub.ts` with `www/hub.html` is the app: sidebar, tabs, timeline, the `Log`, and every live source. `hub/Tabs.ts` holds the tab container.
+- **Hub window.** `hub/hub.ts` with `www/hub.html` is the app window. It owns the sidebar, tabs, timeline, `Log` and live sources. `hub/Tabs.ts` holds the tab container.
 - **Satellite windows.** `satellite.ts` with `www/satellite.html` shows one popped-out tab. It has a renderer and no `Log`. It gets commands from the hub through main (`update-satellite`).
 - **Popups.** Preferences, Edit Range, Download runs and the rest are the top-level `src/*.ts` files with matching `www/*.html`.
 - **Workers.** Importers decode files off the hub thread. `hub/exportWorker.ts` exports data.
 
-Windows talk over `MessagePort`s with `{ name, data }` messages (`shared/NamedMessage.ts`). `preload.ts` hands the port to an Electron page. The messages are untyped, so a missing handler compiles (#60 will change this).
+Windows talk over `MessagePort`s with `{ name, data }` messages (`shared/NamedMessage.ts`). `preload.ts` hands the port to an Electron page. Message names and payloads have no shared type contract, so a missing handler compiles (#60 will change this).
 
 ## Session state
 
-`hub/hub.ts` keeps the live connection, the open archive run and save gating in module variables. `Sidebar` and `Tabs` read live status from `window.liveStatus` (#58 will change this).
+`hub/hub.ts` keeps the live connection, the open archive run and save gating in module variables. The hub writes and reads `window.liveStatus`. `Sidebar`, `LiveControl`, `TracksideAlerts` and the Trackside, Line Graph and Cells controllers also read it. #58 will change who owns saved layout state.
 
-A layout is the saved `HubState`: sidebar plus each tab's type, title, controller state and renderer state. It stores fields by key. When a key is missing from the open log, `hub/SourceList.ts` re-points it to the one field with the same DBC signal name.
+A layout saves the sidebar and each tab's type, title, controller state and renderer state in `HubState`. It stores fields by key. If a saved key is missing or has the wrong type, `hub/SourceList.ts` looks for fields with the saved DBC signal name. It remaps when exactly one candidate matches the saved type. A sole candidate may also switch between Boolean and Number if the slot accepts its type.
 
 ## Live sources
 
@@ -54,24 +54,24 @@ A layout is the saved `HubState`: sidebar plus each tab's type, title, controlle
 | MQTT direct (debug) | `hub/dataSources/mqtt/`  | WebSocket broker                                   |
 | NetworkTables 4     | `hub/dataSources/nt4/`   | FRC leftover, hidden from menus (#63)              |
 
-The live API types in `shared/mur/` are generated from a pinned mur-msgs schema. See `shared/mur/api/README.md`. The run archive behind File > Download Runs has its client in `shared/mur/archive.ts`, `archiveJob.ts` and `archiveView.ts`.
+The live API types in `shared/mur/` are generated from a pinned mur-msgs schema. See `shared/mur/api/README.md`. The run archive behind File > Download Runs has its client in `shared/mur/archive.ts`, `shared/mur/archiveJob.ts` and `shared/mur/archiveView.ts`.
 
 ## Importers
 
-`hub/dataSources/HistoricalDataSource.ts` picks a worker by file extension: `mf4/`, `can/` (candump), `csv/`, `jsonl/` and `wpilog/`. `rlog/` and `roadrunnerlog/` are FRC leftovers (#63).
+`hub/dataSources/HistoricalDataSource.ts` uses the extension to pick a worker for MF4/MDF, CSV, JSONL, WPILOG/WPILOGXZ or RLOG. It also checks the contents of a `.log` file. Candump goes to `candumpWorker` in `hub/dataSources/can/`. Other `.log` files go to `roadRunnerWorker` in `hub/dataSources/roadrunnerlog/`. RLOG and Road Runner are FRC leftovers (#63).
 
 Bundled DBCs are in `hub/dataSources/can/dbc/`. `SOURCE.txt` there records the mur-msgs commit. Several modules parse them separately and do not share one key rule (#59 will change this).
 
 ## Tabs and layouts
 
 - Tab types, titles, icons, shortcuts and the Lite list are in `shared/TabType.ts`.
-- Source lists (`hub/SourceList.ts`) are how fields get into most tabs. [Fields come only from a drag or a layout](decisions/2026-11-13-fields-by-drag-or-layout.md).
+- Source lists (`hub/SourceList.ts`) are how fields get into most tabs. [How users add fields](decisions/2026-11-13-fields-by-drag-or-layout.md).
 - Bundled layouts are listed in `shared/DefaultLayouts.ts`. The Track Day layout is `shared/layouts/default.json`, generated by `tools/default-layout.mjs`.
 - Colours: `shared/ThemeMode.ts` (light or dark), `shared/ColorScheme.ts` and `www/theme-outdoor.css` (Outdoor). Styles are in `www/hub.css` and `www/renderers.css` (#61 will split `hub.css`).
 
 ## Car constants, limits and laps
 
-There is no car profile. Each value belongs to the tab or module that uses it, and #58 will change all of this.
+Tabs and lap analysis own their settings today. #58 will move shared settings into layout state.
 
 | Value                             | Where it lives                                                     |
 | --------------------------------- | ------------------------------------------------------------------ |
@@ -89,31 +89,31 @@ Lap analysis is in `shared/laps/`. DBC fault decoding is in `shared/DBCFault.ts`
 
 Both builds share the hub, sources, controllers and renderers. `shared/buildConstants.ts` exports `IS_LITE`.
 
-|             | Electron                                  | Lite                                                          |
-| ----------- | ----------------------------------------- | ------------------------------------------------------------- |
-| Main        | `main/electron/main.ts`                   | `main/lite/main.ts`, running in the page                      |
-| Windows     | Native windows                            | Hub and popups are iframes of `lite/static/index.html`        |
-| Satellites  | Yes                                       | None                                                          |
-| Saved state | Files in the user data folder             | `localStorage`                                                |
-| Menus       | Native                                    | Drawn in the page                                             |
-| First open  | Documentation, Line Graph, Track and laps | Track Day layout. `?layout=default` adds it to a saved layout |
-| Served by   | Not served                                | `tools/lite-serve` (see [lite/README.md](../lite/README.md))  |
+|             | Electron                                  | Lite                                                                             |
+| ----------- | ----------------------------------------- | -------------------------------------------------------------------------------- |
+| Main        | `main/electron/main.ts`                   | `main/lite/main.ts`, running in the page                                         |
+| Windows     | Native windows                            | Hub and popups are iframes of `lite/static/index.html`                           |
+| Satellites  | Yes                                       | None                                                                             |
+| Saved state | Files in the user data folder             | `localStorage`                                                                   |
+| Menus       | Native                                    | Drawn in the page                                                                |
+| First open  | Documentation, Line Graph, Track and laps | Track Day layout. `?layout=default` adds the layout unless all its tabs are open |
+| Served by   | Not served                                | `tools/lite-serve` (see [lite/README.md](../lite/README.md))                     |
 
-Most features need a change in both main files (#60 will move shared logic out). `LITE_COMPATIBLE_TABS` only filters Lite's menus. Trackside is not on it, yet restored layouts still show Trackside tabs in Lite (#60).
+Most features need a change in both main files (#60 will move shared logic out). Lite uses `LITE_COMPATIBLE_TABS` to filter new-tab menus and keyboard shortcuts. Trackside is absent from those lists. Lite can still restore Trackside from a saved or bundled layout (#60).
 
 Build Electron with `npm run compile` and Lite with `npm run lite-build`. `rolldown.config.mjs` lists the bundle entry points.
 
 ## Phone layout
 
-At 767 px wide or less, `hub/MobileLayout.ts` puts `mobile-layout` on the body. It is the same hub and the same tabs, not a second app. The phone parts are `hub/Mobile*.ts`, `isMobileLayout()` branches in files such as `Tabs.ts`, and rules in `www/hub.css` and `www/renderers.css`. A phone shows a Trackside tab first, adding the one from the Track Day layout if none is open. It was built for hosted Lite. #61 will turn it into its own shell.
+At 767 px wide or less, `hub/MobileLayout.ts` puts `mobile-layout` on the body. It uses the same hub and tabs as the wide layout. The phone parts are `hub/Mobile*.ts`, `isMobileLayout()` branches in files such as `Tabs.ts`, and rules in `www/hub.css` and `www/renderers.css`. On layout restore or when entering phone layout, the hub selects the first Trackside tab. If it has none, it adds Trackside using the bundled settings. It was built for hosted Lite. #61 will move phone layout code into a shell.
 
 ## Add a tab
 
 This is how it works today. #57 will replace most of it with a registry.
 
-1. `shared/TabType.ts`: add the enum value without reusing a reserved number, then `NEW_TAB_TYPES`, `LITE_COMPATIBLE_TABS` and the title, icon and accelerator switches. Check that the accelerator letter is free.
+1. `shared/TabType.ts`: add the enum value without reusing a reserved number, then update `NEW_TAB_TYPES` and the title, icon and accelerator switches. Add Lite-compatible tabs to `LITE_COMPATIBLE_TABS`. Check that the accelerator letter is free.
 2. Write `hub/controllers/<Name>Controller.ts` (`TabController`) and `shared/renderers/<Name>Renderer.ts` (`TabRenderer`).
-3. `hub/Tabs.ts`: add a case in `addTab` and an entry in `FIXED_CONTROL_HEIGHTS`.
+3. `hub/Tabs.ts`: add a case in `addTab`. Set an entry in `FIXED_CONTROL_HEIGHTS` if controls have a fixed height or need to be hidden.
 4. `satellite.ts`: add the renderer case.
 5. `www/hub.html`: add `controller<N>` and `renderer<N>`. `www/satellite.html`: add `renderer<N>`. `<N>` is the enum value.
 6. Style it in `www/hub.css` or `www/renderers.css`, with the [stock look](decisions/2026-11-18-stock-advantagescope-look.md).

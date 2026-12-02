@@ -4,7 +4,7 @@ These words have one meaning in code review, issues and docs. See [ARCHITECTURE.
 
 ## Data
 
-**Log.** The in-memory store of all data in a window (`window.log`), whether it came from a file or a live source. Not a file.
+**Log.** The in-memory store of fields loaded from files or a live source.
 
 **Field.** One named, typed time series in the log.
 
@@ -12,7 +12,7 @@ These words have one meaning in code review, issues and docs. See [ARCHITECTURE.
 
 **Signal.** A value defined by a DBC or by the live backend's catalogue. A field is what a signal becomes once it is in the log. Its DBC signal name is kept in the field's metadata when known.
 
-**Source.** Where data comes from: a live source (MUR Telemetry, 900 MHz radio, MQTT) or a file importer. In a tab's controls, a "source" is also one field assigned to that tab, held in a **source list**.
+**Source.** A live feed such as MUR Telemetry, 900 MHz radio or MQTT, or a file importer. In a tab's controls, a "source" is also one field assigned to that tab, held in a **source list**.
 
 **Importer.** The worker that decodes one file format into the log.
 
@@ -24,19 +24,19 @@ These words have one meaning in code review, issues and docs. See [ARCHITECTURE.
 
 **Run.** One recording in the MUR run archive, identified by vehicle and run name.
 
-**Session.** The window's live connection, from connecting until the user cancels it or a log replaces it. It stays a session while the link is down.
+**Session.** The period when a window uses a live source. It includes temporary link outages.
 
-**Session time.** Seconds on the log's time axis for live MUR data, counted from an epoch set per connection rather than Unix time.
+**Session time.** Seconds on the time axis for live MUR data, measured from an epoch set for each segment.
 
 **Segment.** A stretch of a live session with a continuous clock. If the backend's time rewinds, a new segment starts with a new log. The live status calls these runs (`runCount`, `viewedRun`). In docs, say segment.
 
-**Live edge.** The newest time of a live session. A view **locked** to it follows new data. Scrubbing back leaves it, and "Go live" returns.
+**Live edge.** The current time at the right end of the live timeline. It can advance between samples. A view **locked** to it follows new data. Scrubbing back leaves it, and "Go live" returns.
 
 **Replay.** Connected, but looking at a time behind the live edge.
 
 **Stale.** A connection or field that has data, none of it recent. **Offline** means there is no link, or the producer is gone. **No car data** means the backend is connected without fresh data from the car.
 
-**Gap.** Missing data. It stays missing. Graphs draw a dotted bridge over it.
+**Gap.** A stretch of missing samples. Numeric graphs can draw a dotted bridge over it.
 
 ## Views
 
@@ -52,11 +52,11 @@ These words have one meaning in code review, issues and docs. See [ARCHITECTURE.
 
 **Layout.** The saved sidebar and tabs, including each tab's fields and settings. **Default layout** means the bundled Track Day layout.
 
-**Trackside.** The tab type with large readout tiles, an optional graph and critical limits, which always shows the latest data. It does not mean a layout or a build.
+**Trackside.** The tab type with large readout tiles, an optional graph and critical limits, which reads at the live edge or at the end of an open log.
 
 **Tile.** One field's readout on Trackside.
 
-**Critical limit.** A user-set low or high bound on a field. A value outside it alarms.
+**Critical limit.** A user-set low or high bound on a field. An available numeric reading outside the bound raises an alarm. Stale or offline live readings can still be shown without raising an alarm.
 
 **Lite.** The browser build. **Hosted Lite** is the team's deployment of it. **Desktop** is the Electron app. **Phone layout** is the hub at 767 px wide or less.
 

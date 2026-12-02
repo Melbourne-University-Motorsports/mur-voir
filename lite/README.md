@@ -16,11 +16,11 @@ The web root. `index.html`, `popups.css`, `icons/` and the `www` link to `../../
 | ---------------------------- | ------------------------ | ------------------------------ |
 | Runtime                      | Node.js                  | Python with `requirements.txt` |
 | `/api/` proxy to the backend | Yes                      | No                             |
-| Logs from the host's disk    | No, `/logs` is empty     | With `--enable-file-access`    |
-| Asset upload                 | No                       | With `--enable-file-access`    |
+| Logs from the host's disk    | No, `/logs` is empty     | With file access enabled       |
+| Asset upload                 | No                       | With file access enabled       |
 | Port                         | 5808, `--port` to change | 5808                           |
 
-`--enable-file-access` lets any client read logs on the host and upload assets.
+The Python server enables file access on Systemcore or when started with `--enable-file-access`. This lets any client read logs on the host and upload assets.
 
 ## `ipk/`
 
