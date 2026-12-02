@@ -32,6 +32,7 @@ import { clipGaps, TraceGapCache } from "../../shared/TraceGaps";
 import { tileLabel } from "../../shared/Trackside";
 import { Units } from "../../shared/units";
 import { clampValue, createUUID, scaleValueClamped } from "../../shared/util";
+import { liveClock } from "../FrameScheduler";
 import { LAP_COLORS, lapService } from "../LapService";
 import { isMobileLayout } from "../MobileLayout";
 import SourceList from "../SourceList";
@@ -136,7 +137,14 @@ export default class LineGraphController implements TabController {
   onLapModeChanged?: () => void;
   private lapSelect: HTMLSelectElement;
 
-  constructor(root: HTMLElement) {
+  /**
+   * @param liveWindowSeconds Draws a fixed trailing window ending at the live edge (or the log's end), locked to
+   * that edge, instead of following the timeline. Trackside's graph uses it.
+   */
+  constructor(
+    root: HTMLElement,
+    private readonly liveWindowSeconds?: number
+  ) {
     const mode = document.createElement("select");
     this.lapSelect = mode;
     mode.className = "lap-axis-mode mv-select";
@@ -650,20 +658,32 @@ export default class LineGraphController implements TabController {
     }
   }
 
-  getCommand(liveTime?: number): LineGraphRendererCommand {
+  /** The time range and selection the graph draws: the timeline's, or a trailing window locked to the live edge. */
+  private getView(logRange: [number, number]) {
+    if (this.liveWindowSeconds !== undefined) {
+      const edge = liveClock.time() ?? logRange[1];
+      return {
+        timeRange: [Math.max(logRange[0], edge - this.liveWindowSeconds), edge] as [number, number],
+        selectionMode: SelectionMode.Locked,
+        selectedTime: edge as number | null,
+        hoveredTime: null,
+        grabZoomRange: null
+      };
+    }
+    return {
+      timeRange: this.lapMode === "time" ? window.selection.getTimelineRange() : logRange,
+      selectionMode: window.selection.getMode(),
+      selectedTime: window.selection.getSelectedTime(),
+      hoveredTime: window.selection.getHoveredTime(),
+      grabZoomRange: window.selection.getGrabZoomRange()
+    };
+  }
+
+  getCommand(): LineGraphRendererCommand {
     const log = window.log;
     const logRange = log.getTimestampRange();
-    const timeRange: [number, number] =
-      liveTime === undefined
-        ? this.lapMode === "time"
-          ? window.selection.getTimelineRange()
-          : logRange
-        : [Math.max(logRange[0], liveTime - 30), liveTime];
+    const { timeRange, selectionMode, selectedTime, hoveredTime, grabZoomRange } = this.getView(logRange);
     const timeSpan = timeRange[1] - timeRange[0];
-    const selectionMode = liveTime === undefined ? window.selection.getMode() : SelectionMode.Locked;
-    const selectedTime = liveTime === undefined ? window.selection.getSelectedTime() : liveTime;
-    const hoveredTime = liveTime === undefined ? window.selection.getHoveredTime() : null;
-    const grabZoomRange = liveTime === undefined ? window.selection.getGrabZoomRange() : null;
     const leftSources = this.leftSourceList.getState();
     const rightSources = this.rightSourceList.getState();
     const discreteSources = this.discreteSourceList.getState();

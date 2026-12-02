@@ -10,6 +10,7 @@ import { SourceListConfig, SourceListState } from "../../shared/SourceListConfig
 import { isTracksideLive } from "../../shared/Trackside";
 import { Units } from "../../shared/units";
 import { createUUID } from "../../shared/util";
+import { liveClock } from "../FrameScheduler";
 import SourceList from "../SourceList";
 import TabController from "./TabController";
 
@@ -142,7 +143,7 @@ export default class CellsController implements TabController {
     const log = window.log;
     const time = window.selection.getRenderTime() ?? log.getTimestampRange()[1];
     const live = window.liveStatus;
-    const liveTime = window.selection.getCurrentLiveTime();
+    const liveTime = liveClock.time();
     const atLiveEdge = live && isTracksideLive(live.getLiveStatus(), liveTime, time);
     const read = (key: string, temperature: boolean): Omit<Cell, "number" | "key"> => {
       const field = log.getField(key);

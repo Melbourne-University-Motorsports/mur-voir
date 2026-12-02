@@ -11,7 +11,6 @@ import { getDefaultLayout, isLayoutOpen } from "../shared/DefaultLayouts";
 import { HubState } from "../shared/HubState";
 import NamedMessage from "../shared/NamedMessage";
 import Preferences from "../shared/Preferences";
-import { RenderGuard } from "../shared/RenderGuard";
 import Selection, { SelectionMode } from "../shared/Selection";
 import { SourceListItemState, SourceListTypeMemory } from "../shared/SourceListConfig";
 import { IS_LITE } from "../shared/buildConstants";
@@ -22,9 +21,9 @@ import { AKIT_TIMESTAMP_KEYS, getEnabledData } from "../shared/log/RobotState";
 import { isRunName, isVehicleId, RunRef } from "../shared/mur/archive";
 import { calcMockProgress, clampValue, htmlEncode, scaleValue } from "../shared/util";
 import {
+  frameTask,
   invalidateFrames,
-  isInteractive,
-  onAfterFrame,
+  liveClock,
   requestFrame,
   setFramePaceSupplier,
   wakeFrames
@@ -51,6 +50,7 @@ const STATE_SAVE_PERIOD_MS = 250;
 const TYPE_MEMORY_SAVE_PERIOD_MS = 1000;
 // Saved state and type memory change only through input and messages from main
 const QUIET_SAVE_PERIOD_MS = Infinity;
+const EXPORT_PROGRESS_PERIOD_MS = 1000 / 60;
 const DRAG_ITEM = document.getElementById("dragItem") as HTMLElement;
 
 // Global variables
@@ -155,49 +155,17 @@ setFramePaceSupplier(() =>
 
 const connectDialog = new ConnectDialog((sourceId, address) => connectLive(sourceId, address));
 
-function guardedInterval(action: () => void, period: number) {
-  const guard = new RenderGuard();
-  return window.setInterval(() => guard.run(action), period);
-}
-
-/**
- * Runs `action` after frames, at most once per `period`. State that can only change through input,
- * messages or data (which all cause frames) is checked here instead of on a timer, so an idle window
- * wakes for none of it. A trailing run catches a change in the last frame before the window goes idle.
- * Without recent input, the check runs at most once per `quietPeriod`, so live data frames alone do
- * not keep rebuilding state that input changes. With an infinite `quietPeriod` it runs only within
- * the second after input or a message from main, plus once after that.
- */
-function afterFrames(action: () => void, period: number, quietPeriod = period) {
-  const guard = new RenderGuard();
-  let last = -Infinity;
-  let trailing: ReturnType<typeof setTimeout> | null = null;
-  const run = () => {
-    last = performance.now();
-    guard.run(action);
-  };
-  onAfterFrame(() => {
-    const interactive = isInteractive();
-    if (!interactive && quietPeriod === Infinity) return;
-    const wait = last + (interactive ? period : quietPeriod) - performance.now();
-    if (wait <= 0) {
-      if (trailing !== null) clearTimeout(trailing);
-      trailing = null;
-      run();
-    } else if (trailing === null) {
-      trailing = setTimeout(() => {
-        trailing = null;
-        run();
-      }, wait);
-    }
-  });
-}
-
-afterFrames(() => {
-  if (!liveActive || liveStatus !== LiveDataSourceStatus.Active) return;
-  const status = window.liveStatus?.getLiveStatus();
-  setWindowTitle(liveAddress, status?.backend === "connected" && !status.hasFreshData ? "No car data" : undefined);
-}, 500);
+// State that changes only through input, messages or data (which all cause frames) is checked in frame tasks
+// instead of on a timer, so an idle window wakes for none of it.
+frameTask(
+  "live window title",
+  () => {
+    if (!liveActive || liveStatus !== LiveDataSourceStatus.Active) return;
+    const status = window.liveStatus?.getLiveStatus();
+    setWindowTitle(liveAddress, status?.backend === "connected" && !status.hasFreshData ? "No car data" : undefined);
+  },
+  { period: 500 }
+);
 
 window.getLiveLink = () => {
   if (!liveSession) return null;
@@ -209,28 +177,33 @@ window.getLiveLink = () => {
   return liveLink(connected, liveConnection !== null, performance.now() - (liveLostAt ?? performance.now()));
 };
 
+const connectGraceEnd = frameTask("connect grace end", invalidateFrames, { period: 0, trigger: "requests" });
 /** Starts the grace period of an attempt, with a frame at its end to show the outcome. */
 function awaitLiveLink() {
   liveLostAt = performance.now();
-  setTimeout(invalidateFrames, CONNECT_GRACE_MS + 50);
+  connectGraceEnd.request(CONNECT_GRACE_MS + 50);
 }
 const liveControl = new LiveControl(() => liveAddress);
 const playbackButtons = ["Play", "Pause"].map(
   (label) => [document.querySelector<HTMLElement>("button." + label.toLowerCase())!, label] as const
 );
 const MOBILE_TITLE = document.querySelector<HTMLElement>(".mobile-title")!;
-afterFrames(() => {
-  window.sidebar.updateHeader();
-  liveControl.update();
-  // The title bar has no room for a log's name, so the playback button carries it
-  const file = historicalSources.length > 0 ? logFriendlyName : null;
-  // The phone's title bar has room for a short name: the log's, or the app's while live
-  setText(MOBILE_TITLE, file ?? "mur-voir");
-  playbackButtons.forEach(([button, label]) => {
-    const title = file === null ? label : label + "\n" + file;
-    if (button.title !== title) button.title = title;
-  });
-}, 250);
+frameTask(
+  "title bar status",
+  () => {
+    window.sidebar.updateHeader();
+    liveControl.update();
+    // The title bar has no room for a log's name, so the playback button carries it
+    const file = historicalSources.length > 0 ? logFriendlyName : null;
+    // The phone's title bar has room for a short name: the log's, or the app's while live
+    setText(MOBILE_TITLE, file ?? "mur-voir");
+    playbackButtons.forEach(([button, label]) => {
+      const title = file === null ? label : label + "\n" + file;
+      if (button.title !== title) button.title = title;
+    });
+  },
+  { period: 250 }
+);
 
 window.addEventListener("cancel-live-connect", () => {
   stopLive();
@@ -312,6 +285,20 @@ function updateFancyWindow() {
   }
 }
 
+// An export shows estimated progress until the export worker reports its own
+let exportMockStart: number | null = null;
+let exportMockProgress = 0;
+const exportProgress = frameTask(
+  "export progress",
+  () => {
+    if (exportMockStart === null) return;
+    exportMockProgress = calcMockProgress((performance.now() - exportMockStart) / 1000, 0.25);
+    setLoading(exportMockProgress);
+    exportProgress.request();
+  },
+  { period: EXPORT_PROGRESS_PERIOD_MS, trigger: "requests" }
+);
+
 function setExporting(exporting: boolean) {
   if (exporting !== isExporting) {
     isExporting = exporting;
@@ -347,26 +334,24 @@ const saveChangedState = () => {
   lastSavedState = serialized;
   window.sendMainMessage("save-state", state);
 };
-afterFrames(saveChangedState, STATE_SAVE_PERIOD_MS, QUIET_SAVE_PERIOD_MS);
-let pendingStateSave: ReturnType<typeof setTimeout> | null = null;
-window.requestStateSave = () => {
-  pendingStateSave ??= setTimeout(() => {
-    pendingStateSave = null;
-    saveChangedState();
-  }, STATE_SAVE_PERIOD_MS);
-};
+const stateSave = frameTask("state save", saveChangedState, {
+  period: STATE_SAVE_PERIOD_MS,
+  quietPeriod: QUIET_SAVE_PERIOD_MS
+});
+// Catalogue remaps change the layout without input
+window.requestStateSave = () => stateSave.request();
 
 // Main reads and merges the type memory file for each message, so only send changes
 let lastSavedTypeMemory = "";
-afterFrames(
+frameTask(
+  "type memory save",
   () => {
     const serialized = JSON.stringify(window.typeMemory);
     if (serialized === lastSavedTypeMemory) return;
     lastSavedTypeMemory = serialized;
     window.sendMainMessage("save-type-memory", window.typeMemory);
   },
-  TYPE_MEMORY_SAVE_PERIOD_MS,
-  QUIET_SAVE_PERIOD_MS
+  { period: TYPE_MEMORY_SAVE_PERIOD_MS, quietPeriod: QUIET_SAVE_PERIOD_MS }
 );
 
 // MANAGE DRAGGING
@@ -792,18 +777,20 @@ function reportViewSource() {
   window.sendMainMessage("set-view-source", viewSource);
   COPY_RUN_LINK.hidden = openRun === null;
 }
-// Most changes report straight away; the interval catches the rest (e.g. a live connection dropping).
-afterFrames(reportViewSource, 250, 1000);
+// Most changes report straight away; the task catches the rest (e.g. a live connection dropping).
+frameTask("view source report", reportViewSource, { period: 250, quietPeriod: 1000 });
 COPY_RUN_LINK.addEventListener("click", () => {
   if (openRun !== null) window.sendMainMessage("copy-run-link", openRun);
 });
 
 // Update touch bar slider position, only when it moves
 let lastTouchBarPercent: number | null = null;
-afterFrames(() => {
-  if (window.platform === "darwin") {
+frameTask(
+  "touch bar slider",
+  () => {
+    if (window.platform !== "darwin") return;
     let range = window.log.getTimestampRange();
-    let liveTime = window.selection.getCurrentLiveTime();
+    let liveTime = liveClock.time();
     if (liveTime !== null) {
       range[1] = liveTime;
     }
@@ -816,8 +803,9 @@ afterFrames(() => {
     if (lastTouchBarPercent !== null && Math.abs(timePercent - lastTouchBarPercent) < 0.002) return;
     lastTouchBarPercent = timePercent;
     window.sendMainMessage("update-touch-bar-slider", timePercent);
-  }
-}, 100);
+  },
+  { period: 100 }
+);
 
 async function handleMainMessage(message: NamedMessage) {
   switch (message.name) {
@@ -1209,12 +1197,9 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "prepare-export":
       // Start mock progress
-      let mockProgress = 0;
-      let mockProgressStart = new Date().getTime();
-      let mockProgressInterval = guardedInterval(() => {
-        mockProgress = calcMockProgress((new Date().getTime() - mockProgressStart) / 1000, 0.25);
-        setLoading(mockProgress);
-      }, 1000 / 60);
+      exportMockProgress = 0;
+      exportMockStart = performance.now();
+      exportProgress.request();
 
       // Load missing fields
       await Promise.all(historicalSources.map((entry) => entry.source.loadAllFields()));
@@ -1228,8 +1213,8 @@ async function handleMainMessage(message: NamedMessage) {
             log: window.log.toSerialized()
           },
           (progress: number) => {
-            clearInterval(mockProgressInterval);
-            setLoading(scaleValue(progress, [0, 1], [mockProgress, 1]));
+            exportMockStart = null;
+            setLoading(scaleValue(progress, [0, 1], [exportMockProgress, 1]));
           }
         );
         window.sendMainMessage("write-export", {
@@ -1243,6 +1228,7 @@ async function handleMainMessage(message: NamedMessage) {
         });
         setLoading(null);
       } finally {
+        exportMockStart = null;
         setExporting(false);
       }
       break;
@@ -1253,7 +1239,7 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "update-touch-bar-slider":
       let range = window.log.getTimestampRange();
-      let liveTime = window.selection.getCurrentLiveTime();
+      let liveTime = liveClock.time();
       if (liveTime !== null) {
         range[1] = liveTime;
       }

@@ -27,7 +27,7 @@ import { isDarkMode } from "../shared/ThemeMode";
 import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
 import { Freshness } from "./dataSources/LiveStatus";
 import CustomSchemas from "./dataSources/schema/CustomSchemas";
-import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
+import { invalidateFrames, isTextFrame, liveClock, requestFrame } from "./FrameScheduler";
 import { openMobileAddField } from "./MobileAddField";
 import { isMobileLayout } from "./MobileLayout";
 import { attachResizeHandle } from "./ResizeHandle";
@@ -391,7 +391,7 @@ export default class Sidebar {
     let title = "Open a log or connect to view data";
     if (this.fieldCount > 0) {
       const range = window.log.getTimestampRange();
-      const end = window.selection.getCurrentLiveTime() ?? range[1];
+      const end = liveClock.time() ?? range[1];
       title =
         (this.filterResult === null ? "" : this.filterResult.matchCount.toString() + " of ") +
         this.fieldCount.toString() +
@@ -967,7 +967,7 @@ export default class Sidebar {
           if (!svg.classList.contains("tunable")) return;
           let oldValue = circle.getAttributeNS(null, "fill") !== "red";
           let value = !oldValue;
-          let liveTime = window.selection.getCurrentLiveTime();
+          let liveTime = liveClock.time();
           if (liveTime !== null) {
             this.tuningValueCache[field.fullKey!] = value.toString();
             window.tuner?.publish(field.fullKey!, value);
@@ -1091,7 +1091,7 @@ export default class Sidebar {
           let hasValue = numValueInput!.value.length > 0 && !isNaN(value) && isFinite(value);
           if (hasValue) {
             this.tuningValueCache[field.fullKey!] = numValueInput!.value;
-            let liveTime = window.selection.getCurrentLiveTime();
+            let liveTime = liveClock.time();
             if (liveTime !== null) {
               window.tuner?.publish(field.fullKey!, value);
               window.log.putNumber(field.fullKey!, liveTime, value);
