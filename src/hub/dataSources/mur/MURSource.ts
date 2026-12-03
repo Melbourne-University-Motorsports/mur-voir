@@ -24,6 +24,8 @@ import type {
   AvailabilityState,
   CatalogueSnapshotOp,
   CoreServerOp,
+  CurrentRun,
+  HistoryBatchResponse,
   HistoryResponse,
   SignalDescriptor,
   TelemetrySample
@@ -31,6 +33,7 @@ import type {
 import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
 import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../LiveStatus";
 import { SampleDeduplicator } from "./MURDedup";
+import { LoadedRanges, planDiscard, planRequest, requestResolution, type RangeRequest } from "./MURLoadedRanges";
 import {
   createField,
   deleteField,
@@ -41,7 +44,7 @@ import {
   writeValue
 } from "./MURLogAdapter";
 import { SegmentTracker } from "./MURSegments";
-import { LiveClock, SessionTimeBase } from "./MURTime";
+import { LiveClock, parseNs, sessionSecondsToNs, SessionTimeBase } from "./MURTime";
 
 const API_VERSION = 1;
 const SUBSCRIPTION_ID = "mur-voir-active";
@@ -51,6 +54,10 @@ const OUTPUT_PERIOD_MS = 1000 / 20;
 /** How often the subscription is checked against the fields the tabs and sidebar show. */
 const SUBSCRIPTION_PERIOD_MS = 250;
 const HISTORY_MAX_POINTS = 2000;
+const HISTORY_WINDOW_S = 300;
+const HISTORY_BATCH_MAX_PATHS = 64;
+const HISTORY_RANGE_SETTLE_MS = 200;
+const ONE_NS = 1e-9;
 const HISTORY_RESUME_MAX_POINTS = 20000;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 5000;
@@ -65,6 +72,17 @@ export function normaliseBaseUrl(address: string): string {
   url = url.replace(/\/+$/, "");
   url = url.replace(/\/api\/v1(\/live)?$/, "");
   return url;
+}
+
+interface RunState {
+  name: string;
+  startNs: bigint;
+  storedToNs: bigint | null;
+}
+
+interface RangeFetch {
+  request: RangeRequest;
+  controller: AbortController;
 }
 
 export default class MURSource extends LiveDataSource implements LiveStatusProvider {
@@ -107,6 +125,24 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
   private historyRequested = new Map<string, number>();
   private historyGeneration = 0;
   private historyAvailable: boolean | null = null;
+  private batchHistoryAvailable = true;
+  private currentRun: RunState | null = null;
+  private lastRunName: string | null = null;
+  private runStart: number | null = null;
+  private runRevision = 0;
+  private loadedRanges = new LoadedRanges();
+  private liveCoveredThrough: number | null = null;
+  private historyPending = new Map<string, number>();
+  private rangeFetch: RangeFetch | null = null;
+  private visibleRange: [number, number] | null = null;
+  private visibleWidth = 0;
+  private visibleAtMaxZoom = false;
+  private hasNarrowedView = false;
+  private viewChangedAt = -Infinity;
+  private lastRangeCheck = -Infinity;
+  // One attempt per batch of paths until the viewport, shown paths or recording watermark changes.
+  private attemptedBatches = new Set<number>();
+  private rangePaths: string[] = [];
 
   connect(
     address: string,
@@ -134,6 +170,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
   stop() {
     super.stop();
     this.requests.abort();
+    this.cancelRangeFetch();
     this.periodicActive = false;
     if (this.periodicTimer !== null) clearTimeout(this.periodicTimer);
     this.periodicTimer = null;
@@ -187,6 +224,9 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     socket.onclose = () => {
       if (this.socket !== socket) return;
       this.socket = null;
+      this.cancelRangeFetch();
+      this.attemptedBatches.clear();
+      this.liveCoveredThrough = null;
       this.catalogue = null;
       this.subscribedPaths.forEach((path) => this.retireHistory(path));
       this.subscribedPaths = [];
@@ -224,6 +264,9 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
       case "catalogue_snapshot":
         this.handleSnapshot(message);
         break;
+      case "current_run":
+        this.updateCurrentRun(message.current_run);
+        break;
       case "catalogue_upsert":
         if (!this.isNextRevision(message.catalogue_epoch, message.revision)) return;
         this.upsertDescriptor(message.signal);
@@ -232,6 +275,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
         break;
       case "catalogue_remove":
         if (!this.isNextRevision(message.catalogue_epoch, message.revision)) return;
+        this.forgetPathHistory(message.path);
         this.descriptors.delete(message.path);
         this.layouts.delete(message.path);
         this.availability.delete(message.path);
@@ -267,10 +311,12 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
 
   private handleSnapshot(snapshot: CatalogueSnapshotOp) {
     // Discard the old epoch/revision and reconcile the tree with the fresh snapshot (spec 01 §5.2 reconnect)
+    this.updateCurrentRun(snapshot.current_run ?? null);
     this.catalogue = { epoch: snapshot.catalogue_epoch, revision: snapshot.revision };
     const newPaths = new Set(snapshot.signals.map((signal) => signal.path));
     Array.from(this.descriptors.keys()).forEach((path) => {
       if (!newPaths.has(path)) {
+        this.forgetPathHistory(path);
         this.descriptors.delete(path);
         this.layouts.delete(path);
         if (this.log) deleteField(this.log, path);
@@ -281,6 +327,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
 
     // Subscriptions are not durable across sockets: periodic() replays them. Refetch history to fill the gap.
     this.subscribedPaths = [];
+    this.liveCoveredThrough = null;
     this.lastSubscriptionCheck = -Infinity;
     this.historyRequested.clear();
 
@@ -297,6 +344,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     const oldLayout = this.layouts.get(descriptor.path);
     if (oldLayout !== undefined && oldLayout !== layout) {
       // Incompatible type or schema change: never interpret old data with the new schema
+      this.forgetPathHistory(descriptor.path);
       deleteField(this.log, descriptor.path);
     }
     this.descriptors.set(descriptor.path, descriptor);
@@ -313,8 +361,9 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     const descriptor = this.descriptors.get(sample.path);
     if (descriptor === undefined) return;
 
+    // A run change can arrive before the last live batch from the previous run.
     let time = this.timeBase.sampleTime(sample);
-    if (time === null) return;
+    if (time === null || (this.runStart !== null && time.seconds < this.runStart)) return;
     let decision = this.segments.observe(sample.path, sample.stream_id, sample.seq, time.seconds, !time.approximate);
     if (decision === "drop") return;
     if (decision === "new-segment") {
@@ -353,6 +402,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
       this.unsynchronised.delete(sample.path);
     }
     this.clock.observe(time.seconds, now);
+    if (this.runStart !== null && this.liveCoveredThrough === null) this.liveCoveredThrough = time.seconds;
     const structured = field?.getType() === LoggableType.Empty;
     if (becameAvailable || field === null || structured || field.getDataVersion() !== previousVersion) {
       this.changedFields?.add(sample.path);
@@ -360,15 +410,73 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     }
   }
 
-  /** Replaces the Log after a clock rewind and drops the previous run. */
-  private startNewSegment() {
-    this.segments.startNewSegment();
+  private updateCurrentRun(run: CurrentRun | null | undefined) {
+    if (run === undefined) return;
+    const startNs = parseNs(run?.start_ns);
+    if (run === null || startNs === null) {
+      if (this.currentRun !== null) {
+        this.runRevision++;
+        this.currentRun = null;
+        this.runStart = null;
+        this.log?.setRunStart(null);
+        this.changedFields = null;
+        this.shouldRunOutputCallback = true;
+        this.cancelRangeFetch();
+        this.loadedRanges.clear();
+        this.visibleRange = null;
+        this.hasNarrowedView = false;
+        this.liveCoveredThrough = null;
+      }
+      return;
+    }
+
+    const storedToNs = parseNs(run.stored_to_ns);
+    if (this.lastRunName !== null && this.lastRunName !== run.name) {
+      this.startNewSegment({ name: run.name, startNs, storedToNs });
+    } else if (this.currentRun === null) {
+      this.applyRun({ name: run.name, startNs, storedToNs });
+      this.liveCoveredThrough = this.clock.now(Date.now());
+    } else if (
+      storedToNs !== null &&
+      (this.currentRun.storedToNs === null || storedToNs > this.currentRun.storedToNs)
+    ) {
+      this.currentRun.storedToNs = storedToNs;
+      this.attemptedBatches.clear();
+    }
+  }
+
+  private applyRun(run: RunState) {
+    this.runRevision++;
+    this.currentRun = run;
+    this.lastRunName = run.name;
+    this.timeBase.setEpochFromRunStart(run.startNs);
+    this.runStart = Math.max(0, this.timeBase.secondsOf(run.startNs)!);
+    this.log?.setRunStart(this.runStart);
+    this.changedFields = null;
+    this.shouldRunOutputCallback = true;
+    this.attemptedBatches.clear();
+    this.lastDiscard = -Infinity;
+  }
+
+  /** Replaces the Log after a clock rewind or a change of recording. */
+  private startNewSegment(run?: RunState) {
+    // The publisher can keep its stream ID across a recording change. The new run start fences off old samples.
+    this.segments.startNewSegment(run === undefined);
+    this.cancelRangeFetch();
+    this.loadedRanges.clear();
+    this.currentRun = null;
+    this.runStart = null;
+    this.runRevision++;
+    this.visibleRange = null;
+    this.hasNarrowedView = false;
+    this.liveCoveredThrough = null;
     // Deduplication and history progress belong to this run's time base.
     this.dedup.clear();
     this.timeBase.resetSegment();
     this.clock.reset();
     this.unsynchronised.clear();
     this.historyRequested.clear();
+    this.historyPending.clear();
 
     this.log = new Log();
     this.receiptTimes.clear();
@@ -376,6 +484,10 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     this.resumeFrom.clear();
     // Keep availability from the snapshot that preceded this stream.
     this.descriptors.forEach((descriptor) => createField(this.log!, descriptor));
+    if (run !== undefined) {
+      this.availability.clear();
+      this.applyRun(run);
+    }
     console.log("[MUR] Starting segment " + this.segments.getSegmentIndex().toString());
     this.changedFields = null;
     this.runOutputCallback();
@@ -391,6 +503,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     // The subscription check walks the shown tabs' fields, so it runs a few times a second, and at once
     // when another tab is shown
     const now = Date.now();
+    const liveEdge = this.clock.now(now);
     if (
       this.catalogue !== null &&
       (now - this.lastSubscriptionCheck >= SUBSCRIPTION_PERIOD_MS ||
@@ -412,6 +525,22 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
         const path = keyToPath(key, isKnownPath);
         if (path !== null) activePaths.add(path);
       });
+
+      if (this.runStart !== null && liveEdge !== null) {
+        if (this.liveCoveredThrough !== null) {
+          this.loadedRanges.addAll(this.subscribedPaths, this.liveCoveredThrough, liveEdge, 0);
+        }
+        this.liveCoveredThrough = liveEdge;
+      }
+
+      if (this.runStart !== null) {
+        const shown = [...tabPaths].sort();
+        if (shown.join("\n") !== this.rangePaths.join("\n")) {
+          this.rangePaths = shown;
+          this.cancelRangeFetch();
+          this.attemptedBatches.clear();
+        }
+      }
 
       // Replace the subscription atomically when the set changes
       const paths = Array.from(activePaths).sort();
@@ -443,15 +572,30 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
         if (!this.historyRequested.has(path)) {
           const generation = ++this.historyGeneration;
           this.historyRequested.set(path, generation);
-          this.fetchHistory(path, generation);
+          if (this.historyAvailable === false) return;
+          this.historyPending.set(path, generation);
+          void this.fetchHistory(path, generation).finally(() => {
+            if (this.historyPending.get(path) === generation) this.historyPending.delete(path);
+          });
         }
       });
     }
 
     // Discard old data (Preferences -> live discard)
     const discardS = window.preferences?.liveDiscard;
-    const liveEdge = this.clock.now(Date.now());
-    if (discardS !== undefined && discardS !== -1 && liveEdge !== null && Date.now() - this.lastDiscard >= 1000) {
+    if (this.runStart !== null) {
+      const runEdge = liveEdge ?? this.log.getTimestampRange()[1];
+      this.checkVisibleRange(now, runEdge);
+      if (now - this.lastDiscard >= 1000) {
+        this.lastDiscard = now;
+        this.discardRunData(discardS ?? -1, runEdge);
+      }
+    } else if (
+      discardS !== undefined &&
+      discardS !== -1 &&
+      liveEdge !== null &&
+      Date.now() - this.lastDiscard >= 1000
+    ) {
       this.lastDiscard = Date.now();
       const minTime = liveEdge - discardS;
       if (minTime > this.log.getTimestampRange()[0]) {
@@ -489,6 +633,9 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
   private async fetchHistory(path: string, generation: number) {
     if (this.historyAvailable === false) return;
     const segmentIndex = this.segments.getSegmentIndex();
+    const runRevision = this.runRevision;
+    const runAtRequest = this.currentRun;
+    const layout = this.layouts.get(path);
     // A field seen before (its tab was hidden) resumes from its newest sample, so the whole gap fills in
     const resumeNs = this.resumeFrom.get(path);
     const url =
@@ -507,10 +654,11 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     }
     if (response.status === 501) {
       this.historyAvailable = false;
+      this.cancelRangeFetch();
       return;
     }
     if (!response.ok) return;
-    this.historyAvailable = true;
+    if (this.historyAvailable === null) this.historyAvailable = true;
     let body: HistoryResponse;
     try {
       body = await response.json();
@@ -522,21 +670,237 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
 
     // Drop responses that belong to an earlier segment or a retired stream
     if (this.requests.signal.aborted || !this.log || segmentIndex !== this.segments.getSegmentIndex()) return;
+    if (
+      runRevision !== this.runRevision &&
+      (runAtRequest !== null || this.currentRun === null || this.currentRun.name !== body.current_run?.name)
+    )
+      return;
+    if (layout !== this.layouts.get(path)) return;
+    if (this.currentRun !== null && this.historyRequested.get(path) !== generation) return;
+    this.updateCurrentRun(body.current_run);
+    if (segmentIndex !== this.segments.getSegmentIndex()) return;
     const descriptor = this.descriptors.get(path);
     if (descriptor === undefined) return;
+    let first = Infinity;
+    let last = -Infinity;
     let wrote = false;
+    const loaded = this.loadedRanges.get(path);
     for (const sample of body.samples.sort((a, b) => a.seq - b.seq)) {
       if (!this.segments.acceptHistory(sample.stream_id)) continue;
       const time = this.timeBase.sampleTime(sample);
-      if (time === null || time.seconds < 0 || !this.dedup.accept(path, sample.stream_id, sample.seq, time.seconds))
+      if (time === null || time.seconds < (this.runStart ?? 0) || !this.matchesRunStream(sample.stream_id)) continue;
+      first = Math.min(first, time.seconds);
+      last = Math.max(last, time.seconds);
+      const unseen = this.dedup.accept(path, sample.stream_id, sample.seq, time.seconds);
+      // A previously seen sample may have been evicted. Its deduplication entry can outlive the data.
+      if (
+        !unseen &&
+        (this.currentRun === null || loaded.some(({ start, end }) => time.seconds >= start && time.seconds <= end))
+      ) {
         continue;
+      }
       if (writeValue(this.log, descriptor, time.seconds, sample.value)) wrote = true;
+    }
+    if (this.runStart !== null && last >= first) {
+      const maxPoints = resumeNs === undefined ? HISTORY_MAX_POINTS : HISTORY_RESUME_MAX_POINTS;
+      const start = Math.max(
+        this.runStart,
+        body.truncated ? first : resumeNs === undefined ? last - HISTORY_WINDOW_S : this.timeBase.secondsOf(resumeNs)!
+      );
+      const resolution = body.downsampled ? requestResolution({ start, end: last, maxPoints }) : 0;
+      for (const span of this.loadedRanges.getReplaceable(path, start, last, resolution)) {
+        this.loadedRanges.add(path, span.start, span.end, resolution);
+      }
     }
     if (resumeNs !== undefined && this.historyRequested.get(path) === generation) this.resumeFrom.delete(path);
     if (wrote) {
       this.changedFields?.add(path);
       this.shouldRunOutputCallback = true;
     }
+  }
+
+  private checkVisibleRange(now: number, liveEdge: number) {
+    const visible = window.selection.getTimelineRange();
+    const width = window.innerWidth;
+    const atMaxZoom = window.selection.getTimelineIsMaxZoom();
+    if (!atMaxZoom) this.hasNarrowedView = true;
+    const previous = this.visibleRange;
+    this.visibleRange = visible;
+    if (
+      previous === null ||
+      visible[0] !== previous[0] ||
+      (!atMaxZoom && visible[1] !== previous[1]) ||
+      atMaxZoom !== this.visibleAtMaxZoom ||
+      width !== this.visibleWidth
+    ) {
+      this.visibleAtMaxZoom = atMaxZoom;
+      this.visibleWidth = width;
+      this.viewChangedAt = now;
+      this.attemptedBatches.clear();
+      const request = this.rangeFetch?.request;
+      if (
+        request !== undefined &&
+        (Math.max(visible[0], this.runStart!) < request.start || Math.min(visible[1], liveEdge) > request.end)
+      ) {
+        this.cancelRangeFetch();
+      }
+    }
+    if (
+      this.catalogue === null ||
+      this.historyAvailable !== true ||
+      !this.batchHistoryAvailable ||
+      // The initial viewport follows the entire run. Wait until the user starts exploring it.
+      (atMaxZoom && !this.hasNarrowedView) ||
+      this.rangeFetch !== null ||
+      now - this.viewChangedAt < HISTORY_RANGE_SETTLE_MS ||
+      now - this.lastRangeCheck < SUBSCRIPTION_PERIOD_MS
+    )
+      return;
+
+    this.lastRangeCheck = now;
+    for (let start = 0; start < this.rangePaths.length; start += HISTORY_BATCH_MAX_PATHS) {
+      if (this.attemptedBatches.has(start)) continue;
+      const paths = this.rangePaths.slice(start, start + HISTORY_BATCH_MAX_PATHS);
+      if (paths.some((path) => this.historyPending.has(path))) continue;
+      const request = planRequest(this.loadedRanges, {
+        visible,
+        pixelWidth: width,
+        paths,
+        runStart: this.runStart!,
+        liveEdge
+      });
+      if (request !== null) {
+        this.attemptedBatches.add(start);
+        void this.fetchVisibleRange(request, start);
+        break;
+      }
+    }
+  }
+
+  private cancelRangeFetch() {
+    this.rangeFetch?.controller.abort();
+  }
+
+  private async fetchVisibleRange(request: RangeRequest, batchStart: number) {
+    const controller = new AbortController();
+    this.rangeFetch = { request, controller };
+    const epoch = this.timeBase.getEpochNs()!;
+    const runRevision = this.runRevision;
+    request.maxPoints = Math.min(request.maxPoints, HISTORY_RESUME_MAX_POINTS);
+    const query = new URLSearchParams({
+      paths: request.paths.join(","),
+      from_ns: sessionSecondsToNs(request.start, epoch).toString(),
+      to_ns: sessionSecondsToNs(request.end, epoch).toString(),
+      max_points: request.maxPoints.toString()
+    });
+    try {
+      let body: HistoryBatchResponse;
+      try {
+        const response = await fetch(this.baseUrl + "/api/v1/history?" + query, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (response.status === 400 || response.status === 501) {
+          this.batchHistoryAvailable = false;
+          return;
+        }
+        if (!response.ok) {
+          this.attemptedBatches.delete(batchStart);
+          return;
+        }
+        body = await response.json();
+      } catch {
+        if (!controller.signal.aborted) this.attemptedBatches.delete(batchStart);
+        return;
+      }
+
+      if (controller.signal.aborted || runRevision !== this.runRevision) return;
+      if (!Array.isArray(body.results)) {
+        this.batchHistoryAvailable = false;
+        return;
+      }
+      this.updateCurrentRun(body.current_run);
+      if (runRevision !== this.runRevision) return;
+      const storedToNs = parseNs(body.current_run?.stored_to_ns);
+      const storedTo = storedToNs === null ? -Infinity : this.timeBase.secondsOf(storedToNs)!;
+      for (const result of body.results) {
+        if (request.paths.includes(result.path)) this.mergeVisibleHistory(result, request, storedTo);
+      }
+    } finally {
+      this.rangeFetch = null;
+    }
+  }
+
+  private mergeVisibleHistory(result: HistoryResponse, request: RangeRequest, storedTo: number) {
+    const path = result.path;
+    const descriptor = this.descriptors.get(path);
+    if (!this.log || !descriptor) return;
+    const staging = new Log();
+    let first = Infinity;
+    let last = -Infinity;
+    for (const sample of result.samples) {
+      if (!this.segments.acceptHistory(sample.stream_id) || !this.matchesRunStream(sample.stream_id)) continue;
+      const time = this.timeBase.sampleTime(sample);
+      if (time === null || time.seconds < Math.max(0, request.start - ONE_NS) || time.seconds > request.end + ONE_NS) {
+        continue;
+      }
+      if (writeValue(staging, descriptor, time.seconds, sample.value)) {
+        first = Math.min(first, time.seconds);
+        last = Math.max(last, time.seconds);
+      }
+    }
+    if (result.samples.length > 0 && last < first) return;
+    const start = result.truncated ? Math.max(request.start, first) : request.start;
+    const end = Math.min(request.end, Math.max(storedTo, last));
+    const resolution = result.downsampled ? requestResolution(request) : 0;
+    for (const { start: lo, end: hi, ...endpoints } of this.loadedRanges.getReplaceable(path, start, end, resolution)) {
+      this.log.replaceRange(staging, lo, hi, [pathToKey(path)], endpoints);
+      this.loadedRanges.add(path, lo, hi, resolution);
+      this.changedFields?.add(path);
+      this.shouldRunOutputCallback = true;
+    }
+  }
+
+  private matchesRunStream(streamId: string): boolean {
+    return (
+      this.currentRun === null || !streamId.startsWith("recording:") || streamId === "recording:" + this.currentRun.name
+    );
+  }
+
+  private discardRunData(liveDiscard: number, liveEdge: number) {
+    const log = this.log!;
+    const plan = planDiscard({
+      ranges: this.loadedRanges,
+      runStart: this.runStart,
+      liveEdge,
+      liveDiscard,
+      visible: this.visibleRange
+    });
+    if (plan.clearBefore !== null && log.getTimestampRange()[0] < plan.clearBefore) {
+      log.clearBeforeTime(plan.clearBefore, false);
+      this.dedup.discardBefore(plan.clearBefore);
+    }
+    if (plan.evict.length === 0) return;
+    // Range replay bypasses the live deduplicator, so these older sequence blocks are no longer needed.
+    this.dedup.discardBefore(liveEdge - liveDiscard);
+    const empty = new Log();
+    for (const { start, end, paths, ...endpoints } of plan.evict) {
+      log.replaceRange(empty, start, end, paths.map(pathToKey), endpoints);
+      for (const path of paths) {
+        this.loadedRanges.remove(path, start, end);
+        this.changedFields?.add(path);
+      }
+    }
+    this.shouldRunOutputCallback = true;
+  }
+
+  private forgetPathHistory(path: string) {
+    if (this.runStart === null) return;
+    this.loadedRanges.removePath(path);
+    this.historyRequested.delete(path);
+    this.historyPending.delete(path);
+    this.resumeFrom.delete(path);
+    this.lastSampleNs.delete(path);
+    this.attemptedBatches.clear();
+    if (this.rangeFetch?.request.paths.includes(path)) this.cancelRangeFetch();
   }
 
   private retireHistory(path: string) {
@@ -573,6 +937,12 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
       runCount: 1,
       hasFreshData
     };
+  }
+
+  getTraceCoverage(key: string) {
+    if (this.runStart === null) return null;
+    const path = keyToPath(key, (candidate) => this.descriptors.has(candidate));
+    return path === null ? null : this.loadedRanges.get(path);
   }
 
   getFieldFreshness(key: string): Freshness | null {

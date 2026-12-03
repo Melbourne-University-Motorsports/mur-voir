@@ -67,9 +67,9 @@ export class SegmentTracker {
     return !this.retiredStreams.has(streamId);
   }
 
-  /** Starts a new segment: every stream seen so far is retired. */
-  startNewSegment() {
-    this.currentStreams.forEach((streamId) => this.retiredStreams.add(streamId));
+  /** A clock rewind retires the old streams. A dated recording change has its own timestamp boundary. */
+  startNewSegment(retireStreams = true) {
+    if (retireStreams) this.currentStreams.forEach((streamId) => this.retiredStreams.add(streamId));
     this.currentStreams.clear();
     this.paths.clear();
     this.segmentIndex++;
