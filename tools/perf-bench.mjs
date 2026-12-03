@@ -520,6 +520,16 @@ async function setScrubRange(page, from, to, stop, measureMotion = false) {
   );
 }
 
+async function returnToLive(page, width) {
+  return page.evaluate((width) => {
+    const selection = window.selection;
+    const now = selection.getCurrentLiveTime();
+    selection.setTimelineRange([now - width, now], false);
+    selection.lock();
+    return performance.now();
+  }, width);
+}
+
 async function measureScrub(app, windows, config, launchMs) {
   const [hub] = windows;
   const { page, cdp, pid } = hub;
@@ -535,6 +545,7 @@ async function measureScrub(app, windows, config, launchMs) {
   const width = Math.min(30, edge - old);
   const stops = {};
   const samples = [];
+  const motionSamples = [];
   let before;
   let after;
   let afterWholeRunHeapBytes;
@@ -554,6 +565,7 @@ async function measureScrub(app, windows, config, launchMs) {
     for (let step = 1; step <= 30; step++) {
       const from = edge - width - ((edge - width - old) * step) / 30;
       if (step % 6 === 0) {
+        motionSamples.push([samples.at(-1), await processSample(app)]);
         await visit(`back${step / 6}`, from, from + width);
         samples.push(await processSample(app));
       } else {
@@ -584,13 +596,7 @@ async function measureScrub(app, windows, config, launchMs) {
   await setScrubRange(page, probeStart, probeStart + 2, false);
   await Promise.race([requestStarted, delay(1000)]);
   const liveStart = await processSample(app);
-  const returnMs = await page.evaluate((width) => {
-    const selection = window.selection;
-    const now = selection.getCurrentLiveTime();
-    selection.setTimelineRange([now - width, now], false);
-    selection.lock();
-    return performance.now();
-  }, width);
+  const returnMs = await returnToLive(page, width);
   await delay(1000);
   const liveEnd = await processSample(app);
   const overlapMs = await page.evaluate((start) => {
@@ -611,6 +617,10 @@ async function measureScrub(app, windows, config, launchMs) {
   }, returnMs);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   const cpu = processMetrics(samples);
+  const motion = motionSamples.map((pair) => processMetrics(pair));
+  const motionCpu =
+    motion.reduce((sum, segment) => sum + segment.pids[pid].coreCPUPercent * segment.seconds, 0) /
+    motion.reduce((sum, segment) => sum + segment.seconds, 0);
   const liveCpu = processMetrics([liveStart, liveEnd]).pids[pid].coreCPUPercent;
   const afterReturnHeapBytes = (await cdpMetrics(cdp)).JSHeapUsedSize;
   async function retainedHeap() {
@@ -618,13 +628,17 @@ async function measureScrub(app, windows, config, launchMs) {
     return (await cdpMetrics(cdp)).JSHeapUsedSize;
   }
   const retainedHeapBytes = [await retainedHeap()];
+  const liveDiscard = await page.evaluate(() => window.preferences.liveDiscard);
+  const oldSpan = Math.max(0, edge - width - liveDiscard - old);
   for (let pass = 0; pass < 2; pass++) {
     for (let index = 0; index < 6; index++) {
-      // Visit different detail windows in each pass so the cache has to evict old data.
-      const start = old + ((edge - width - old) * (index + pass / 2)) / 6;
+      // Visit windows outside live retention, then let the offscreen history expire.
+      const start = old + (oldSpan * (index + pass / 2)) / 6;
       await setScrubRange(page, start, start + width, false);
       await delay(500);
     }
+    await returnToLive(page, width);
+    await delay(1100);
     retainedHeapBytes.push(await retainedHeap());
   }
   return {
@@ -635,6 +649,7 @@ async function measureScrub(app, windows, config, launchMs) {
       connectToDrawMs,
       motionDrawCount: motionDrawMs.length,
       motionDrawP95Ms: motionDrawMs[Math.ceil(motionDrawMs.length * 0.95) - 1] ?? null,
+      motionCpuPercent: motionCpu,
       available,
       stops,
       afterWholeRunHeapBytes,
@@ -864,6 +879,7 @@ function printTable(results, format = (scenario, key, digits) => range(scenario.
       ["Connect to first graph stroke, ms", "connectToDrawMs"],
       ["Draws during 25 moving steps", "motionDrawCount", 0],
       ["Motion to draw p95, ms", "motionDrawP95Ms"],
+      ["Hub CPU during moving steps, % of one core", "motionCpuPercent"],
       ...["back1", "back2", "back3", "back4", "back5", "wholeRun", "oldTenSeconds"].map((stop) => [
         `${stop} data draw, ms`,
         `stops.${stop}.drawnMs`
