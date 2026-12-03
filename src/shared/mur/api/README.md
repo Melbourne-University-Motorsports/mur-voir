@@ -14,7 +14,7 @@ Public builds need no upstream checkout.
 
 Review schema/hash/pin changes together; the offline check detects accidental drift,
 not a malicious edit of both schema and manifest. Run the upstream comparison when updating the pin. The current pin is mur-msgs
-commit `79ce3fc0db8a8fa091e496fd14e4e1b7f634d326` from mur-msgs PR #33, until its release tag exists. It adds
+`v3.0.0` at commit `8595d0541e5d0db20eadc5ecdc83c76849a2f1c3`. It adds
 `CurrentRun`, the `current_run` op and field, and multi-path `HistoryBatchResponse` for whole-run history.
 
 `../contract.ts` contains runtime helpers. Its exported wire types come entirely

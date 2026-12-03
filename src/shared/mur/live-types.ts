@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-// Generated from mur-msgs 79ce3fc0db8a8fa091e496fd14e4e1b7f634d326. Do not edit.
+// Generated from mur-msgs v3.0.0 (8595d0541e5d0db20eadc5ecdc83c76849a2f1c3). Do not edit.
 // Run npm run live-api:generate.
 
 /**
