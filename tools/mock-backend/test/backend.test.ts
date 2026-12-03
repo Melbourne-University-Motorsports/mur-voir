@@ -342,3 +342,24 @@ test("wheel-derived vehicle speed and GPS speed agree at the same source timesta
   }
   assert.ok(compared > 1000);
 });
+
+test("run metadata advances with decoded parts and resets on the next run", () => {
+  const h = new Harness({ runAge: 2, newRunAfter: 11 });
+  const first = h.backend.currentRunFields().current_run!;
+  h.send({ op: "hello", api_version: 1 });
+  assert.deepEqual(h.take()[0], { op: "catalogue_snapshot", ...h.backend.snapshot() });
+  h.run(1000);
+  const progress = h.backend.currentRunFields().current_run!;
+  assert.equal(progress.name, first.name);
+  assert.equal(BigInt(progress.stored_to_ns!) - BigInt(first.stored_to_ns!), 10_000_000_000n);
+  assert.ok(h.take().some((op) => JSON.stringify(op) === JSON.stringify({ op: "current_run", current_run: progress })));
+  h.run(101);
+  const next = h.backend.currentRunFields().current_run!;
+  assert.notEqual(next.name, first.name);
+  assert.equal(next.stored_to_ns, null);
+  assert.ok(h.take().some((op) => JSON.stringify(op) === JSON.stringify({ op: "current_run", current_run: next })));
+  assert.deepEqual(
+    h.backend.queryHistory(SPEED, BigInt(first.start_ns), BigInt(progress.stored_to_ns!), 100)?.samples,
+    []
+  );
+});

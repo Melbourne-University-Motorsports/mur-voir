@@ -27,8 +27,9 @@ function start(command, args, options = {}) {
   children.push(child);
   return child;
 }
-async function ready(url) {
-  for (let attempt = 0; attempt < 100; attempt++) {
+async function ready(url, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
     try {
       if ((await fetch(url)).ok) return;
     } catch {}
@@ -43,15 +44,17 @@ try {
   }
   const port = Number(process.env.LITE_SMOKE_PORT ?? 15808);
   const mockPort = Number(process.env.LITE_SMOKE_MOCK_PORT ?? 18091);
+  const currentRun = process.argv.includes("--current-run");
   start(process.execPath, [
     "tools/mock-backend/src/main.ts",
     "--port",
     String(mockPort),
     "--seed",
     "1",
-    "--lap-counter"
+    "--lap-counter",
+    ...(currentRun ? ["--run-age", "1800"] : [])
   ]);
-  await ready(`http://127.0.0.1:${mockPort}/api/v1/catalogue`);
+  await ready(`http://127.0.0.1:${mockPort}/api/v1/catalogue`, currentRun ? 90_000 : undefined);
   start(process.execPath, [
     process.env.LITE_SMOKE_SERVER ?? "tools/lite-serve/main.mjs",
     "--port",
@@ -1565,6 +1568,90 @@ try {
   assert.equal(secureFetch.status, 200);
   assert.ok(secureFetch.signals > 0);
   assert.ok(sockets.includes(secureOrigin.replace("https:", "wss:") + "/api/v1/live"));
+  if (currentRun) {
+    await securePage.setViewportSize({ width: 390, height: 844 });
+    await secureHub.locator("body.mobile-layout").waitFor();
+    await secureFrame.evaluate(() => {
+      const index = window.tabs.tabList.findIndex((tab) => tab.controller.UUID === "defaultview6");
+      window.tabs.setSelected(index);
+    });
+    const graph = await secureFrame.waitForFunction(() => {
+      const tabs = window.tabs.saveState().tabs;
+      const controller = tabs.find(({ controllerUUID }) => controllerUUID === "defaultview6").controller;
+      const keys = [...controller.leftSources, ...controller.rightSources]
+        .filter(({ visible, logKey }) => visible && window.log.getField(logKey))
+        .map(({ logKey }) => logKey);
+      return keys[0]?.endsWith("/motor_speed") && keys.length > 1 ? keys : null;
+    });
+    const graphPaths = await graph.jsonValue();
+    const first = await secureFrame.waitForFunction((keys) => {
+      const [start, end] = window.log.getTimestampRange();
+      if (end - start < 1800) return null;
+      const seconds = window.log.getNumber(keys[0], -Infinity, Infinity)?.timestamps;
+      if (!seconds?.length) return null;
+      return { start, end, firstSample: seconds[0] };
+    }, graphPaths);
+    const { start, end, firstSample } = await first.jsonValue();
+    assert.ok(firstSample >= end - 310, "Connecting leaves old history unloaded");
+    const batches = [];
+    securePage.on("response", (response) => {
+      const url = new URL(response.url());
+      if (url.pathname === "/api/v1/history" && url.searchParams.has("paths")) batches.push(response);
+    });
+    const setRange = async (lo, hi) => {
+      const replying = securePage.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === "/api/v1/history" && url.searchParams.has("paths");
+      });
+      await secureFrame.evaluate(
+        ([from, to]) => {
+          window.selection.unlock();
+          window.selection.setTimelineRange([from, to], false);
+          window.selection.setSelectedTime((from + to) / 2);
+        },
+        [lo, hi]
+      );
+      const response = await replying;
+      assert.equal(response.status(), 200);
+      return response;
+    };
+    const wide = await setRange(start, end);
+    const query = new URL(wide.url()).searchParams;
+    assert.ok(Number(query.get("max_points")) <= 2000, "Phone history request is bounded");
+    for (const key of graphPaths) assert.ok(query.get("paths")?.split(",").includes(key.slice(1)));
+    assert.ok(
+      (await wide.json()).results.some(({ downsampled }) => downsampled),
+      "Wide history is downsampled"
+    );
+    const center = start + 120;
+    const countAt = (args) => {
+      const [key, lo, hi] = args;
+      return window.log.getNumber(key, lo, hi)?.timestamps.filter((t) => t >= lo && t <= hi).length ?? 0;
+    };
+    const probe = [graphPaths[0], center, center + 10];
+    await secureFrame.waitForFunction(
+      ([key, old]) => window.log.getNumber(key, -Infinity, Infinity)?.timestamps[0] < old,
+      [graphPaths[0], center]
+    );
+    const coarseCount = await secureFrame.evaluate(countAt, probe);
+    assert.equal(batches.length, 1, "One batch for the wide viewport");
+    const narrow = await setRange(center, center + 10);
+    const refined = (await narrow.json()).results.find(({ path }) => path === graphPaths[0].slice(1));
+    assert.equal(refined?.downsampled, false, "Zoom fetches full-rate data");
+    const detailCount = await secureFrame.waitForFunction(
+      ([key, lo, hi, coarse]) => {
+        const timestamps = window.log.getNumber(key, lo, hi)?.timestamps;
+        return (timestamps?.filter((t) => t >= lo && t <= hi).length ?? 0) > coarse;
+      },
+      [...probe, coarseCount]
+    );
+    await detailCount.dispose();
+    assert.equal(batches.length, 2, "One batch for each viewport");
+    if (process.env.LITE_SCREENSHOTS) {
+      await securePage.screenshot({ path: process.env.LITE_SCREENSHOTS + "/phone_current_run.png" });
+    }
+    console.log("Lite phone current-run history passed: five-minute connect, batched overview, full-rate zoom.");
+  }
   assert.deepEqual(secureErrors, [], "HTTPS browser errors");
   console.log(
     "Lite smoke passed: same-host MUR HTTP/WS and HTTPS/WSS, live value, sidebar filter, graph, shared timeline, experimental lap modes, layout download/upload, default layout on first open, from the menu and from ?layout=, phone fault grades, Outdoor color scheme, forced light and dark theme, Download runs (list, filters, faults, 202, downloads, open over live, open without live, attached DBCs, links, ?run= without live auto-start), CSV picker."

@@ -23,6 +23,27 @@ export type TraceGap = {
   anchorEnd?: boolean;
 };
 
+/** A loaded stretch of a field. Full-rate stretches have a resolution of zero. */
+export type TraceCoverage = { start: number; end: number; resolution: number };
+
+/** Extra step length tolerated between points of a downsampled stretch, in resolutions. */
+const COARSE_GAP_FACTOR = 2;
+const COARSE_EDGE_EPSILON = 1e-6;
+
+/** The extra spacing allowed within loaded history, or null when the step crosses an unloaded stretch. */
+function coverageSlack(coverage: readonly TraceCoverage[], t0: number, t1: number): number | null {
+  let slack = 0;
+  let coveredThrough = t0;
+  for (const range of coverage) {
+    if (range.end < t0 - COARSE_EDGE_EPSILON) continue;
+    if (range.start > coveredThrough + COARSE_EDGE_EPSILON) break;
+    slack = Math.max(slack, COARSE_GAP_FACTOR * range.resolution);
+    coveredThrough = Math.max(coveredThrough, range.end);
+    if (coveredThrough >= t1 - COARSE_EDGE_EPSILON) return slack;
+  }
+  return null;
+}
+
 const MIN_GAP_SECONDS = 2;
 const GAP_PERIOD_FACTOR = 10;
 const PERIOD_AT_GAP_FLOOR = MIN_GAP_SECONDS / GAP_PERIOD_FACTOR;
@@ -225,7 +246,16 @@ export class TraceGapCache {
   private last: { time: number; value: number } | null = null;
   private sawNaN = false;
 
-  update(log: Log, key: string, edge: number, streamDown = false): TraceGap[] | undefined {
+  /**
+   * Coverage is sorted by start. Only steps in continuously loaded history get extra spacing for downsampling.
+   */
+  update(
+    log: Log,
+    key: string,
+    edge: number,
+    streamDown = false,
+    coverage: readonly TraceCoverage[] | null = null
+  ): TraceGap[] | undefined {
     const valueField = log.getField(key);
     const arrivals = valueField?.getNumberArrivals();
     const field = arrivals?.field ?? valueField;
@@ -317,14 +347,21 @@ export class TraceGapCache {
     const trailingGap =
       this.last &&
       threshold !== null &&
-      (this.sawNaN || edge - this.last.time > threshold || (streamDown && edge > this.last.time));
+      (this.sawNaN ||
+        edge - this.last.time >
+          threshold + (coverage === null ? 0 : coverageSlack(coverage, this.last.time, edge) ?? 0) ||
+        (streamDown && edge > this.last.time));
     if (this.candidates.length === this.candidateHead && !trailingGap) {
       return threshold === null ? undefined : NO_GAPS;
     }
     if (threshold === null) return undefined;
     const gaps = this.candidates
       .slice(this.candidateHead)
-      .filter((gap) => gap.nan || gap.t1 - gap.t0 > threshold)
+      .filter((gap) => {
+        if (gap.nan) return true;
+        const slack = coverage === null ? 0 : coverageSlack(coverage, gap.t0, gap.t1);
+        return slack === null || gap.t1 - gap.t0 > threshold + slack;
+      })
       .map(({ t0, v0, t1, v1 }) => ({ t0, v0, t1, v1, ...(arrivals ? { anchorStart: true, anchorEnd: true } : {}) }));
     if (this.last && trailingGap) {
       gaps.push({

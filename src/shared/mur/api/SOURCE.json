@@ -1,8 +1,9 @@
 {
   "repository": "Melbourne-University-Motorsports/mur-msgs",
-  "commit": "9e545028194f25f459ba7b42500b0b14e653c178",
+  "tag": "v3.0.0",
+  "commit": "8595d0541e5d0db20eadc5ecdc83c76849a2f1c3",
   "directory": "api/live/v1",
   "files": {
-    "schema/live.schema.json": "006f4def89325a9d0d07c24d7d700bc2ea77965d7e7760a9effc52f73091284c"
+    "schema/live.schema.json": "8af38e4bec3a9ea2241b756f87f56b76a37d1087c79bb2c36fa722c702e5616d"
   }
 }

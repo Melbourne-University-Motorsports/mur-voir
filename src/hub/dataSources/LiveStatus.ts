@@ -5,6 +5,8 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import type { TraceCoverage } from "../../shared/TraceGaps";
+
 export type BackendState = "connecting" | "connected" | "error";
 export type Freshness = "online" | "stale" | "offline" | "unknown";
 
@@ -23,4 +25,6 @@ export interface LiveStatusProvider {
   getFieldFreshness(key: string): Freshness | null;
   /** Whether a field's recent samples have unsynchronised timestamps. */
   isFieldUnsynchronised(key: string): boolean;
+  /** Loaded stretches of a field, sorted by start, or null when coverage is unknown. */
+  getTraceCoverage?(key: string): readonly TraceCoverage[] | null;
 }

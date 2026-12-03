@@ -113,8 +113,9 @@ async function freePort() {
   return port;
 }
 
-async function waitForHttp(url) {
-  for (let attempt = 0; attempt < 100; attempt++) {
+async function waitForHttp(url, timeoutMs = 10_000) {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
     try {
       if ((await fetch(url)).ok) return;
     } catch {}
@@ -139,16 +140,16 @@ try {
       { stdio: ["ignore", "ignore", "inherit"] }
     );
     mockAddress = `http://127.0.0.1:${port}`;
-    await waitForHttp(mockAddress + "/api/v1/catalogue");
+    const aged = extra.some((arg) => arg === "--run-age" || arg.startsWith("--run-age="));
+    await waitForHttp(mockAddress + "/api/v1/catalogue", aged ? 90_000 : undefined);
   }
 
   const args = ["bundles/main.js"];
   if (opts.scale) args.unshift("--force-device-scale-factor=" + Number(opts.scale));
   if (opts.log) args.push(path.resolve(opts.log));
-  app = await _electron.launch({
-    args,
-    env: { ...process.env, MURVOIR_HEADLESS: "1", MURVOIR_USER_DATA: userData }
-  });
+  const env = { ...process.env, MURVOIR_HEADLESS: "1", MURVOIR_USER_DATA: userData };
+  delete env.ELECTRON_RUN_AS_NODE;
+  app = await _electron.launch({ args, env });
   app.process().stdout.on("data", (data) => {
     for (const line of String(data).split("\n")) if (line.startsWith("[headless]")) console.log(line);
   });

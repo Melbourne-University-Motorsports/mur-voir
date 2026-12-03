@@ -15,6 +15,7 @@ import type {
   CatalogueRemoveOp,
   CatalogueSnapshotBody,
   CatalogueUpsertOp,
+  CurrentRun,
   HistoryResponse,
   IngressLink,
   SignalDescriptor,
@@ -46,6 +47,8 @@ export interface BackendOptions {
   lapCounter: boolean;
   history: boolean;
   historySeconds: number;
+  runAge: number | null;
+  newRunAfter: number | null;
   /** Fixes the Unix start time (ns) and boot nonce, making output bit-reproducible. */
   startTimeNs: bigint | null;
 }
@@ -64,6 +67,8 @@ export const DEFAULT_OPTIONS: BackendOptions = {
   lapCounter: false,
   history: true,
   historySeconds: 360,
+  runAge: null,
+  newRunAfter: null,
   startTimeNs: null
 };
 
@@ -74,6 +79,7 @@ export const CHURN = { period: 40, start: 10, life: 20 };
 
 /** Anything that wants backend events (a WebSocket session). */
 export interface BackendListener {
+  onCurrentRun(run: CurrentRun): void;
   onSample(s: TelemetrySample): void;
   onCatalogue(op: CatalogueUpsertOp | CatalogueRemoveOp): void;
   onAvailability(op: AvailabilityOp): void;
@@ -90,6 +96,24 @@ function wallNowNs(): bigint {
   return BigInt(Math.round((performance.timeOrigin + performance.now()) * 1000)) * 1000n;
 }
 
+function datedRunName(startNs: bigint): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Australia/Melbourne",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(new Date(Number(startNs / 1_000_000n)));
+  const { year, month, day, weekday, hour, minute, second } = Object.fromEntries(
+    parts.map(({ type, value }) => [type, value])
+  );
+  return `${year}-${month}-${day}_${weekday.toLowerCase()}_${hour}-${minute}-${second}`;
+}
+
 export class MockBackend {
   readonly opts: BackendOptions;
   readonly track = new Track();
@@ -97,6 +121,7 @@ export class MockBackend {
   revision = 0;
   readonly catalogue = new Map<string, SignalDescriptor>();
   private defs = new Map<string, SignalDef>();
+  private seedSchedule: [string, SignalDef][][] | null = null;
   readonly latest = new Map<string, TelemetrySample>();
   private history = new Map<string, HistoryBuffer>();
   private avail = new Map<string, Avail>();
@@ -108,7 +133,12 @@ export class MockBackend {
   private dropRng: Rng;
   private linkRng: Rng;
   private bootNonce: string;
-  readonly startNs: bigint;
+  startNs: bigint;
+  private runName: string | null;
+  private storedTick = -1;
+  private nextRunTick: number | null;
+  private runNumber = 0;
+  private seeding = false;
   tick = 0;
   streamIds: Record<string, string> = {};
   private canFrames = 0;
@@ -124,13 +154,33 @@ export class MockBackend {
   constructor(opts: Partial<BackendOptions> = {}) {
     this.opts = { ...DEFAULT_OPTIONS, ...opts };
     const now = wallNowNs();
-    this.startNs = this.opts.startTimeNs ?? (now / 1_000_000_000n) * 1_000_000_000n;
+    const bootTime = this.opts.startTimeNs ?? (now / 1_000_000_000n) * 1_000_000_000n;
+    const ageTicks = Math.round((this.opts.runAge ?? 0) * TICK_HZ);
+    this.startNs = bootTime - BigInt(ageTicks) * TICK_NS;
+    this.runName = this.opts.runAge === null ? null : datedRunName(this.startNs);
+    this.nextRunTick =
+      this.runName && this.opts.newRunAfter !== null ? ageTicks + Math.round(this.opts.newRunAfter * TICK_HZ) : null;
     this.bootNonce = this.opts.startTimeNs !== null ? this.opts.startTimeNs.toString() : now.toString();
     this.epoch = `epoch-${hexId(`${this.opts.seed}:${this.bootNonce}:epoch`, 8)}`;
     this.dropRng = new Rng(this.opts.seed ^ 0xd209);
     this.linkRng = new Rng(this.opts.seed ^ 0x1196);
     this.initRun();
     for (const d of buildSignals({ lapCounter: this.opts.lapCounter })) this.register(d, false);
+    if (ageTicks > 0) {
+      this.seeding = true;
+      this.advance(ageTicks);
+      this.seeding = false;
+      this.seedSchedule = null;
+      this.checkAvailability(ageTicks - 1);
+      if (this.opts.history) this.storedTick = ageTicks - 1;
+      for (const [path, buffer] of this.history) {
+        const sample = buffer.latestSample();
+        if (sample && this.catalogue.has(path)) {
+          this.latest.set(path, { ...sample, path });
+          this.avail.get(path)!.lastSeenNs = BigInt(sample.t_ns);
+        }
+      }
+    }
   }
 
   /** Initialises the vehicle, noise RNG, stream ids and sequence counters. */
@@ -143,7 +193,7 @@ export class MockBackend {
     this.sourceDown = false;
     this.streamIds = {};
     for (const src of SOURCES) {
-      this.streamIds[src] = `${src}-${hexId(`${this.opts.seed}:${this.bootNonce}:0:${src}`, 6)}`;
+      this.streamIds[src] = `${src}-${hexId(`${this.opts.seed}:${this.bootNonce}:${this.runNumber}:${src}`, 6)}`;
     }
     this.seqs.clear();
   }
@@ -152,13 +202,34 @@ export class MockBackend {
 
   private register(def: SignalDef, broadcast = true): void {
     const path = def.desc.path;
-    this.defs.set(path, def);
     const desc: SignalDescriptor = { ...def.desc };
+    if (this.runName && desc.nominal_rate_hz !== null) desc.nominal_rate_hz = Math.min(desc.nominal_rate_hz, 50);
+    this.defs.set(path, { ...def, rateHz: this.runName ? desc.nominal_rate_hz : def.rateHz });
+    this.seedSchedule = null;
+    if (broadcast || !this.catalogue.has(path)) this.revision++;
     this.catalogue.set(path, desc);
-    this.revision++;
     if (!this.history.has(path) || this.history.get(path)!.type !== desc.type) {
-      const rate = def.rateHz ?? 2;
-      this.history.set(path, new HistoryBuffer(desc.type, rate * this.opts.historySeconds * 1.05 + 32));
+      const rate = desc.nominal_rate_hz ?? 2;
+      if (this.runName && this.opts.history) {
+        const unsync = this.opts.unsync && desc.source === this.opts.unsyncSource;
+        const capacity =
+          (TICK_HZ / Math.max(1, Math.round(TICK_HZ / rate))) *
+          (Math.max(0, (this.runNumber === 0 ? this.opts.runAge ?? 0 : 0) - this.tick * DT) + 30);
+        this.history.set(
+          path,
+          new HistoryBuffer(desc.type, capacity, {
+            startNs: this.startNs,
+            tickNs: TICK_NS,
+            skewNs: unsync ? 1_734_000_000n : 0n,
+            driftPpm: unsync ? 80n : 0n,
+            streamId: this.streamIds[desc.source],
+            quality: this.quality(desc.source as Source),
+            link: this.opts.duplicate ? "rf" : "cellular"
+          })
+        );
+      } else {
+        this.history.set(path, new HistoryBuffer(desc.type, rate * this.opts.historySeconds * 1.05 + 32));
+      }
     }
     if (!this.avail.has(path)) this.avail.set(path, { state: "offline", lastSeenNs: null, lastSeenTick: null });
     if (broadcast) {
@@ -175,6 +246,7 @@ export class MockBackend {
   private unregister(path: string): void {
     if (!this.catalogue.delete(path)) return;
     this.defs.delete(path);
+    this.seedSchedule = null;
     this.latest.delete(path);
     this.avail.delete(path);
     this.revision++;
@@ -187,12 +259,51 @@ export class MockBackend {
     for (const l of this.listeners) l.onCatalogue(op);
   }
 
+  currentRunFields(): { current_run?: CurrentRun } {
+    if (!this.runName) return {};
+    return {
+      current_run: {
+        name: this.runName,
+        start_ns: this.startNs.toString(),
+        stored_to_ns: this.storedTick < 0 ? null : (this.startNs + BigInt(this.storedTick) * TICK_NS).toString()
+      }
+    };
+  }
+
+  private publishRun(): void {
+    const run = this.currentRunFields().current_run!;
+    for (const listener of this.listeners) listener.onCurrentRun(run);
+  }
+
+  private beginNextRun(): void {
+    this.flushAll(true);
+    this.startNs = this.nowNs();
+    this.runName = datedRunName(this.startNs);
+    this.storedTick = -1;
+    this.nextRunTick = null;
+    this.runNumber++;
+    if (this.churnActive) this.unregister(this.churnActive);
+    this.churnActive = null;
+    this.history.clear();
+    this.latest.clear();
+    this.avail.clear();
+    this.initRun();
+    for (const def of buildSignals({ lapCounter: this.opts.lapCounter })) {
+      this.register(def, false);
+    }
+    this.publishRun();
+    for (const availability of this.availabilityAll()) {
+      for (const listener of this.listeners) listener.onAvailability(availability);
+    }
+  }
+
   snapshot(): CatalogueSnapshotBody {
     return {
       api_version: API_VERSION,
       catalogue_epoch: this.epoch,
       revision: this.revision,
-      signals: [...this.catalogue.values()]
+      signals: [...this.catalogue.values()],
+      ...this.currentRunFields()
     };
   }
 
@@ -251,6 +362,7 @@ export class MockBackend {
   }
 
   private step(): void {
+    if (this.tick === this.nextRunTick) this.beginNextRun();
     const v = this.vehicle;
     if (this.tick > 0) v.step(DT);
     const st = v.state;
@@ -269,17 +381,25 @@ export class MockBackend {
       track: this.track,
       rng: this.rng,
       tSec,
-      utcNs: this.startNs + this.simTimeNs(),
+      utcNs: tTrue,
       canFrames: this.canFrames,
       messages: this.messages
     };
 
-    for (const [path, def] of this.defs) {
+    if (this.seeding && this.seedSchedule === null) {
+      // Every mock signal period divides the 100-tick schedule.
+      const defs = [...this.defs];
+      this.seedSchedule = Array.from({ length: TICK_HZ }, (_, tick) =>
+        defs.filter(([, { rateHz }]) => rateHz === null || tick % Math.max(1, Math.round(TICK_HZ / rateHz)) === 0)
+      );
+    }
+    const scheduled = this.seeding ? this.seedSchedule![this.tick % TICK_HZ] : this.defs;
+    for (const [path, def] of scheduled) {
       const rate = def.rateHz;
-      if (rate !== null && this.tick % Math.max(1, Math.round(TICK_HZ / rate)) !== 0) continue;
+      if (!this.seeding && rate !== null && this.tick % Math.max(1, Math.round(TICK_HZ / rate)) !== 0) continue;
       const src = def.desc.source as Source;
       if (this.opts.staleTest && this.sourceDown && src === this.opts.staleSource) continue;
-      let value = def.read(ctx);
+      let value = this.runName && this.opts.history && def.defer ? def.defer(ctx, this.opts.seed) : def.read(ctx);
       // 10 seconds normal, 10 seconds fault, then recovery (latches remain visible).
       if (this.opts.faultDemo && this.tick >= 1000 && this.tick < 2000) {
         if (path.endsWith("/motor_temperature")) value = 373.15;
@@ -295,8 +415,12 @@ export class MockBackend {
       this.produce(path, def.desc, src, tTrue, value);
     }
     this.messages.length = 0;
-    this.checkAvailability();
+    if (!this.seeding) this.checkAvailability();
     this.tick++;
+    if (!this.seeding && this.runName && this.opts.history && this.tick - 1 - this.storedTick >= 1000) {
+      this.storedTick = this.tick - 1;
+      this.publishRun();
+    }
   }
 
   private scheduleTestModes(tSec: number): void {
@@ -338,26 +462,29 @@ export class MockBackend {
       this.stats.dropped++;
       return;
     }
-    let tNs = tTrue;
-    let tq: TimeQuality;
-    if (this.opts.unsync && src === this.opts.unsyncSource) {
-      // free-running source clock: 1.734 s offset plus 80 ppm drift
-      tNs = tTrue + 1_734_000_000n + (this.simTimeNs() * 80n) / 1_000_000n;
-      tq = "unsynchronised";
-    } else if (src === "sbg-ins" || src === "autonomy") {
-      tq = "synchronised"; // GNSS-disciplined
-    } else {
-      tq = "estimated"; // stamped on reception at the car gateway
+    const latencyNs = Math.round(this.linkRng.range(8, 40) * 1e6);
+    if (this.runName && this.opts.history) {
+      this.history.get(path)?.pushRun(this.tick, latencyNs, seq, raw);
+      if (this.seeding) {
+        const a = this.avail.get(path)!;
+        a.lastSeenTick = this.tick;
+        a.state = "online";
+        if (this.opts.duplicate) this.linkRng.range(60, 180);
+        return;
+      }
     }
-    let value: unknown = raw;
-    if (desc.type === "int64") value = encodeInt64(BigInt(raw as number | string));
+    const tq = this.quality(src);
+    // Free-running source clock: 1.734 s offset plus 80 ppm drift.
+    const tNs = tq === "unsynchronised" ? tTrue + 1_734_000_000n + (this.simTimeNs() * 80n) / 1_000_000n : tTrue;
+    const value =
+      desc.type === "int64" ? encodeInt64(BigInt(raw as number | string)) : typeof raw === "function" ? raw() : raw;
     const primaryLink: IngressLink = this.opts.duplicate ? "rf" : "cellular";
     const sample: TelemetrySample = {
       path,
       stream_id: streamId,
       seq,
       t_ns: tNs.toString(),
-      received_ns: this.receivedNs(tTrue, 8, 40),
+      received_ns: (tTrue + BigInt(latencyNs)).toString(),
       time_quality: tq,
       ingress_link: primaryLink,
       value
@@ -374,6 +501,11 @@ export class MockBackend {
     }
   }
 
+  private quality(src: Source): TimeQuality {
+    if (this.opts.unsync && src === this.opts.unsyncSource) return "unsynchronised";
+    return src === "sbg-ins" || src === "autonomy" ? "synchronised" : "estimated";
+  }
+
   private receivedNs(tTrue: bigint, loMs: number, hiMs: number): string {
     const lat = BigInt(Math.round(this.linkRng.range(loMs, hiMs) * 1e6));
     return (tTrue + lat).toString();
@@ -382,7 +514,7 @@ export class MockBackend {
   /** Ingestion: history, latest-value cache, availability, fan-out. */
   private ingest(s: TelemetrySample): void {
     if (!this.catalogue.has(s.path)) return;
-    if (this.opts.history) this.history.get(s.path)?.push(s);
+    if (this.opts.history && !this.runName) this.history.get(s.path)?.push(s);
     const prev = this.latest.get(s.path);
     // old/out-of-order samples must not overwrite newer values
     if (!prev || prev.stream_id !== s.stream_id || prev.seq < s.seq) this.latest.set(s.path, s);
@@ -393,11 +525,11 @@ export class MockBackend {
     for (const l of this.listeners) l.onSample(s);
   }
 
-  private checkAvailability(): void {
+  private checkAvailability(tick = this.tick): void {
     for (const [path, a] of this.avail) {
       if (a.state !== "online" || a.lastSeenTick === null) continue;
       const desc = this.catalogue.get(path)!;
-      if ((this.tick - a.lastSeenTick) * DT * 1000 > desc.stale_after_ms) this.setAvail(path, "stale");
+      if ((tick - a.lastSeenTick) * DT * 1000 > desc.stale_after_ms) this.setAvail(path, "stale");
     }
   }
 
@@ -412,7 +544,11 @@ export class MockBackend {
   ): HistoryResponse | null {
     const buf = this.history.get(path);
     if (!buf || !this.catalogue.has(path)) return null;
-    return buf.query(path, fromNs, toNs, maxPoints, streamId);
+    const recording =
+      this.runName && this.storedTick >= 0
+        ? { streamId: `recording:${this.runName}`, storedTick: this.storedTick }
+        : undefined;
+    return buf.query(path, fromNs, toNs, maxPoints, streamId, recording);
   }
 
   // ------------------------------------------------------------------------------- real-time loop
@@ -422,7 +558,7 @@ export class MockBackend {
 
   start(flushIntervalMs = 10): void {
     this.lastRealMs = performance.now();
-    this.advance(1); // tick 0: every signal emits once
+    this.advance(1);
     this.timer = setInterval(() => this.pump(), 5);
     this.flushTimer = setInterval(() => this.flushAll(), flushIntervalMs);
   }

@@ -26,6 +26,8 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DEFAULT_STATE = "src/shared/layouts/default.json";
 const HUB_SIZE = { width: 1100, height: 650 };
 const DOCUMENTATION = 0;
+const LINE_GRAPH = 1;
+const SCRUB_RUN_AGE = 3600;
 const TRACKSIDE = 15;
 const LOGICAL_CPUS = os.cpus().length;
 const SCENARIOS = ["idle", "live-docs", "live-docs-only", "tabs", "satellite", "two-hubs"];
@@ -37,6 +39,7 @@ const HELP = `Usage: npm run perf -- [options]
        npm run perf -- --compare <before.json> <after.json>
 
   --scenario <id>    repeatable, defaults to the suite below
+  --app <dir>        launch desktop bundles from another checkout
   --state <file>     saved application state or layout JSON (default bundled Track Day)
   --repeats <n>      runs per scenario (default 3)
   --warmup <s>       seconds after setup (default 1)
@@ -53,12 +56,25 @@ const HELP = `Usage: npm run perf -- [options]
   tabs             live with each other restored tab selected, one run per tab
   tab-<index>      select one restored tab by its zero-based index
   satellite        live Trackside in a hub and a satellite
-  two-hubs         two live hubs with Trackside selected in both`;
+  two-hubs         two live hubs with Trackside selected in both
+  scrub            opt-in, scrub a one-hour run on a numeric line graph
+
+For a scrub A/B, run both commands from the checkout containing this benchmark:
+  npm run perf -- --scenario scrub --app /path/to/main --out /tmp/scrub-main.json
+  npm run perf -- --scenario scrub --app /path/to/branch --out /tmp/scrub-branch.json
+  npm run perf -- --compare /tmp/scrub-main.json /tmp/scrub-branch.json
+Use the same layout and machine. The same mock serves both builds. Main clamps at
+the oldest loaded data. Compare actual ranges and missed stops in the JSON.
+Scrub CPU and task time include tracing overhead. Draw means the render call
+stroked a numeric series with at least two samples inside the probe range.
+The return-to-live probe holds any new range request for 750 ms so the
+live-edge CPU window overlaps it. Its JSON records how much overlap occurred.`;
 
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     scenario: { type: "string", multiple: true },
+    app: { type: "string" },
     state: { type: "string" },
     repeats: { type: "string", default: "3" },
     warmup: { type: "string", default: "1" },
@@ -71,6 +87,10 @@ const { values: options, positionals } = parseArgs({
     help: { type: "boolean", short: "h" }
   }
 });
+
+const appRoot = options.app ? path.resolve(options.app) : ROOT;
+const appElectron = path.join(appRoot, "node_modules/electron");
+let executablePath;
 
 function numberOption(key, min, integer = false) {
   const value = Number(options[key]);
@@ -89,9 +109,11 @@ async function withApp(states, findings, run) {
     await writeFile(path.join(userData, "prefs.json"), JSON.stringify({ theme: "dark" }));
     const env = { ...process.env, MURVOIR_HEADLESS: "1", MURVOIR_USER_DATA: userData };
     delete env.ELECTRON_RUN_AS_NODE;
+    const launchMs = Date.now();
     app = await _electron.launch({
       args: ["--force-device-scale-factor=1", "bundles/main.js"],
-      cwd: ROOT,
+      cwd: appRoot,
+      executablePath,
       env,
       timeout: 15000
     });
@@ -119,7 +141,7 @@ async function withApp(states, findings, run) {
         await page.emulateMedia({ colorScheme: "dark" });
       })
     );
-    return await run(app, pages);
+    return await run(app, pages, launchMs);
   } finally {
     try {
       await app?.close();
@@ -156,7 +178,7 @@ async function withMock(live, mockArgs, run) {
     mock.once("error", reject);
     mock.once("exit", (code, signal) => reject(new Error(`Mock backend exited (${code ?? signal})`)));
   });
-  const timeout = setTimeout(() => mock.kill("SIGKILL"), 10000);
+  const timeout = setTimeout(() => mock.kill("SIGKILL"), mockArgs.includes("--run-age") ? 90000 : 10000);
   try {
     const address = `http://127.0.0.1:${await port}`;
     clearTimeout(timeout);
@@ -179,10 +201,20 @@ async function withMock(live, mockArgs, run) {
   }
 }
 
-async function connect(page, address) {
+async function connect(page, address, observeDraw) {
   await page.evaluate(() => window.messagePort.onmessage({ data: { name: "show-connect-dialog" } }));
   await page.locator(".connect-source").selectOption("mur");
   await page.locator(".connect-address").fill(address);
+  if (observeDraw) {
+    await page.evaluate(() => {
+      document
+        .querySelector(".connect-confirm")
+        .addEventListener("click", () => (window.perfScrub.connect = performance.timeOrigin + performance.now()), {
+          capture: true,
+          once: true
+        });
+    });
+  }
   await page.locator(".connect-confirm").click();
   await page.locator(".connect-dialog-backdrop").waitFor({ state: "hidden" });
   await page.waitForFunction(
@@ -212,7 +244,8 @@ async function prepare(app, hubs, scenario, address) {
       return { id: `hub-${index + 1}`, page, browserWindow };
     })
   );
-  if (address) await Promise.all(hubs.map((hub) => connect(hub, address)));
+  if (scenario.id === "scrub") await observeGraph(hubs[0]);
+  if (address) await Promise.all(hubs.map((hub) => connect(hub, address, scenario.id === "scrub")));
   if (scenario.id === "satellite") {
     await hubs[0].evaluate(() => window.tabs.newSatellite());
     const [page] = await waitForWindows(app, "satellite", 1);
@@ -336,14 +369,14 @@ function windowMetrics(start, end) {
   };
 }
 
-async function traceWindows(windows, seconds) {
+async function traceWindows(windows, seconds, during = () => delay(seconds * 1000)) {
   const cdp = windows[0].cdp;
   await cdp.send("Tracing.start", {
     traceConfig: { includedCategories: ["devtools.timeline", "disabled-by-default-devtools.timeline"] },
     transferMode: "ReturnAsStream"
   });
   const start = await Promise.all(windows.map((window) => cdpMetrics(window.cdp)));
-  await delay(seconds * 1000);
+  await during();
   const end = await Promise.all(windows.map((window) => cdpMetrics(window.cdp)));
   const [[{ stream, dataLossOccurred }]] = await Promise.all([
     once(cdp, "Tracing.tracingComplete", { signal: AbortSignal.timeout(10000) }),
@@ -418,6 +451,216 @@ async function measure(app, windows, address, config) {
   };
 }
 
+async function observeGraph(page) {
+  await page.evaluate(() => {
+    const renderer = window.tabs.tabList[window.tabs.selectedTab].renderer;
+    const canvas = renderer.CANVAS;
+    const context = canvas.getContext("2d");
+    const render = renderer.render;
+    const stroke = context.stroke;
+    const probe = { first: null, connect: null, stop: null, motion: null, motionDrawMs: [] };
+    window.perfScrub = probe;
+    renderer.render = function (command) {
+      if (probe.first !== null && (!probe.stop || probe.stop.drawnMs !== null)) {
+        const result = render.call(this, command);
+        if (probe.motion !== null) {
+          probe.motionDrawMs.push(performance.now() - probe.motion);
+          probe.motion = null;
+        }
+        return result;
+      }
+      const colors = new Set();
+      context.stroke = function (...args) {
+        colors.add(this.strokeStyle.toLowerCase());
+        return stroke.apply(this, args);
+      };
+      try {
+        render.call(this, command);
+      } finally {
+        context.stroke = stroke;
+      }
+      if (!colors.size) return;
+      const [from, to] = probe.stop?.target ?? command.timeRange;
+      for (const field of [...command.leftFields, ...command.rightFields]) {
+        if (!colors.has(field.color.toLowerCase())) continue;
+        let seen = 0;
+        for (const time of field.timestamps) {
+          if (time > to) break;
+          if (time >= from && ++seen === 2) {
+            const now = performance.now();
+            probe.first ??= performance.timeOrigin + now;
+            if (probe.stop) probe.stop.drawnMs = now - probe.stop.started;
+            return;
+          }
+        }
+      }
+    };
+  });
+}
+
+async function setScrubRange(page, from, to, stop, measureMotion = false) {
+  return page.evaluate(
+    ({ from, to, stop, measureMotion }) => {
+      const selection = window.selection;
+      if (measureMotion) window.perfScrub.motion = performance.now();
+      selection.unlock();
+      selection.setSelectedTime((from + to) / 2);
+      selection.setTimelineRange([from, to], false);
+      const actual = selection.getTimelineRange();
+      if (stop) {
+        window.perfScrub.motion = null;
+        const middle = (actual[0] + actual[1]) / 2;
+        const halfProbe = Math.max(1, (actual[1] - actual[0]) * 0.02);
+        const target = [Math.max(actual[0], middle - halfProbe), Math.min(actual[1], middle + halfProbe)];
+        window.perfScrub.stop = { target, drawnMs: null, started: performance.now() };
+      }
+      return actual;
+    },
+    { from, to, stop, measureMotion }
+  );
+}
+
+async function returnToLive(page, width) {
+  return page.evaluate((width) => {
+    const selection = window.selection;
+    const now = selection.getCurrentLiveTime();
+    selection.setTimelineRange([now - width, now], false);
+    selection.lock();
+    return performance.now();
+  }, width);
+}
+
+async function measureScrub(app, windows, config, launchMs) {
+  const [hub] = windows;
+  const { page, cdp, pid } = hub;
+  await page.waitForFunction(() => window.perfScrub.first !== null, null, { polling: 50 });
+  const { first, connect } = await page.evaluate(() => window.perfScrub);
+  if (connect === null || first < connect) throw new Error("The graph drew data before connect was recorded");
+  const launchToDrawMs = first - launchMs;
+  const connectToDrawMs = first - connect;
+  await delay(config.warmup * 1000);
+  const available = await page.evaluate(() => window.log.getTimestampRange());
+  const edge = await page.evaluate(() => window.selection.getCurrentLiveTime());
+  const old = Math.max(available[0], edge - SCRUB_RUN_AGE);
+  const width = Math.min(30, edge - old);
+  const stops = {};
+  const samples = [];
+  const motionSamples = [];
+  let before;
+  let after;
+  let afterWholeRunHeapBytes;
+  async function visit(label, from, to) {
+    const actual = await setScrubRange(page, from, to, true);
+    await delay(1000);
+    const stop = await page.evaluate(() => {
+      const { target, drawnMs } = window.perfScrub.stop;
+      window.perfScrub.stop = null;
+      return { target, drawnMs };
+    });
+    stops[label] = { requested: [from, to], actual, ...stop };
+  }
+  const [trace] = await traceWindows(windows, undefined, async () => {
+    before = await snapshot(hub, true);
+    samples.push(await processSample(app));
+    for (let step = 1; step <= 30; step++) {
+      const from = edge - width - ((edge - width - old) * step) / 30;
+      if (step % 6 === 0) {
+        motionSamples.push([samples.at(-1), await processSample(app)]);
+        await visit(`back${step / 6}`, from, from + width);
+        samples.push(await processSample(app));
+      } else {
+        await setScrubRange(page, from, from + width, false, true);
+        await delay(45);
+      }
+    }
+    await visit("wholeRun", old, edge);
+    afterWholeRunHeapBytes = (await cdpMetrics(cdp)).JSHeapUsedSize;
+    const zoomStart = old + (edge - old) / 4;
+    await visit("oldTenSeconds", zoomStart, zoomStart + 10);
+    samples.push(await processSample(app));
+    after = await snapshot(hub, true);
+  });
+  const motionDrawMs = (await page.evaluate(() => window.perfScrub.motionDrawMs)).sort((a, b) => a - b);
+  // Use a fresh, narrower historical viewport to exercise returning while a range is in flight.
+  const historicalRange = /\/api\/v1\/history\?.*\bpaths=/;
+  let markRequest;
+  const requestStarted = new Promise((resolve) => {
+    markRequest = resolve;
+  });
+  await page.route(historicalRange, async (route) => {
+    markRequest();
+    await delay(750);
+    await route.continue();
+  });
+  const probeStart = old + (edge - old) * 0.73;
+  await setScrubRange(page, probeStart, probeStart + 2, false);
+  await Promise.race([requestStarted, delay(1000)]);
+  const liveStart = await processSample(app);
+  const returnMs = await returnToLive(page, width);
+  await delay(1000);
+  const liveEnd = await processSample(app);
+  const overlapMs = await page.evaluate((start) => {
+    const end = performance.now();
+    const intervals = performance
+      .getEntriesByType("resource")
+      .filter(({ name }) => new URL(name).pathname === "/api/v1/history" && new URL(name).searchParams.has("paths"))
+      .map(({ startTime, responseEnd }) => [Math.max(start, startTime), Math.min(end, responseEnd)])
+      .filter(([from, to]) => to > from)
+      .sort(([a], [b]) => a - b);
+    let total = 0;
+    let seen = start;
+    for (const [from, to] of intervals) {
+      total += Math.max(0, to - Math.max(seen, from));
+      seen = Math.max(seen, to);
+    }
+    return total;
+  }, returnMs);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  const cpu = processMetrics(samples);
+  const motion = motionSamples.map((pair) => processMetrics(pair));
+  const motionCpu =
+    motion.reduce((sum, segment) => sum + segment.pids[pid].coreCPUPercent * segment.seconds, 0) /
+    motion.reduce((sum, segment) => sum + segment.seconds, 0);
+  const liveCpu = processMetrics([liveStart, liveEnd]).pids[pid].coreCPUPercent;
+  const afterReturnHeapBytes = (await cdpMetrics(cdp)).JSHeapUsedSize;
+  async function retainedHeap() {
+    await cdp.send("HeapProfiler.collectGarbage");
+    return (await cdpMetrics(cdp)).JSHeapUsedSize;
+  }
+  const retainedHeapBytes = [await retainedHeap()];
+  const liveDiscard = await page.evaluate(() => window.preferences.liveDiscard);
+  const oldSpan = Math.max(0, edge - width - liveDiscard - old);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let index = 0; index < 6; index++) {
+      // Visit windows outside live retention, then let the offscreen history expire.
+      const start = old + (oldSpan * (index + pass / 2)) / 6;
+      await setScrubRange(page, start, start + width, false);
+      await delay(500);
+    }
+    await returnToLive(page, width);
+    await delay(1100);
+    retainedHeapBytes.push(await retainedHeap());
+  }
+  return {
+    cpu,
+    windows: { [hub.id]: { pid, cpu: cpu.pids[pid], ...windowMetrics(before, after), trace } },
+    scrub: {
+      launchToDrawMs,
+      connectToDrawMs,
+      motionDrawCount: motionDrawMs.length,
+      motionDrawP95Ms: motionDrawMs[Math.ceil(motionDrawMs.length * 0.95) - 1] ?? null,
+      motionCpuPercent: motionCpu,
+      available,
+      stops,
+      afterWholeRunHeapBytes,
+      afterReturnHeapBytes,
+      retainedHeapBytes,
+      liveReturnCpuPercent: liveCpu,
+      liveReturnHistoryOverlapMs: overlapMs
+    }
+  };
+}
+
 function readHubState(data) {
   const firstHub = data?.hubs?.[0] ?? data;
   const state = firstHub?.state ?? firstHub;
@@ -480,6 +723,25 @@ async function plan(state, template, requested, findings) {
       live: true
     }
   ];
+  if (requested.includes("scrub")) {
+    const graph =
+      restored.find(({ uuid, type }) => uuid === "defaultview6" && type === LINE_GRAPH) ??
+      restored.find(({ uuid, type }) => {
+        const controller = tabs.find((tab) => tab.controllerUUID === uuid)?.controller;
+        return (
+          type === LINE_GRAPH &&
+          [...controller.leftSources, ...controller.rightSources].some((source) => source.visible)
+        );
+      });
+    if (!graph) throw new Error("Scrub needs a line graph with visible numeric fields");
+    scenarios.push({
+      id: "scrub",
+      label: `Live scrub / ${graph.title}`,
+      uuid: graph.uuid,
+      states: [layout],
+      live: true
+    });
+  }
   const docsIndex = restored.indexOf(docs);
   const ids = new Set(
     requested.flatMap((id) => {
@@ -522,10 +784,11 @@ function stats(values) {
 }
 
 function summarize(runs) {
-  const samples = runs.map(({ cpu, windows }) =>
+  const samples = runs.map(({ cpu, windows, scrub }) =>
     Object.fromEntries(
       flatten({
         cpu: { total: cpu.total, types: cpu.types },
+        scrub,
         windows: Object.fromEntries(Object.entries(windows).map(([id, { pid, ...window }]) => [id, window]))
       })
     )
@@ -607,6 +870,33 @@ function printTable(results, format = (scenario, key, digits) => range(scenario.
       );
     }
   }
+  const scrub = results.find(({ id }) => id === "scrub");
+  if (scrub) {
+    console.log();
+    header(["Scrub probe", "Value"]);
+    for (const [label, key, digits] of [
+      ["Launch to first graph stroke, ms", "launchToDrawMs"],
+      ["Connect to first graph stroke, ms", "connectToDrawMs"],
+      ["Draws during 25 moving steps", "motionDrawCount", 0],
+      ["Motion to draw p95, ms", "motionDrawP95Ms"],
+      ["Hub CPU during moving steps, % of one core", "motionCpuPercent"],
+      ...["back1", "back2", "back3", "back4", "back5", "wholeRun", "oldTenSeconds"].map((stop) => [
+        `${stop} data draw, ms`,
+        `stops.${stop}.drawnMs`
+      ]),
+      ["Heap after whole run, bytes", "afterWholeRunHeapBytes", 0],
+      ["Heap after return, bytes", "afterReturnHeapBytes", 0],
+      ...["return to live", "revisit 1", "revisit 2"].map((label, index) => [
+        `Retained heap after ${label}, bytes`,
+        `retainedHeapBytes.${index}`,
+        0
+      ]),
+      ["Live return CPU, % of one core", "liveReturnCpuPercent"],
+      ["History request overlap on live return, ms", "liveReturnHistoryOverlapMs"]
+    ]) {
+      row(label, [format(scrub, `scrub.${key}`, digits)]);
+    }
+  }
 }
 
 async function compare(beforePath, afterPath) {
@@ -649,7 +939,7 @@ async function main() {
   }
   if (positionals.length) throw new Error(`Unexpected argument: ${positionals[0]}`);
   const requested = options.scenario ?? SCENARIOS;
-  if (requested.some((id) => !SCENARIOS.includes(id) && !/^tab-\d+$/.test(id))) {
+  if (requested.some((id) => id !== "scrub" && !SCENARIOS.includes(id) && !/^tab-\d+$/.test(id))) {
     throw new Error("Unknown --scenario. See --help for the valid scenario IDs.");
   }
   const config = {
@@ -667,25 +957,29 @@ async function main() {
   const template = readHubState(JSON.parse(fixture));
   const state = readHubState(JSON.parse(layoutFile));
   if (!options["no-build"]) {
-    if (!existsSync(path.join(ROOT, "src/licenses.json"))) {
-      execFileSync(process.execPath, ["getLicenses.mjs"], { cwd: ROOT, stdio: "inherit" });
+    if (!existsSync(path.join(appRoot, "src/licenses.json"))) {
+      execFileSync(process.execPath, ["getLicenses.mjs"], { cwd: appRoot, stdio: "inherit" });
     }
-    execFileSync("npm", ["run", "compile"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] });
+    execFileSync("npm", ["run", "compile"], { cwd: appRoot, stdio: ["ignore", "ignore", "inherit"] });
   }
-  if (!existsSync(path.join(ROOT, "bundles/main.js")))
+  if (["main.js", "hub.js"].some((file) => !existsSync(path.join(appRoot, "bundles", file))))
     throw new Error("Missing desktop bundles. Run without --no-build.");
 
+  if (options.app) {
+    const relativeBinary = (await readFile(path.join(appElectron, "path.txt"), "utf8")).trim();
+    executablePath = path.join(appElectron, "dist", relativeBinary);
+  }
   const findings = [];
   const { scenarios, tabs, tracksideControl } = await plan(state, template, requested, findings);
   const report = {
     schemaVersion: 1,
     startedAt: new Date().toISOString(),
-    revision: execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim(),
+    revision: execFileSync("git", ["rev-parse", "HEAD"], { cwd: appRoot, encoding: "utf8" }).trim(),
     appChanges: execFileSync(
       "git",
       ["status", "--porcelain", "--", "src", "www", "bundledAssets", "rolldown.config.mjs"],
       {
-        cwd: ROOT,
+        cwd: appRoot,
         encoding: "utf8"
       }
     ).trim(),
@@ -698,11 +992,12 @@ async function main() {
       arch: process.arch
     },
     config,
-    electron: JSON.parse(await readFile(path.join(ROOT, "node_modules/electron/package.json"), "utf8")).version,
+    electron: JSON.parse(await readFile(path.join(appElectron, "package.json"), "utf8")).version,
     layout: options.state ?? DEFAULT_STATE,
     layoutHash: createHash("sha256").update(layoutFile).digest("hex"),
     hubSize: HUB_SIZE,
     mockArgs,
+    ...(requested.includes("scrub") ? { scrubMockArgs: ["--run-age", String(SCRUB_RUN_AGE)] } : {}),
     tabs,
     tracksideControl,
     findings,
@@ -718,13 +1013,17 @@ async function main() {
     for (const group of groups) {
       const [first] = group;
       const findings = [];
-      await withMock(first.live, mockArgs, (address) =>
-        withApp(first.states, findings, async (app, hubs) => {
+      const scrub = first.id === "scrub";
+      const args = scrub ? [...mockArgs, ...report.scrubMockArgs] : mockArgs;
+      await withMock(first.live, args, (address) =>
+        withApp(first.states, findings, async (app, hubs, launchMs) => {
           const windows = await prepare(app, hubs, first, address);
           for (const scenario of group) {
             console.error(`[perf] ${repeat + 1}/${config.repeats} ${scenario.id} (${scenario.label})`);
             if (scenario !== first) await selectTab(hubs[0], scenario.uuid);
-            const metrics = await measure(app, windows, address, config);
+            const metrics = scrub
+              ? await measureScrub(app, windows, config, launchMs)
+              : await measure(app, windows, address, config);
             byId.get(scenario.id).runs.push({ ...metrics, findings: findings.splice(0) });
           }
         })

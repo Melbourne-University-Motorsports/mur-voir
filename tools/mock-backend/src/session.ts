@@ -13,6 +13,7 @@ import type {
   CatalogueRemoveOp,
   CatalogueUpsertOp,
   CoreServerOp,
+  CurrentRun,
   ErrorOp,
   SamplesOp,
   SubscriptionAckOp,
@@ -206,6 +207,10 @@ export class Session implements BackendListener {
       }
     }
     this.send(op);
+  }
+
+  onCurrentRun(current_run: CurrentRun): void {
+    if (this.helloed) this.send({ op: "current_run", current_run });
   }
 
   onAvailability(op: AvailabilityOp): void {

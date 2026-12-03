@@ -10,7 +10,7 @@ import { ChannelProfile, channelProfile } from "../display/ChannelProfile";
 import { Pose2d, Translation2d } from "../geometry";
 import { Units } from "../units";
 import { arraysEqual, checkArrayType } from "../util";
-import LogField from "./LogField";
+import LogField, { type RangeEndpoints } from "./LogField";
 import LogFieldTree from "./LogFieldTree";
 import { PHOTON_PREFIX, STRUCT_PREFIX, applyKeyPrefix, getSchemaType, splitLogKey } from "./LogKeyUtils";
 import { TYPE_KEY } from "./LogUtil";
@@ -65,6 +65,7 @@ export default class Log {
   private generatedParents: Set<string> = new Set(); // Children of these fields are generated
   private timestampRange: [number, number] | null = null;
   private timestampZero: number | null = null;
+  private rangeFloor: number | null = null;
   private enableTimestampSetCache: boolean;
   private timestampSetCache: { [id: string]: { keys: string[]; timestamps: number[]; sourceCounts: number[] } } = {};
   private changedFields: Set<string> = new Set();
@@ -153,16 +154,18 @@ export default class Log {
 
   /** Clears all data before the provided timestamp. */
   clearBeforeTime(timestamp: number, updateZero = true, skipBounded = false) {
+    // A known run start keeps the timeline reaching back to it, however much data is trimmed.
+    const rangeStart = this.rangeFloor === null ? timestamp : Math.min(timestamp, this.rangeFloor);
     if (this.timestampRange === null) {
-      this.timestampRange = [timestamp, timestamp];
-    } else if (this.timestampRange[0] < timestamp) {
-      this.timestampRange[0] = timestamp;
+      this.timestampRange = [rangeStart, rangeStart];
+    } else if (this.timestampRange[0] < rangeStart) {
+      this.timestampRange[0] = rangeStart;
       if (this.timestampRange[1] < this.timestampRange[0]) {
         this.timestampRange[1] = this.timestampRange[0];
       }
     }
-    if (updateZero && (this.timestampZero === null || this.timestampZero < timestamp)) {
-      this.timestampZero = timestamp;
+    if (updateZero && (this.timestampZero === null || this.timestampZero < rangeStart)) {
+      this.timestampZero = rangeStart;
     }
     Object.values(this.timestampSetCache).forEach((cache) => {
       let removed = 0;
@@ -201,6 +204,60 @@ export default class Log {
     }
     if (changed) this.timestampSetCache = {};
     if (seconds !== undefined && seconds !== -1) this.clearBeforeTime(Math.max(0, time - seconds), false, true);
+  }
+
+  /**
+   * Fixes the timeline start at a known run start: the range and timestampZero reach it now, and trimming
+   * (clearBeforeTime, discardLiveData) never moves them past it. Pass null to remove the floor.
+   */
+  setRunStart(seconds: number | null) {
+    this.rangeFloor = seconds;
+    if (seconds !== null) this.updateRangeWithTimestamp(seconds);
+  }
+
+  /**
+   * Replaces the samples in [start, end] of every field at or under `keys` with the samples of `source` in
+   * that range (an empty source clears the range). Each field is rewritten in one pass. Fields only present in
+   * `source` are created with its type and metadata. The timeline range never shrinks.
+   */
+  replaceRange(source: Log, start: number, end: number, keys: string[], endpoints: RangeEndpoints = {}) {
+    if (!(end >= start)) return;
+    const wanted = new Set(keys);
+    const underKeys = (fieldKey: string) => {
+      for (let key = fieldKey; ; key = key.slice(0, key.lastIndexOf("/"))) {
+        if (wanted.has(key)) return true;
+        if (!key.includes("/")) return false;
+      }
+    };
+    const targets = new Set<string>();
+    for (const key in this.fields) if (underKeys(key)) targets.add(key);
+    for (const key in source.fields) if (underKeys(key)) targets.add(key);
+
+    let changed = false;
+    for (const key of targets) {
+      const sourceField = source.fields[key] ?? null;
+      if (!(key in this.fields)) {
+        if (sourceField === null) continue;
+        this.createBlankField(key, sourceField.getType());
+        if (sourceField.structuredType !== null) this.setStructuredType(key, sourceField.structuredType);
+        if (sourceField.wpilibType !== null) this.setWpilibType(key, sourceField.wpilibType);
+        if (sourceField.metadataString !== "") this.setMetadataString(key, sourceField.metadataString);
+        if (source.isGeneratedParent(key)) this.setGeneratedParent(key);
+      }
+      const field = this.fields[key];
+      if (!field.replaceRange(sourceField, start, end, endpoints)) continue;
+      changed = true;
+      this.changedFields.add(key);
+      this.historyVersions.set(key, this.getHistoryVersion(key) + 1);
+      const last = field.getTimestamp(field.getTimestampCount() - 1);
+      if (last !== undefined) this.historyEnds.set(key, last);
+      else this.historyEnds.delete(key);
+      if (sourceField !== null && last !== undefined) {
+        this.updateRangeWithTimestamp(field.getTimestamp(0)!);
+        this.updateRangeWithTimestamp(last);
+      }
+    }
+    if (changed) this.timestampSetCache = {};
   }
 
   /** Adjusts the timestamp range based on a known timestamp. */

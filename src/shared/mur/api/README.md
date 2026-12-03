@@ -14,8 +14,8 @@ Public builds need no upstream checkout.
 
 Review schema/hash/pin changes together; the offline check detects accidental drift,
 not a malicious edit of both schema and manifest. Run the upstream comparison when updating the pin. The current pin is mur-msgs
-release tag `v0.2.1`, commit `9e545028194f25f459ba7b42500b0b14e653c178`. It adds the optional
-`ProducerSampleBatch` definition for the car-to-base path; the dashboard's wire types are unchanged.
+`v3.0.0` at commit `8595d0541e5d0db20eadc5ecdc83c76849a2f1c3`. It adds
+`CurrentRun`, the `current_run` op and field, and multi-path `HistoryBatchResponse` for whole-run history.
 
 `../contract.ts` contains runtime helpers. Its exported wire types come entirely
 from the generated file; no application code needs to import the mock backend.
