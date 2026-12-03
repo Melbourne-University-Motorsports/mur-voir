@@ -672,25 +672,38 @@ export default class LineGraphController implements TabController {
     const mobile = isMobileLayout();
     const edge = Math.max(timeRange[1], logRange[1]);
     const gapsByKey = new Map<string, ReturnType<TraceGapCache["update"]>>();
-    const gapState = [...leftSources, ...rightSources].map(({ logKey, type }) => {
-      const field = log.getField(logKey);
-      if (type === "points" || field === null) return undefined;
-      let stats = this.periodStats.get(field);
-      if (!stats) this.periodStats.set(field, (stats = new TraceGapCache()));
-      const freshness = window.liveStatus?.getFieldFreshness(logKey);
-      const gaps = stats.update(
-        log,
-        logKey,
-        edge,
-        freshness === "stale" || freshness === "offline",
-        window.liveStatus?.getTraceCoverage?.(logKey) ?? null
-      );
-      gapsByKey.set(logKey, gaps);
-      return gaps;
-    });
+    const numericSources = [...leftSources, ...rightSources];
+    const getGaps = () =>
+      numericSources.map(({ logKey, type }) => {
+        const field = log.getField(logKey);
+        if (type === "points" || field === null) return undefined;
+        let stats = this.periodStats.get(field);
+        if (!stats) this.periodStats.set(field, (stats = new TraceGapCache()));
+        const freshness = window.liveStatus?.getFieldFreshness(logKey);
+        const gaps = stats.update(
+          log,
+          logKey,
+          edge,
+          freshness === "stale" || freshness === "offline",
+          window.liveStatus?.getTraceCoverage?.(logKey) ?? null
+        );
+        gapsByKey.set(logKey, gaps);
+        return gaps;
+      });
     const loadingFields = window.getLoadingFields();
-    const visibleNumericSources = [...leftSources, ...rightSources].filter((source) => source.visible);
+    const visibleNumericSources = numericSources.filter((source) => source.visible);
     const stillLoading = visibleNumericSources.some(({ logKey }) => loadingFields.has(logKey));
+    // A recorded viewport does not need a redraw when a live batch only appends outside it.
+    const recordedViewport =
+      this.lapMode === "time" &&
+      !this.showRobotMode &&
+      akitTimestampField === undefined &&
+      this.leftFilter === LineGraphFilter.None &&
+      this.rightFilter === LineGraphFilter.None &&
+      selectionMode !== SelectionMode.Locked &&
+      timeRange[1] < logRange[1] - 2 &&
+      visibleNumericSources.some(({ logKey }) => window.liveStatus?.getTraceCoverage?.(logKey) != null);
+    const gapState = recordedViewport ? null : getGaps();
     // Lap overlays and robot mode also depend on their own timeline inputs.
     let cacheKey: string | undefined;
     if (this.lapMode === "time" && !this.showRobotMode) {
@@ -711,7 +724,19 @@ export default class LineGraphController implements TabController {
         if (!field) return null;
         let id = this.fieldIds.get(field);
         if (id === undefined) this.fieldIds.set(field, (id = ++this.nextFieldId));
-        return [id, field.getDataVersion(), field.getDiscardVersion()];
+        const last = field.getTimestamp(field.getTimestampCount() - 1) ?? -Infinity;
+        if (!recordedViewport || last <= timeRange[1]) {
+          return [id, field.getDataVersion(), field.getDiscardVersion()];
+        }
+        const coverage = window.liveStatus?.getTraceCoverage?.(key);
+        const visibleCoverage = coverage
+          ?.filter(({ start, end }) => start <= timeRange[1] && end >= timeRange[0])
+          .map(({ start, end, resolution }) => [
+            Math.max(start, timeRange[0]),
+            Math.min(end, timeRange[1]),
+            resolution
+          ]);
+        return [id, log.getHistoryVersion(key), field.getDiscardVersion(), visibleCoverage];
       });
       cacheKey = JSON.stringify([
         timeRange,
@@ -747,6 +772,7 @@ export default class LineGraphController implements TabController {
         return (cached.command = { ...command, selectionMode, selectedTime, hoveredTime, grabZoomRange });
       }
     }
+    if (recordedViewport) getGaps();
 
     const leftDataRange: [number, number] = [Infinity, -Infinity];
     const rightDataRange: [number, number] = [Infinity, -Infinity];
