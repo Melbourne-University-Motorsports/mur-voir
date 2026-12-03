@@ -15,6 +15,7 @@ import type {
   CatalogueRemoveOp,
   CatalogueSnapshotBody,
   CatalogueUpsertOp,
+  CurrentRun,
   HistoryResponse,
   IngressLink,
   SignalDescriptor,
@@ -75,12 +76,6 @@ export const DEFAULT_OPTIONS: BackendOptions = {
 export const STALE_TEST = { period: 60, on: 30, offlineAfter: 4 };
 /** catalogue-churn schedule (sim seconds): register at cycle start, remove after LIFE. */
 export const CHURN = { period: 40, start: 10, life: 20 };
-
-export interface CurrentRun {
-  name: string;
-  start_ns: string;
-  stored_to_ns: string | null;
-}
 
 /** Anything that wants backend events (a WebSocket session). */
 export interface BackendListener {
@@ -302,7 +297,7 @@ export class MockBackend {
     }
   }
 
-  snapshot(): CatalogueSnapshotBody & { current_run?: CurrentRun } {
+  snapshot(): CatalogueSnapshotBody {
     return {
       api_version: API_VERSION,
       catalogue_epoch: this.epoch,
