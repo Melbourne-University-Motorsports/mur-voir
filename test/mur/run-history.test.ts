@@ -10,6 +10,7 @@ import test, { type TestContext } from "node:test";
 import MURSource from "../../src/hub/dataSources/mur/MURSource";
 import Log from "../../src/shared/log/Log";
 import type { CurrentRun, SignalDescriptor } from "../../src/shared/mur/contract";
+import { SelectionMode } from "../../src/shared/Selection";
 
 const baseNs = 1796184202000000000n;
 const ns = (seconds: number) => (baseNs + BigInt(seconds) * 1000000000n).toString();
@@ -37,12 +38,19 @@ function fixture(t: TestContext, initialRun: CurrentRun | null = run) {
   source.send = () => {};
   let visible: [number, number] = [3600, 8600];
   let maxZoom = true;
+  let mode = SelectionMode.Locked;
+  let selected: number | null = null;
   const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: {
       innerWidth: 400,
-      selection: { getTimelineRange: () => visible, getTimelineIsMaxZoom: () => maxZoom },
+      selection: {
+        getTimelineRange: () => visible,
+        getTimelineIsMaxZoom: () => maxZoom,
+        getMode: () => mode,
+        getSelectedTime: () => selected
+      },
       tabs: { getActiveFields: () => paths.map((path) => "/" + path), getVisibleTabsKey: () => "" },
       sidebar: { getActiveFields: () => [] },
       preferences: { liveDiscard: 1200 }
@@ -93,6 +101,12 @@ function fixture(t: TestContext, initialRun: CurrentRun | null = run) {
     view(range: [number, number]) {
       visible = range;
       maxZoom = false;
+      mode = SelectionMode.Static;
+      tick(0);
+    },
+    scrub(time: number) {
+      selected = time;
+      mode = SelectionMode.Static;
       tick(0);
     },
     live(seconds: number) {
@@ -153,6 +167,24 @@ test("initial history stays single-path and a settled scrub batches and refines 
   tick(1250);
   assert.ok(source.log.getNumber("/nested/b", 3640, 3642).timestamps.includes(3641));
   assert.equal(queries.length, 4);
+});
+
+test("scrubbing the playhead in the initial whole-run view is enough to load older data", async (t) => {
+  const { tick, settle, scrub, live } = fixture(t);
+  const fetch = t.mock.method(globalThis, "fetch", async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ samples: [], results: [], current_run: run })
+  }));
+  tick(0);
+  live(5000);
+  await settle();
+  tick(500);
+  assert.equal(fetch.mock.callCount(), 2);
+  scrub(3650);
+  tick(200);
+  await settle();
+  assert.equal(fetch.mock.callCount(), 3);
 });
 
 test("an empty range beyond the store watermark retries after the watermark advances", async (t) => {

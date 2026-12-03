@@ -56,14 +56,6 @@ test("the live stream extends the last full-rate range in place", () => {
   assert.ok(ranges.get("a")[0].end > 19.8);
 });
 
-test("getCoarse lists only downsampled ranges", () => {
-  const ranges = new LoadedRanges();
-  ranges.add("a", 0, 10, 0);
-  assert.equal(ranges.getCoarse("a"), null);
-  ranges.add("a", 10, 20, 1.8);
-  assert.deepEqual(ranges.getCoarse("a"), [{ start: 10, end: 20, resolution: 1.8 }]);
-});
-
 const base: PlanInput = { visible: [1000, 1100], pixelWidth: 400, paths: ["a"], runStart: 0, liveEdge: 1800 };
 
 test("an unloaded visible range plans one padded request sized to about 2 points per pixel", () => {
@@ -120,6 +112,17 @@ test("paths are merged into one request over the union of their missing stretche
   assert.deepEqual(request.paths, ["a", "b"]);
 });
 
+test("a batch reply changes only holes and coarser intervals, preserving finer boundary samples", () => {
+  const ranges = new LoadedRanges();
+  ranges.add("a", 1, 2, 0);
+  ranges.add("a", 3, 4, 2);
+  ranges.add("a", 5, 6, 1);
+  assert.deepEqual(ranges.getReplaceable("a", 0, 5, 1), [
+    { start: 0, end: 1, excludeStart: false, excludeEnd: true },
+    { start: 2, end: 5, excludeStart: true, excludeEnd: true }
+  ]);
+});
+
 test("the request is clamped to the run start and the live edge, and padding alone does not trigger", () => {
   const ranges = new LoadedRanges();
   const request = planRequest(ranges, { ...base, visible: [10, 110], runStart: 0, liveEdge: 120 })!;
@@ -151,8 +154,8 @@ test("discard with a run keeps the live window and the visible range, evicts the
   const plan = planDiscard({ ranges, runStart: 100, liveEdge: 3000, liveDiscard: 1200, visible: [500, 600] });
   assert.equal(plan.clearBefore, 100);
   assert.deepEqual(plan.evict, [
-    { start: 100, end: 450, paths: ["a", "b"] },
-    { start: 650, end: 1800, paths: ["a", "b"] }
+    { start: 100, end: 450, excludeEnd: true, paths: ["a", "b"] },
+    { start: 650, end: 1800, excludeStart: true, excludeEnd: true, paths: ["a", "b"] }
   ]);
   // scrolling elsewhere keeps the new place and evicts the old one
   const second = planDiscard({ ranges, runStart: 100, liveEdge: 3000, liveDiscard: 1200, visible: [1000, 1100] });
@@ -163,6 +166,15 @@ test("discard with a run keeps the live window and the visible range, evicts the
       [1150, 1800]
     ]
   );
+});
+
+test("discard evicts short cached views once they are fully offscreen", () => {
+  const ranges = new LoadedRanges();
+  ranges.add("a", 20, 80, 0);
+  ranges.add("a", 120, 180, 0);
+  assert.deepEqual(planDiscard({ ranges, runStart: 0, liveEdge: 3000, liveDiscard: 1200, visible: [135, 165] }).evict, [
+    { start: 20, end: 80, paths: ["a"] }
+  ]);
 });
 
 test("discard keeps everything inside the run with liveDiscard -1 and ignores slivers", () => {

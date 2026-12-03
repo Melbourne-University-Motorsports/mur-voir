@@ -10,7 +10,7 @@ import { ChannelProfile, channelProfile } from "../display/ChannelProfile";
 import { Pose2d, Translation2d } from "../geometry";
 import { Units } from "../units";
 import { arraysEqual, checkArrayType } from "../util";
-import LogField from "./LogField";
+import LogField, { type RangeEndpoints } from "./LogField";
 import LogFieldTree from "./LogFieldTree";
 import { PHOTON_PREFIX, STRUCT_PREFIX, applyKeyPrefix, getSchemaType, splitLogKey } from "./LogKeyUtils";
 import { TYPE_KEY } from "./LogUtil";
@@ -220,7 +220,7 @@ export default class Log {
    * that range (an empty source clears the range). Each field is rewritten in one pass. Fields only present in
    * `source` are created with its type and metadata. The timeline range never shrinks.
    */
-  replaceRange(source: Log, start: number, end: number, keys: string[]) {
+  replaceRange(source: Log, start: number, end: number, keys: string[], endpoints: RangeEndpoints = {}) {
     if (!(end >= start)) return;
     const wanted = new Set(keys);
     const underKeys = (fieldKey: string) => {
@@ -245,20 +245,16 @@ export default class Log {
         if (source.isGeneratedParent(key)) this.setGeneratedParent(key);
       }
       const field = this.fields[key];
-      if (!field.replaceRange(sourceField, start, end)) continue;
+      if (!field.replaceRange(sourceField, start, end, endpoints)) continue;
       changed = true;
       this.changedFields.add(key);
       this.historyVersions.set(key, this.getHistoryVersion(key) + 1);
       const last = field.getTimestamp(field.getTimestampCount() - 1);
       if (last !== undefined) this.historyEnds.set(key, last);
       else this.historyEnds.delete(key);
-      if (sourceField !== null && field.getTimestampCount() > 0) {
-        // Grow the range for new samples only; it never shrinks here.
-        const added = field.getRange(start, end).timestamps;
-        if (added.length > 0) {
-          this.updateRangeWithTimestamp(Math.max(start, added[0]));
-          this.updateRangeWithTimestamp(Math.min(end, added[added.length - 1]));
-        }
+      if (sourceField !== null && last !== undefined) {
+        this.updateRangeWithTimestamp(field.getTimestamp(0)!);
+        this.updateRangeWithTimestamp(last);
       }
     }
     if (changed) this.timestampSetCache = {};

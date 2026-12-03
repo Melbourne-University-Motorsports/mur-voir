@@ -201,10 +201,20 @@ async function withMock(live, mockArgs, run) {
   }
 }
 
-async function connect(page, address) {
+async function connect(page, address, observeDraw) {
   await page.evaluate(() => window.messagePort.onmessage({ data: { name: "show-connect-dialog" } }));
   await page.locator(".connect-source").selectOption("mur");
   await page.locator(".connect-address").fill(address);
+  if (observeDraw) {
+    await page.evaluate(() => {
+      document
+        .querySelector(".connect-confirm")
+        .addEventListener("click", () => (window.perfScrub.connect = performance.timeOrigin + performance.now()), {
+          capture: true,
+          once: true
+        });
+    });
+  }
   await page.locator(".connect-confirm").click();
   await page.locator(".connect-dialog-backdrop").waitFor({ state: "hidden" });
   await page.waitForFunction(
@@ -235,7 +245,7 @@ async function prepare(app, hubs, scenario, address) {
     })
   );
   if (scenario.id === "scrub") await observeGraph(hubs[0]);
-  if (address) await Promise.all(hubs.map((hub) => connect(hub, address)));
+  if (address) await Promise.all(hubs.map((hub) => connect(hub, address, scenario.id === "scrub")));
   if (scenario.id === "satellite") {
     await hubs[0].evaluate(() => window.tabs.newSatellite());
     const [page] = await waitForWindows(app, "satellite", 1);
@@ -448,11 +458,16 @@ async function observeGraph(page) {
     const context = canvas.getContext("2d");
     const render = renderer.render;
     const stroke = context.stroke;
-    const probe = { first: null, stop: null };
+    const probe = { first: null, connect: null, stop: null, motion: null, motionDrawMs: [] };
     window.perfScrub = probe;
     renderer.render = function (command) {
       if (probe.first !== null && (!probe.stop || probe.stop.drawnMs !== null)) {
-        return render.call(this, command);
+        const result = render.call(this, command);
+        if (probe.motion !== null) {
+          probe.motionDrawMs.push(performance.now() - probe.motion);
+          probe.motion = null;
+        }
+        return result;
       }
       const colors = new Set();
       context.stroke = function (...args) {
@@ -483,15 +498,17 @@ async function observeGraph(page) {
   });
 }
 
-async function setScrubRange(page, from, to, stop) {
+async function setScrubRange(page, from, to, stop, measureMotion = false) {
   return page.evaluate(
-    ({ from, to, stop }) => {
+    ({ from, to, stop, measureMotion }) => {
       const selection = window.selection;
+      if (measureMotion) window.perfScrub.motion = performance.now();
       selection.unlock();
       selection.setSelectedTime((from + to) / 2);
       selection.setTimelineRange([from, to], false);
       const actual = selection.getTimelineRange();
       if (stop) {
+        window.perfScrub.motion = null;
         const middle = (actual[0] + actual[1]) / 2;
         const halfProbe = Math.max(1, (actual[1] - actual[0]) * 0.02);
         const target = [Math.max(actual[0], middle - halfProbe), Math.min(actual[1], middle + halfProbe)];
@@ -499,15 +516,18 @@ async function setScrubRange(page, from, to, stop) {
       }
       return actual;
     },
-    { from, to, stop }
+    { from, to, stop, measureMotion }
   );
 }
 
-async function measureScrub(app, windows, address, config, launchMs) {
+async function measureScrub(app, windows, config, launchMs) {
   const [hub] = windows;
   const { page, cdp, pid } = hub;
   await page.waitForFunction(() => window.perfScrub.first !== null, null, { polling: 50 });
-  const launchToDrawMs = (await page.evaluate(() => window.perfScrub.first)) - launchMs;
+  const { first, connect } = await page.evaluate(() => window.perfScrub);
+  if (connect === null || first < connect) throw new Error("The graph drew data before connect was recorded");
+  const launchToDrawMs = first - launchMs;
+  const connectToDrawMs = first - connect;
   await delay(config.warmup * 1000);
   const available = await page.evaluate(() => window.log.getTimestampRange());
   const edge = await page.evaluate(() => window.selection.getCurrentLiveTime());
@@ -537,7 +557,7 @@ async function measureScrub(app, windows, address, config, launchMs) {
         await visit(`back${step / 6}`, from, from + width);
         samples.push(await processSample(app));
       } else {
-        await setScrubRange(page, from, from + width, false);
+        await setScrubRange(page, from, from + width, false, true);
         await delay(45);
       }
     }
@@ -548,6 +568,7 @@ async function measureScrub(app, windows, address, config, launchMs) {
     samples.push(await processSample(app));
     after = await snapshot(hub, true);
   });
+  const motionDrawMs = (await page.evaluate(() => window.perfScrub.motionDrawMs)).sort((a, b) => a - b);
   // Use a fresh, narrower historical viewport to exercise returning while a range is in flight.
   const historicalRange = /\/api\/v1\/history\?.*\bpaths=/;
   let markRequest;
@@ -591,15 +612,34 @@ async function measureScrub(app, windows, address, config, launchMs) {
   await page.unrouteAll({ behavior: "ignoreErrors" });
   const cpu = processMetrics(samples);
   const liveCpu = processMetrics([liveStart, liveEnd]).pids[pid].coreCPUPercent;
+  const afterReturnHeapBytes = (await cdpMetrics(cdp)).JSHeapUsedSize;
+  async function retainedHeap() {
+    await cdp.send("HeapProfiler.collectGarbage");
+    return (await cdpMetrics(cdp)).JSHeapUsedSize;
+  }
+  const retainedHeapBytes = [await retainedHeap()];
+  for (let pass = 0; pass < 2; pass++) {
+    for (let index = 0; index < 6; index++) {
+      // Visit different detail windows in each pass so the cache has to evict old data.
+      const start = old + ((edge - width - old) * (index + pass / 2)) / 6;
+      await setScrubRange(page, start, start + width, false);
+      await delay(500);
+    }
+    retainedHeapBytes.push(await retainedHeap());
+  }
   return {
     cpu,
     windows: { [hub.id]: { pid, cpu: cpu.pids[pid], ...windowMetrics(before, after), trace } },
     scrub: {
       launchToDrawMs,
+      connectToDrawMs,
+      motionDrawCount: motionDrawMs.length,
+      motionDrawP95Ms: motionDrawMs[Math.ceil(motionDrawMs.length * 0.95) - 1] ?? null,
       available,
       stops,
       afterWholeRunHeapBytes,
-      afterReturnHeapBytes: (await cdpMetrics(cdp)).JSHeapUsedSize,
+      afterReturnHeapBytes,
+      retainedHeapBytes,
       liveReturnCpuPercent: liveCpu,
       liveReturnHistoryOverlapMs: overlapMs
     }
@@ -821,12 +861,20 @@ function printTable(results, format = (scenario, key, digits) => range(scenario.
     header(["Scrub probe", "Value"]);
     for (const [label, key, digits] of [
       ["Launch to first graph stroke, ms", "launchToDrawMs"],
+      ["Connect to first graph stroke, ms", "connectToDrawMs"],
+      ["Draws during 25 moving steps", "motionDrawCount", 0],
+      ["Motion to draw p95, ms", "motionDrawP95Ms"],
       ...["back1", "back2", "back3", "back4", "back5", "wholeRun", "oldTenSeconds"].map((stop) => [
         `${stop} data draw, ms`,
         `stops.${stop}.drawnMs`
       ]),
       ["Heap after whole run, bytes", "afterWholeRunHeapBytes", 0],
       ["Heap after return, bytes", "afterReturnHeapBytes", 0],
+      ...["return to live", "revisit 1", "revisit 2"].map((label, index) => [
+        `Retained heap after ${label}, bytes`,
+        `retainedHeapBytes.${index}`,
+        0
+      ]),
       ["Live return CPU, % of one core", "liveReturnCpuPercent"],
       ["History request overlap on live return, ms", "liveReturnHistoryOverlapMs"]
     ]) {
@@ -958,7 +1006,7 @@ async function main() {
             console.error(`[perf] ${repeat + 1}/${config.repeats} ${scenario.id} (${scenario.label})`);
             if (scenario !== first) await selectTab(hubs[0], scenario.uuid);
             const metrics = scrub
-              ? await measureScrub(app, windows, address, config, launchMs)
+              ? await measureScrub(app, windows, config, launchMs)
               : await measure(app, windows, address, config);
             byId.get(scenario.id).runs.push({ ...metrics, findings: findings.splice(0) });
           }

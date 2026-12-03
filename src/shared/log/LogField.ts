@@ -19,6 +19,8 @@ import {
   LogValueSetStringArray
 } from "./LogValueSets";
 
+export type RangeEndpoints = { excludeStart?: boolean; excludeEnd?: boolean };
+
 /** A full log field that contains data. */
 export default class LogField {
   private type: LoggableType;
@@ -119,9 +121,9 @@ export default class LogField {
    * meaning: the value before `start` is unchanged, and a first new sample equal to it is coalesced away.
    * Returns whether anything changed. Number arrivals are replaced over the same range.
    */
-  replaceRange(source: LogField | null, start: number, end: number): boolean {
-    if (source === this || (source !== null && source.type !== this.type)) source = null;
-    let changed = this.replaceOwnRange(source, start, end);
+  replaceRange(source: LogField | null, start: number, end: number, endpoints: RangeEndpoints): boolean {
+    if (source === this || (source !== null && source.type !== this.type)) return false;
+    let changed = this.replaceOwnRange(source, start, end, endpoints);
     const sourceArrivals = source?.numberArrivals?.field ?? null;
     if (this.numberArrivals || sourceArrivals) {
       if (!this.numberArrivals && sourceArrivals) {
@@ -129,7 +131,7 @@ export default class LogField {
         field.retainAllSamples();
         this.numberArrivals = { field, historyVersion: 0 };
       }
-      if (this.numberArrivals!.field.replaceOwnRange(sourceArrivals, start, end)) {
+      if (this.numberArrivals!.field.replaceOwnRange(sourceArrivals, start, end, endpoints)) {
         this.numberArrivals!.historyVersion++;
         changed = true;
       }
@@ -137,8 +139,9 @@ export default class LogField {
     return changed;
   }
 
-  private replaceOwnRange(source: LogField | null, start: number, end: number): boolean {
-    if (!(end >= start)) return false;
+  private replaceOwnRange(source: LogField | null, start: number, end: number, endpoints: RangeEndpoints): boolean {
+    const { excludeStart, excludeEnd } = endpoints;
+    if (!(end >= start) || (end === start && (excludeStart || excludeEnd))) return false;
     this.compactDiscarded();
     const timestamps = this.data.timestamps;
     const values = this.data.values;
@@ -146,13 +149,13 @@ export default class LogField {
       const index = field.findTimestampIndex(boundary, inclusive);
       return index === -1 ? field.data.timestamps.length : index;
     };
-    const lo = absolute(this, start, true);
-    const hi = absolute(this, end, false);
+    const lo = absolute(this, start, !excludeStart);
+    const hi = absolute(this, end, !!excludeEnd);
     let newStart = 0;
     let newEnd = 0;
     if (source !== null) {
-      newStart = absolute(source, start, true);
-      newEnd = absolute(source, end, false);
+      newStart = absolute(source, start, !excludeStart);
+      newEnd = absolute(source, end, !!excludeEnd);
       // Bounded histories refuse samples older than their discard time, like putData.
       while (newStart < newEnd && source.data.timestamps[newStart] < this.discardTimestamp) newStart++;
       const childLog = this.retainSamples || isChildLog(this.wpilibType, this.structuredType);
@@ -166,13 +169,29 @@ export default class LogField {
       }
     }
     const removed = hi - lo;
-    const added = newEnd - newStart;
+    let added = newEnd - newStart;
     if (removed === 0 && added === 0) return false;
 
+    // A repeated reading may survive in the arrivals after its compressed value was replaced.
+    const arrivals = this.numberArrivals?.field;
+    const rightTime = arrivals?.data.timestamps[absolute(arrivals, end, !!excludeEnd)];
+    const oldRightValue = rightTime === undefined ? undefined : this.getNumberAt(rightTime);
+    const newRightValue = added > 0 ? source!.data.values[newEnd - 1] : values[lo - 1];
+    const restoreRight =
+      rightTime !== undefined &&
+      (timestamps[hi] === undefined || rightTime < timestamps[hi]) &&
+      oldRightValue !== undefined &&
+      !logValuesEqual(this.type, oldRightValue, newRightValue);
+    if (restoreRight) added++;
+
     if (removed === added) {
-      for (let i = 0; i < added; i++) {
-        timestamps[lo + i] = source!.data.timestamps[newStart + i];
-        values[lo + i] = source!.data.values[newStart + i];
+      for (let i = newStart; i < newEnd; i++) {
+        timestamps[lo + i - newStart] = source!.data.timestamps[i];
+        values[lo + i - newStart] = source!.data.values[i];
+      }
+      if (restoreRight) {
+        timestamps[lo + added - 1] = rightTime;
+        values[lo + added - 1] = oldRightValue;
       }
     } else {
       const tailTimestamps = timestamps.slice(hi);
@@ -182,6 +201,10 @@ export default class LogField {
       for (let i = newStart; i < newEnd; i++) {
         timestamps.push(source!.data.timestamps[i]);
         values.push(source!.data.values[i]);
+      }
+      if (restoreRight) {
+        timestamps.push(rightTime);
+        values.push(oldRightValue);
       }
       for (let i = 0; i < tailTimestamps.length; i++) {
         timestamps.push(tailTimestamps[i]);

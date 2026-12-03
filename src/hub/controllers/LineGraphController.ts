@@ -683,7 +683,7 @@ export default class LineGraphController implements TabController {
         logKey,
         edge,
         freshness === "stale" || freshness === "offline",
-        window.liveStatus?.getCoarseRanges?.(logKey) ?? null
+        window.liveStatus?.getTraceCoverage?.(logKey) ?? null
       );
       gapsByKey.set(logKey, gaps);
       return gaps;

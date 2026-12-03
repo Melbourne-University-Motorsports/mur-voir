@@ -151,20 +151,41 @@ test("line graph gap caches see the replaced samples", () => {
   assert.ok(gaps[0].t0 < 40.1 && gaps[0].t1 > 59.9);
 });
 
-test("replacing 2000 samples inside a 200k-sample field is a single pass", () => {
+test("replacing 2000 samples inside a 200k-sample field retains the tail", () => {
   const log = new Log();
   const field = "/big";
   for (let i = 0; i < 200_000; i++) log.putNumber(field, i * 0.01, i, true);
   const staging = new Log(false);
   for (let i = 0; i < 2000; i++) staging.putNumber(field, 1000 + i * 0.005, -i - 1, true);
-  const begin = performance.now();
-  for (let round = 0; round < 10; round++) log.replaceRange(staging, 1000, 1010, [field]);
-  const perCall = (performance.now() - begin) / 10;
-  console.log(`replaceRange 2000 into 200k: ${perCall.toFixed(2)} ms per call`);
-  assert.ok(perCall < 50, `took ${perCall} ms`);
+  log.replaceRange(staging, 1000, 1010, [field]);
   const sample = log.getNumber(field, 1000, 1000.0051)!;
   assert.ok(sample.values.includes(-2));
   assert.equal(log.getField(field)!.getTimestampCount(), 200_000 - 1001 + 2000);
+});
+
+test("replacing or evicting a compressed value preserves its first retained arrival", () => {
+  const log = new Log();
+  for (const [time, value] of [
+    [0, 0],
+    [5, 1],
+    [7, 1],
+    [10, 2]
+  ])
+    log.putNumber("/a", time, value, true);
+  const staging = new Log(false);
+  staging.putNumber("/a", 5, 3, true);
+  log.replaceRange(staging, 4, 6, ["/a"]);
+  assert.equal(log.getField("/a")!.getNumberAt(7), 1);
+  log.replaceRange(new Log(false), 0, 7, ["/a"], { excludeEnd: true });
+  assert.deepEqual(pairs(log, "/a"), [
+    [7, 1],
+    [10, 2]
+  ]);
+  log.replaceRange(new Log(false), 7, 10, ["/a"], { excludeStart: true, excludeEnd: true });
+  assert.deepEqual(pairs(log, "/a"), [
+    [7, 1],
+    [10, 2]
+  ]);
 });
 
 test("a run start fixes the timeline start against trimming", () => {

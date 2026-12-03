@@ -30,6 +30,7 @@ import type {
   SignalDescriptor,
   TelemetrySample
 } from "../../../shared/mur/contract";
+import { SelectionMode } from "../../../shared/Selection";
 import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
 import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../LiveStatus";
 import { SampleDeduplicator } from "./MURDedup";
@@ -137,6 +138,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
   private visibleRange: [number, number] | null = null;
   private visibleWidth = 0;
   private visibleAtMaxZoom = false;
+  private visibleCursor: number | null = null;
   private hasNarrowedView = false;
   private viewChangedAt = -Infinity;
   private lastRangeCheck = -Infinity;
@@ -638,13 +640,19 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     const layout = this.layouts.get(path);
     // A field seen before (its tab was hidden) resumes from its newest sample, so the whole gap fills in
     const resumeNs = this.resumeFrom.get(path);
+    const liveEdge = this.currentRun === null ? null : this.clock.now(Date.now());
+    const recentStart =
+      liveEdge === null ? undefined : sessionSecondsToNs(liveEdge - HISTORY_WINDOW_S, this.timeBase.getEpochNs()!);
+    const fromNs =
+      resumeNs !== undefined && recentStart !== undefined && resumeNs < recentStart ? recentStart : resumeNs;
+    const maxPoints = resumeNs === undefined || fromNs !== resumeNs ? HISTORY_MAX_POINTS : HISTORY_RESUME_MAX_POINTS;
     const url =
       this.baseUrl +
       "/api/v1/history?path=" +
       encodeURIComponent(path) +
-      (resumeNs === undefined
-        ? "&max_points=" + HISTORY_MAX_POINTS
-        : "&from_ns=" + resumeNs + "&max_points=" + HISTORY_RESUME_MAX_POINTS);
+      (fromNs === undefined ? "" : "&from_ns=" + fromNs) +
+      "&max_points=" +
+      maxPoints;
     let response: Response;
     try {
       response = await fetch(url, { signal: this.requests.signal });
@@ -702,10 +710,9 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
       if (writeValue(this.log, descriptor, time.seconds, sample.value)) wrote = true;
     }
     if (this.runStart !== null && last >= first) {
-      const maxPoints = resumeNs === undefined ? HISTORY_MAX_POINTS : HISTORY_RESUME_MAX_POINTS;
       const start = Math.max(
         this.runStart,
-        body.truncated ? first : resumeNs === undefined ? last - HISTORY_WINDOW_S : this.timeBase.secondsOf(resumeNs)!
+        body.truncated ? first : fromNs === undefined ? last - HISTORY_WINDOW_S : this.timeBase.secondsOf(fromNs)!
       );
       const resolution = body.downsampled ? requestResolution({ start, end: last, maxPoints }) : 0;
       for (const span of this.loadedRanges.getReplaceable(path, start, last, resolution)) {
@@ -720,20 +727,30 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
   }
 
   private checkVisibleRange(now: number, liveEdge: number) {
-    const visible = window.selection.getTimelineRange();
-    const width = window.innerWidth;
-    const atMaxZoom = window.selection.getTimelineIsMaxZoom();
-    if (!atMaxZoom) this.hasNarrowedView = true;
+    const selection = window.selection;
+    const visible = selection.getTimelineRange();
     const previous = this.visibleRange;
     this.visibleRange = visible;
+    if (selection.getMode() === SelectionMode.Locked) {
+      if (this.rangeFetch !== null && !this.rangeFetch.controller.signal.aborted) this.cancelRangeFetch();
+      this.viewChangedAt = now;
+      this.visibleCursor = null;
+      return;
+    }
+    const width = window.innerWidth;
+    const atMaxZoom = selection.getTimelineIsMaxZoom();
+    const cursor = atMaxZoom && selection.getMode() === SelectionMode.Static ? selection.getSelectedTime() : null;
+    if (!atMaxZoom) this.hasNarrowedView = true;
     if (
       previous === null ||
       visible[0] !== previous[0] ||
       (!atMaxZoom && visible[1] !== previous[1]) ||
       atMaxZoom !== this.visibleAtMaxZoom ||
+      cursor !== this.visibleCursor ||
       width !== this.visibleWidth
     ) {
       this.visibleAtMaxZoom = atMaxZoom;
+      this.visibleCursor = cursor;
       this.visibleWidth = width;
       this.viewChangedAt = now;
       this.attemptedBatches.clear();
@@ -750,7 +767,7 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
       this.historyAvailable !== true ||
       !this.batchHistoryAvailable ||
       // The initial viewport follows the entire run. Wait until the user starts exploring it.
-      (atMaxZoom && !this.hasNarrowedView) ||
+      (atMaxZoom && !this.hasNarrowedView && (cursor === null || cursor >= liveEdge - HISTORY_WINDOW_S)) ||
       this.rangeFetch !== null ||
       now - this.viewChangedAt < HISTORY_RANGE_SETTLE_MS ||
       now - this.lastRangeCheck < SUBSCRIPTION_PERIOD_MS
@@ -833,29 +850,55 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     const path = result.path;
     const descriptor = this.descriptors.get(path);
     if (!this.log || !descriptor) return;
-    const staging = new Log();
+    const samples: [time: number, value: unknown][] = [];
     let first = Infinity;
-    let last = -Infinity;
+    let firstRing = Infinity;
+    let lastRing = -Infinity;
     for (const sample of result.samples) {
       if (!this.segments.acceptHistory(sample.stream_id) || !this.matchesRunStream(sample.stream_id)) continue;
       const time = this.timeBase.sampleTime(sample);
       if (time === null || time.seconds < Math.max(0, request.start - ONE_NS) || time.seconds > request.end + ONE_NS) {
         continue;
       }
-      if (writeValue(staging, descriptor, time.seconds, sample.value)) {
-        first = Math.min(first, time.seconds);
-        last = Math.max(last, time.seconds);
+      samples.push([time.seconds, sample.value]);
+      first = Math.min(first, time.seconds);
+      if (!sample.stream_id.startsWith("recording:")) {
+        firstRing = Math.min(firstRing, time.seconds);
+        lastRing = Math.max(lastRing, time.seconds);
       }
     }
-    if (result.samples.length > 0 && last < first) return;
+    if (result.samples.length > 0 && samples.length === 0) return;
     const start = result.truncated ? Math.max(request.start, first) : request.start;
-    const end = Math.min(request.end, Math.max(storedTo, last));
     const resolution = result.downsampled ? requestResolution(request) : 0;
-    for (const { start: lo, end: hi, ...endpoints } of this.loadedRanges.getReplaceable(path, start, end, resolution)) {
-      this.log.replaceRange(staging, lo, hi, [pathToKey(path)], endpoints);
-      this.loadedRanges.add(path, lo, hi, resolution);
-      this.changedFields?.add(path);
-      this.shouldRunOutputCallback = true;
+    // The recording store may still be catching up. Its watermark and the returned ring samples describe
+    // separate spans, with a possible hole in between.
+    const spans = [
+      [start, Math.min(request.end, storedTo)],
+      [Math.max(start, firstRing, storedTo), Math.min(request.end, lastRing)]
+    ];
+    for (const [start, end] of spans) {
+      for (const { start: lo, end: hi, ...endpoints } of this.loadedRanges.getReplaceable(
+        path,
+        start,
+        end,
+        resolution
+      )) {
+        const staging = new Log(false);
+        for (const [time, value] of samples) {
+          if (
+            time < lo ||
+            time > hi ||
+            (time === lo && endpoints.excludeStart) ||
+            (time === hi && endpoints.excludeEnd)
+          )
+            continue;
+          writeValue(staging, descriptor, time, value);
+        }
+        this.log.replaceRange(staging, lo, hi, [pathToKey(path)], endpoints);
+        this.loadedRanges.add(path, lo, hi, resolution);
+        this.changedFields?.add(path);
+        this.shouldRunOutputCallback = true;
+      }
     }
   }
 
@@ -876,8 +919,8 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     });
     if (plan.clearBefore !== null && log.getTimestampRange()[0] < plan.clearBefore) {
       log.clearBeforeTime(plan.clearBefore, false);
-      this.dedup.discardBefore(plan.clearBefore);
     }
+    if (liveDiscard !== -1) this.dedup.discardBefore(Math.max(this.runStart!, liveEdge - liveDiscard));
     if (plan.evict.length === 0) return;
     // Range replay bypasses the live deduplicator, so these older sequence blocks are no longer needed.
     this.dedup.discardBefore(liveEdge - liveDiscard);

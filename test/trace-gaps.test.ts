@@ -157,13 +157,14 @@ test("steps inside a downsampled range are not gaps, unloaded stretches and full
   for (let t = 0; t <= 10; t += 0.1) log.putNumber("/a", Math.round(t * 10) / 10, Math.sin(t), true);
   for (let t = 13.6; t < 50; t += 3.6) log.putNumber("/a", t, t, true);
   for (let t = 160; t < 200; t += 3.6) log.putNumber("/a", t, t, true);
-  const coarse = [
+  const coverage = [
+    { start: 0, end: 10, resolution: 0 },
     { start: 10, end: 60, resolution: 1.8 },
     { start: 150, end: 200, resolution: 1.8 }
   ];
   const plain = new TraceGapCache().update(log, "/a", 200)!;
   assert.ok(plain.some((gap) => gap.t0 > 10 && gap.t1 - gap.t0 < 4));
-  const gaps = new TraceGapCache().update(log, "/a", 200, false, coarse)!;
+  const gaps = new TraceGapCache().update(log, "/a", 200, false, coverage)!;
   assert.equal(gaps.length, 1);
   assert.ok(gaps[0].t0 > 40 && gaps[0].t1 === 160);
   // A real gap in full-rate data is unchanged by an unrelated coarse range
@@ -172,4 +173,16 @@ test("steps inside a downsampled range are not gaps, unloaded stretches and full
   const realGaps = new TraceGapCache().update(real, "/b", 5.2, false, [{ start: 100, end: 200, resolution: 2 }])!;
   assert.equal(realGaps.length, 1);
   assert.equal(realGaps[0].t0, 0.2);
+});
+
+test("coarse spacing cannot bridge even a short unloaded stretch", () => {
+  const log = new Log();
+  for (const t of [98.8, 98.9, 99, 102.5, 102.6, 102.7]) log.putNumber("/a", t, t, true);
+  const gaps = new TraceGapCache().update(log, "/a", 102.7, false, [
+    { start: 0, end: 100, resolution: 1 },
+    { start: 102, end: 103, resolution: 0 }
+  ])!;
+  assert.equal(gaps.length, 1);
+  assert.equal(gaps[0].t0, 99);
+  assert.equal(gaps[0].t1, 102.5);
 });

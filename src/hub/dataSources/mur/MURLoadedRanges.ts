@@ -115,11 +115,15 @@ export class LoadedRanges {
     this.paths.delete(path);
   }
 
-  /** Coarse (downsampled) ranges of a path, or null when all of its loaded data is full rate. */
-  getCoarse(path: string): readonly LoadedRange[] | null {
-    const ranges = this.paths.get(path);
-    if (!ranges || !ranges.some((range) => range.resolution > 0)) return null;
-    return ranges.filter((range) => range.resolution > 0);
+  /** Parts of a reply that can replace history without overwriting equally fine or finer samples. */
+  getReplaceable(path: string, start: number, end: number, resolution: number) {
+    const protectedRanges = this.get(path).filter((range) => range.resolution <= resolution);
+    return uncovered(protectedRanges, start, end).map(([lo, hi]) => ({
+      start: lo,
+      end: hi,
+      excludeStart: protectedRanges.some((range) => range.end === lo),
+      excludeEnd: protectedRanges.some((range) => range.start === hi)
+    }));
   }
 }
 
@@ -208,6 +212,8 @@ export function planRequest(ranges: LoadedRanges, input: PlanInput): RangeReques
 export interface Eviction {
   start: number;
   end: number;
+  excludeStart?: boolean;
+  excludeEnd?: boolean;
   paths: string[];
 }
 
@@ -277,10 +283,22 @@ export function planDiscard(input: DiscardInput): DiscardPlan {
       }
       if (cursor < range.end) pieces.push([cursor, range.end]);
       for (const [start, end] of pieces) {
-        if (end - start < minLength) continue;
-        const key = start + ":" + end;
+        const excludeStart = merged.some(([lo, hi]) => lo <= start && start <= hi);
+        const excludeEnd = merged.some(([lo, hi]) => lo <= end && end <= hi);
+        const wholeRange = start === range.start && end === range.end;
+        if (!wholeRange && end - start < minLength) continue;
+        const key = [start, end, excludeStart, excludeEnd].join(":");
         let group = grouped.get(key);
-        if (!group) grouped.set(key, (group = { start, end, paths: [] }));
+        if (!group) {
+          group = {
+            start,
+            end,
+            paths: [],
+            ...(excludeStart ? { excludeStart } : {}),
+            ...(excludeEnd ? { excludeEnd } : {})
+          };
+          grouped.set(key, group);
+        }
         group.paths.push(path);
       }
     }
