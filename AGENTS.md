@@ -1,5 +1,9 @@
 # Agent notes
 
+## Before changing code
+
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). [docs/GLOSSARY.md](docs/GLOSSARY.md) fixes the meaning of terms, and [docs/decisions/](docs/decisions/) records choices already made. The trunk is `mur-voir/main`. Update these docs in the same PR when a change makes them wrong.
+
 ## Seeing the app
 
 The user works on this machine while agents run, so every app run you start stays headless: no window, no Dock icon, no focus change. Look at the app through `npm run screenshot` (`tools/screenshot.mjs`, flags in `npm run screenshot -- --help`). It runs the real Electron app with `MURVOIR_HEADLESS=1`, writes PNGs to `.screenshots/` and prints their paths. Open them with your image reader. `npm start` and a bare `electron bundles/main.js` open windows on the user's screen, so leave those to the user.

@@ -41,7 +41,7 @@ The Lite archive needs Node.js 22.18 or newer. Unzip it and run this command fro
 node tools/lite-serve/main.mjs --port 5808 --backend http://mur-base:8080
 ```
 
-Open `http://localhost:5808`. Select MUR Telemetry and use `http://localhost:5808` as the connection address. The local server forwards HTTP and WebSocket requests to the backend. Trackside and Video are desktop-only. Graphs, Track and laps, Driver Inputs and Car Dynamics work in Lite.
+Open `http://localhost:5808`. Select MUR Telemetry and use `http://localhost:5808` as the connection address. The local server forwards HTTP and WebSocket requests to the backend. Lite's new-tab menu has no Trackside or Video, though the Track Day layout still adds its Trackside tabs. Graphs, Track and laps, Driver Inputs, Car Dynamics and Cells work in Lite.
 
 ## Verify without a car
 

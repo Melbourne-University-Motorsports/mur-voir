@@ -6,7 +6,7 @@ Download an installer or the browser ZIP from [Releases](https://github.com/Melb
 
 ## Connect to live telemetry
 
-Open File > Connect (Cmd/Ctrl+K). Choose MUR Telemetry and enter the backend address, or choose MQTT direct (debug) and enter a WebSocket broker address.
+Open File > Connect (Cmd/Ctrl+K). Choose MUR Telemetry and enter the backend address, or choose MQTT direct (debug) and enter a WebSocket broker address. Without cellular, plug the base 900 MHz radio into USB and choose 900 MHz radio.
 
 The window title shows the connection state as `address (Searching)`, `address`, `address (No car data)` or `address (Error)`. "No car data" means the backend is connected but no fresh car data is available.
 
@@ -18,7 +18,7 @@ Use File > Open Log(s) to open MF4, candump with DBC, CSV, JSONL or WPILOG files
 
 ## View data
 
-The available tabs are Line Graph, Track and laps, Trackside, Table, Statistics, Console, Video, Points, Driver Inputs, Car Dynamics, Metadata and Documentation. Points is a plain 2D plot. Track and laps offers Map, Laps and Split views. Trackside has readout tiles, an optional graph and saved critical limits.
+The available tabs are Line Graph, Track and laps, Trackside, Cells, Table, Statistics, Console, Video, Points, Driver Inputs, Car Dynamics, Metadata and Documentation. Points is a plain 2D plot. Track and laps offers Map, Laps and Split views. Trackside has readout tiles, an optional graph and saved critical limits. Cells shows cell voltages and temperatures from the fields you drag in.
 
 Driver Inputs and Car Dynamics draw the car at the timeline cursor, which follows hover. There are no default fields. Drag fields into Sources or load a layout, then right-click a source to choose its type. Each slot reads only its visible source. Each tab converts values from the field's unit, so live data in SI units and logs in DBC units draw the same.
 
