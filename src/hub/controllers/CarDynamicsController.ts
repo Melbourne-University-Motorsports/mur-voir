@@ -9,22 +9,20 @@
 // sources are one numeric field per measured signal instead of swerve structs.
 
 import { NeonColors_RedStart } from "../../shared/Colors";
-import { SourceListState } from "../../shared/SourceListConfig";
 import { CarDynamicsRendererCommand } from "../../shared/renderers/CarDynamicsRenderer";
 import { Orientation } from "../../shared/renderers/Field2dRenderer";
 import { Units } from "../../shared/units";
-import { clampValue, createUUID } from "../../shared/util";
+import { clampValue } from "../../shared/util";
 import SourceList from "../SourceList";
 import CarDynamicsController_Config from "./CarDynamicsController_Config";
 import { numberPreview, sourceNumberAt } from "./DbcFields";
-import TabController, { setupKeyboardControls } from "./TabController";
+import SourceListController from "./SourceListController";
+import { setupKeyboardControls } from "./TabController";
 
 /** Acceleration at the edge of the g circle */
 const G_CIRCLE_FULL_SCALE = 2;
 
-export default class CarDynamicsController implements TabController {
-  UUID = createUUID();
-
+export default class CarDynamicsController extends SourceListController {
   // Last valid values of the tab settings, so unfinished input text never reaches a command or layout
   private damperRange = 50;
   private wheelRadius = 0.203;
@@ -37,16 +35,11 @@ export default class CarDynamicsController implements TabController {
   private SIZE_Y: HTMLInputElement;
   private ORIENTATION_SWITCHER: HTMLElement;
 
-  private sourceList: SourceList;
   private orientation = Orientation.DEG_90;
 
   constructor(root: HTMLElement) {
-    this.sourceList = new SourceList(
-      root.firstElementChild as HTMLElement,
-      CarDynamicsController_Config,
-      [],
-      undefined,
-      numberPreview
+    super(
+      new SourceList(root.firstElementChild as HTMLElement, CarDynamicsController_Config, [], undefined, numberPreview)
     );
     let settings = root.getElementsByClassName("car-dynamics-settings")[0] as HTMLElement;
     this.DAMPER_RANGE = settings.getElementsByClassName("damper-range")[0] as HTMLInputElement;
@@ -100,13 +93,8 @@ export default class CarDynamicsController implements TabController {
     });
   }
 
-  dispose() {
-    this.sourceList.stop();
-  }
-
-  saveState(): unknown {
+  protected saveSettings() {
     return {
-      sources: this.sourceList.getState(),
       maxSpeed: Number(this.MAX_SPEED.value),
       damperRange: this.damperRange,
       wheelRadius: this.wheelRadius,
@@ -117,9 +105,7 @@ export default class CarDynamicsController implements TabController {
     };
   }
 
-  restoreState(state: unknown): void {
-    if (typeof state !== "object" || state === null) return;
-
+  protected restoreSettings(state: object) {
     if (!("damperRange" in state)) this.DAMPER_RANGE.value = "50";
     if (
       "damperRange" in state &&
@@ -130,9 +116,6 @@ export default class CarDynamicsController implements TabController {
       this.DAMPER_RANGE.value = state.damperRange.toString();
     }
     this.damperRange = Number(this.DAMPER_RANGE.value);
-    if ("sources" in state) {
-      this.sourceList.setState(state.sources as SourceListState);
-    }
     if (
       "wheelRadius" in state &&
       typeof state.wheelRadius === "number" &&
@@ -174,20 +157,6 @@ export default class CarDynamicsController implements TabController {
     ) {
       this.orientation = state.orientation;
     }
-  }
-
-  refresh(): void {
-    this.sourceList.refresh();
-  }
-
-  newAssets(): void {}
-
-  getActiveFields(): string[] {
-    return this.sourceList.getActiveFields();
-  }
-
-  showTimeline(): boolean {
-    return true;
   }
 
   getCommand(): CarDynamicsRendererCommand {

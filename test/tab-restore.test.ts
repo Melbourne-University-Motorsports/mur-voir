@@ -7,8 +7,10 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { HUB_TABS } from "../src/hub/TabRegistry";
 import Tabs from "../src/hub/Tabs";
-import TabType, { filterRestorableTabs, getAllTabTypes, NEW_TAB_TYPES } from "../src/shared/TabType";
+import { SATELLITE_TABS } from "../src/shared/SatelliteTabs";
+import TabType, { filterRestorableTabs, getAllTabTypes, getTabDescriptor, NEW_TAB_TYPES } from "../src/shared/TabType";
 
 const tabs = (types: number[]) => types.map((type) => ({ type: type as TabType }));
 
@@ -43,6 +45,38 @@ test("Driver Inputs and Car Dynamics restore under new ids while 8 and 9 stay re
     filterRestorableTabs(tabs([8, 16, 9, 17]), 3).tabs.map((tab) => tab.type),
     [TabType.DriverInputs, TabType.CarDynamics]
   );
+});
+
+test("every saved numeric type restores through the registry, and reserved ones are dropped", () => {
+  const saved = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+  const restored = filterRestorableTabs(tabs(saved), 0).tabs.map((tab) => tab.type);
+  assert.deepEqual(restored, [0, 1, 2, 4, 5, 6, 7, 11, 12, 13, 14, 15, 16, 17, 18]);
+  for (const type of restored) {
+    assert.ok(HUB_TABS[type], `hub entry for ${type}`);
+    assert.ok(SATELLITE_TABS[type], `satellite entry for ${type}`);
+    assert.notEqual(getTabDescriptor(type).title, "", `descriptor for ${type}`);
+  }
+  // The old separate Laps tab still opens, though no menu offers it
+  assert.equal(getTabDescriptor(TabType.Laps).newTab, false);
+});
+
+test("restoring a tab applies saved controls heights except old lap tabs' zero", () => {
+  const stub = { restoreState() {} };
+  const tabs = Object.assign(Object.create(Tabs.prototype), { tabList: [] as any[] });
+  const restore = (type: TabType, controlsHeight: number, controller: unknown = null) => {
+    tabs.tabList = [{ type, controller: stub, renderer: stub, controlsHeight: 200 }];
+    tabs.restoreTab(0, { type, title: "", controller, controllerUUID: "", renderer: null, controlsHeight });
+    return tabs.tabList[0].controlsHeight;
+  };
+  assert.equal(restore(TabType.LineGraph, 321), 321);
+  assert.equal(restore(TabType.LineGraph, 0), 0);
+  assert.equal(restore(TabType.Video, 321), 200, "a fixed height ignores the saved one");
+  assert.equal(restore(TabType.Video, 0), 0, "hidden controls stay hidden");
+  for (const type of [TabType.TrackMap, TabType.Laps]) {
+    assert.equal(restore(type, 0), 200, "a lap tab saved before source lists gets the default");
+    assert.equal(restore(type, 0, { sourceLists: true }), 0);
+    assert.equal(restore(type, 150, { sourceLists: true }), 150);
+  }
 });
 
 test("renaming a tab refreshes the overflow shadows and button, and keeps the selected tab in view", () => {

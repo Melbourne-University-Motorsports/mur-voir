@@ -30,146 +30,251 @@ enum TabType {
 
 export default TabType;
 
-export function getAllTabTypes(): TabType[] {
-  return Object.values(TabType).filter((tabType) => typeof tabType === "number") as TabType[];
+/** What every process needs to know about a tab type. Hub and satellite factories live in `hub/TabRegistry.ts` and `shared/SatelliteTabs.ts`, keyed by the same type. */
+export interface TabDescriptor {
+  type: TabType;
+  /** The tab's name in menus, satellite titles and the phone header. */
+  title: string;
+  icon: string;
+  /** The letter that opens a new tab with Alt (Option in Lite), or "" for none. */
+  accelerator: string;
+  /** Listed in the New Tab menus, in the order of `TAB_DESCRIPTORS`. Other types only restore from saved layouts. */
+  newTab: boolean;
+  /** Can be added in Lite. */
+  lite: boolean;
+  /** A fixed controls height in pixels (0 hides the controls), or undefined for a height the user drags. */
+  controlsHeight: number | undefined;
+  /** The phone footer for this tab: the timeline, playback only (the tab navigates time itself), or nothing. */
+  phoneFooter: "timeline" | "playback" | "none";
+  /** The hub's first tab: an icon without a label, never closed, and not added again from a layout. */
+  home?: true;
+  /** One per hub. Adding another selects the open one. */
+  single?: true;
+  /** The tab the phone opens on. */
+  phoneDefault?: true;
 }
 
-export const NEW_TAB_TYPES = [
-  TabType.LineGraph,
-  TabType.TrackMap,
-  TabType.Table,
-  TabType.Statistics,
-  TabType.Console,
-  TabType.Video,
-  TabType.Trackside,
-  TabType.Cells,
-  TabType.Points,
-  TabType.DriverInputs,
-  TabType.CarDynamics,
-  TabType.Metadata
-];
-
-export const LITE_COMPATIBLE_TABS = [
-  TabType.Documentation,
-  TabType.LineGraph,
-  TabType.Field2d,
-  TabType.Table,
-  TabType.Console,
-  TabType.Statistics,
-  TabType.Points,
-  TabType.Metadata,
-  TabType.TrackMap,
-  TabType.Laps,
-  TabType.DriverInputs,
-  TabType.CarDynamics,
-  TabType.Cells
-];
-
-export function getDefaultTabTitle(type: TabType): string {
-  switch (type) {
-    case TabType.Documentation:
-      return "";
-    case TabType.LineGraph:
-      return "Line Graph";
-    case TabType.Field2d:
-      return "2D Field";
-    case TabType.Table:
-      return "Table";
-    case TabType.Console:
-      return "Console";
-    case TabType.Statistics:
-      return "Statistics";
-    case TabType.Video:
-      return "Video";
-    case TabType.Points:
-      return "Points";
-    case TabType.TrackMap:
-      return "Track and laps";
-    case TabType.Laps:
-      return "Laps";
-    case TabType.Cells:
-      return "Cells";
-    case TabType.Trackside:
-      return "Trackside";
-    case TabType.DriverInputs:
-      return "Driver Inputs";
-    case TabType.CarDynamics:
-      return "Car Dynamics";
-    case TabType.Metadata:
-      return "Metadata";
-    default:
-      return "";
+/** Every tab type, in New Tab menu order. Types not in the menu come last. */
+export const TAB_DESCRIPTORS: readonly TabDescriptor[] = [
+  {
+    type: TabType.LineGraph,
+    title: "Line Graph",
+    icon: "📉",
+    accelerator: "G",
+    newTab: true,
+    lite: true,
+    controlsHeight: undefined,
+    phoneFooter: "playback"
+  },
+  {
+    type: TabType.TrackMap,
+    title: "Track and laps",
+    icon: "🏁",
+    accelerator: "",
+    newTab: true,
+    lite: true,
+    controlsHeight: undefined,
+    phoneFooter: "timeline"
+  },
+  {
+    type: TabType.Table,
+    title: "Table",
+    icon: "🔢",
+    accelerator: "T",
+    newTab: true,
+    lite: true,
+    controlsHeight: 0,
+    phoneFooter: "timeline"
+  },
+  {
+    type: TabType.Statistics,
+    title: "Statistics",
+    icon: "📊",
+    accelerator: "S",
+    newTab: true,
+    lite: true,
+    controlsHeight: undefined,
+    phoneFooter: "timeline"
+  },
+  {
+    type: TabType.Console,
+    title: "Console",
+    icon: "💬",
+    accelerator: "C",
+    newTab: true,
+    lite: true,
+    controlsHeight: 0,
+    phoneFooter: "timeline"
+  },
+  {
+    type: TabType.Video,
+    title: "Video",
+    icon: "🎬",
+    accelerator: "V",
+    newTab: true,
+    lite: false,
+    controlsHeight: 85,
+    phoneFooter: "timeline"
+  },
+  {
+    type: TabType.Trackside,
+    title: "Trackside",
+    icon: "🚦",
+    accelerator: "",
+    newTab: true,
+    lite: false,
+    controlsHeight: undefined,
+    phoneFooter: "timeline",
+    phoneDefault: true
+  },
+  {
+    type: TabType.Cells,
+    title: "Cells",
+    icon: "🔋",
+    accelerator: "B",
+    newTab: true,
+    lite: true,
+    controlsHeight: undefined,
+    phoneFooter: "timeline"
+  },
+  {
+    type: TabType.Points,
+    title: "Points",
+    icon: "📍",
+    accelerator: "P",
+    newTab: true,
+    lite: true,
+    controlsHeight: undefined,
+    phoneFooter: "timeline"
+  },
+  {
+    type: TabType.DriverInputs,
+    title: "Driver Inputs",
+    icon: "🎮",
+    accelerator: "J",
+    newTab: true,
+    lite: true,
+    controlsHeight: undefined,
+    phoneFooter: "timeline"
+  },
+  {
+    type: TabType.CarDynamics,
+    title: "Car Dynamics",
+    icon: "🏎",
+    accelerator: "D",
+    newTab: true,
+    lite: true,
+    controlsHeight: undefined,
+    phoneFooter: "timeline"
+  },
+  {
+    type: TabType.Metadata,
+    title: "Metadata",
+    icon: "🔍",
+    accelerator: "I",
+    newTab: true,
+    lite: true,
+    controlsHeight: 0,
+    phoneFooter: "none",
+    single: true
+  },
+  {
+    type: TabType.Documentation,
+    title: "Documentation",
+    icon: "📖",
+    accelerator: "",
+    newTab: false,
+    lite: true,
+    controlsHeight: 0,
+    phoneFooter: "none",
+    home: true
+  },
+  {
+    type: TabType.Field2d,
+    title: "2D Field",
+    icon: "🗺",
+    accelerator: "",
+    newTab: false,
+    lite: true,
+    controlsHeight: undefined,
+    phoneFooter: "timeline"
+  },
+  {
+    type: TabType.Laps,
+    title: "Laps",
+    icon: "",
+    accelerator: "",
+    newTab: false,
+    lite: true,
+    controlsHeight: undefined,
+    phoneFooter: "timeline"
   }
+];
+
+const DESCRIPTORS = new Map(TAB_DESCRIPTORS.map((descriptor) => [descriptor.type, descriptor]));
+
+/** A type with no descriptor (a reserved value from an old layout) gets an empty one. Restoring filters those out. */
+const UNKNOWN: Omit<TabDescriptor, "type"> = {
+  title: "",
+  icon: "",
+  accelerator: "",
+  newTab: false,
+  lite: false,
+  controlsHeight: undefined,
+  phoneFooter: "none"
+};
+
+export function getTabDescriptor(type: TabType): TabDescriptor {
+  return DESCRIPTORS.get(type) ?? { type, ...UNKNOWN };
+}
+
+/** The types that can be restored or opened. Reserved values from removed tabs are not among them. */
+export function getAllTabTypes(): TabType[] {
+  return TAB_DESCRIPTORS.map((descriptor) => descriptor.type);
+}
+
+/** The New Tab menu entries, optionally only those Lite can open. */
+export function getNewTabDescriptors(lite = false): TabDescriptor[] {
+  return TAB_DESCRIPTORS.filter((descriptor) => descriptor.newTab && (!lite || descriptor.lite));
+}
+
+export const NEW_TAB_TYPES = getNewTabDescriptors().map((descriptor) => descriptor.type);
+
+/** The tabs a new hub opens with. The second one starts selected. */
+export const STARTUP_TABS = [TabType.Documentation, TabType.LineGraph, TabType.TrackMap];
+
+/** The hub template ids that hold a tab type's controls and renderer, and the satellite's renderer template. */
+export function controlsTemplateId(type: TabType): string {
+  return "controller" + type.toString();
+}
+export function rendererTemplateId(type: TabType): string {
+  return "renderer" + type.toString();
+}
+
+/** The title a tab shows in the tab bar when not renamed. The home tab shows only its icon. */
+export function getDefaultTabTitle(type: TabType): string {
+  const descriptor = getTabDescriptor(type);
+  return descriptor.home ? "" : descriptor.title;
+}
+
+/** The tab type's full name, including the home tab's. */
+export function getTabName(type: TabType): string {
+  return getTabDescriptor(type).title;
 }
 
 export function getTabIcon(type: TabType): string {
-  switch (type) {
-    case TabType.Documentation:
-      return "📖";
-    case TabType.LineGraph:
-      return "📉";
-    case TabType.Field2d:
-      return "🗺";
-    case TabType.Table:
-      return "🔢";
-    case TabType.Console:
-      return "💬";
-    case TabType.Statistics:
-      return "📊";
-    case TabType.Video:
-      return "🎬";
-    case TabType.Points:
-      return "📍";
-    case TabType.TrackMap:
-      return "🏁";
-    case TabType.Laps:
-      return "";
-    case TabType.Cells:
-      return "🔋";
-    case TabType.Trackside:
-      return "🚦";
-    case TabType.DriverInputs:
-      return "🎮";
-    case TabType.CarDynamics:
-      return "🏎";
-    case TabType.Metadata:
-      return "🔍";
-    default:
-      return "";
-  }
+  return getTabDescriptor(type).icon;
 }
 
+/** The icon and name, as the New Tab menus show them. */
+export function getTabMenuLabel(type: TabType): string {
+  return getTabIcon(type) + " " + getTabName(type);
+}
+
+/** The Electron accelerator that opens a new tab of this type, or "" for none. */
 export function getTabAccelerator(type: TabType): string {
-  if (type === TabType.Documentation || type === TabType.Field2d) return "";
-  return (
-    "Alt+" +
-    (() => {
-      switch (type) {
-        case TabType.LineGraph:
-          return "G";
-        case TabType.Table:
-          return "T";
-        case TabType.Console:
-          return "C";
-        case TabType.Statistics:
-          return "S";
-        case TabType.Video:
-          return "V";
-        case TabType.Points:
-          return "P";
-        case TabType.DriverInputs:
-          return "J";
-        case TabType.Cells:
-          return "B";
-        case TabType.CarDynamics:
-          return "D";
-        case TabType.Metadata:
-          return "I";
-        default:
-          return "";
-      }
-    })()
-  );
+  const letter = getTabDescriptor(type).accelerator;
+  return letter ? "Alt+" + letter : "";
 }
 
 /** Filters removed tabs and keeps the selected tab or its nearest surviving predecessor. */

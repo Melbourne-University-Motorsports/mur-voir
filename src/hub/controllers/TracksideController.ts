@@ -120,6 +120,9 @@ export default class TracksideController implements TabController {
     this.limits[to] = this.limits[from];
     delete this.limits[from];
   }
+  editLimits(key: string, limits: Limits) {
+    this.limits[key] = limits;
+  }
   reorderTiles(from: number, to: number) {
     this.sourceList.setState(reorderTiles(this.sourceList.getState(), from, to));
   }

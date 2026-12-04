@@ -9,25 +9,11 @@ import { AdvantageScopeAssets } from "./shared/AdvantageScopeAssets";
 import NamedMessage from "./shared/NamedMessage";
 import Preferences from "./shared/Preferences";
 import { RenderGuard, inlineStatus } from "./shared/RenderGuard";
+import { SATELLITE_TABS } from "./shared/SatelliteTabs";
 import Selection, { SelectionMode } from "./shared/Selection";
-import TabType, { getAllTabTypes, getTabIcon } from "./shared/TabType";
-import { applyTracksidePatch } from "./shared/Trackside";
+import TabType, { getAllTabTypes, getTabIcon, rendererTemplateId } from "./shared/TabType";
 import { LAYOUT_SIZE_EVENT } from "./shared/domWrite";
-import CarDynamicsRenderer from "./shared/renderers/CarDynamicsRenderer";
-import CellsRenderer from "./shared/renderers/CellsRenderer";
-import ConsoleRenderer from "./shared/renderers/ConsoleRenderer";
-import DocumentationRenderer from "./shared/renderers/DocumentationRenderer";
-import DriverInputsRenderer from "./shared/renderers/DriverInputsRenderer";
-import Field2dRenderer from "./shared/renderers/Field2dRenderer";
-import LapRenderer from "./shared/renderers/LapRenderer";
-import LineGraphRenderer from "./shared/renderers/LineGraphRenderer";
-import MetadataRenderer from "./shared/renderers/MetadataRenderer";
-import PointsRenderer from "./shared/renderers/PointsRenderer";
-import StatisticsRenderer from "./shared/renderers/StatisticsRenderer";
 import TabRenderer from "./shared/renderers/TabRenderer";
-import TableRenderer from "./shared/renderers/TableRenderer";
-import TracksideRenderer from "./shared/renderers/TracksideRenderer";
-import VideoRenderer from "./shared/renderers/VideoRenderer";
 import { htmlEncode } from "./shared/util";
 
 const renderGuard = new RenderGuard();
@@ -69,56 +55,11 @@ function updateVisualizer() {
 
   // Update visible elements
   document.querySelectorAll<HTMLElement>("body > [id^='renderer']").forEach((element) => {
-    element.hidden = element.id !== "renderer" + type!.toString();
+    element.hidden = element.id !== rendererTemplateId(type!);
   });
 
   // Create renderer
-  let root = document.getElementById("renderer" + type.toString()) as HTMLElement;
-  switch (type) {
-    case TabType.Documentation:
-      renderer = new DocumentationRenderer(root);
-      break;
-    case TabType.LineGraph:
-      renderer = new LineGraphRenderer(root, false);
-      break;
-    case TabType.Field2d:
-      renderer = new Field2dRenderer(root);
-      break;
-    case TabType.Table:
-      renderer = new TableRenderer(root, false);
-      break;
-    case TabType.Console:
-      renderer = new ConsoleRenderer(root, false);
-      break;
-    case TabType.Statistics:
-      renderer = new StatisticsRenderer(root);
-      break;
-    case TabType.Video:
-      renderer = new VideoRenderer(root);
-      break;
-    case TabType.Cells:
-      renderer = new CellsRenderer(root);
-      break;
-    case TabType.Trackside:
-      renderer = new TracksideRenderer(root);
-      break;
-    case TabType.Points:
-      renderer = new PointsRenderer(root);
-      break;
-    case TabType.DriverInputs:
-      renderer = new DriverInputsRenderer(root);
-      break;
-    case TabType.CarDynamics:
-      renderer = new CarDynamicsRenderer(root);
-      break;
-    case TabType.TrackMap:
-    case TabType.Laps:
-      renderer = new LapRenderer(root, false);
-      break;
-    case TabType.Metadata:
-      renderer = new MetadataRenderer(root);
-      break;
-  }
+  renderer = SATELLITE_TABS[type].createRenderer(document.getElementById(rendererTemplateId(type)) as HTMLElement);
 }
 
 window.sendMainMessage = (name: string, data?: any) => {
@@ -171,7 +112,9 @@ window.addEventListener("message", (event) => {
           // A replayed revision (window shown or restored) is already on screen
           if (message.data.revision !== undefined && message.data.revision === lastRevision) break;
           const patch = message.data.patch;
-          if (patch && (lastCommand === null || lastRevision !== message.data.baseRevision)) break;
+          // Only a tab with a satellite encoding sends patches, each against the command drawn before it
+          const encoding = type !== null ? SATELLITE_TABS[type]?.encoding : undefined;
+          if (patch && (!encoding || lastCommand === null || lastRevision !== message.data.baseRevision)) break;
           lastRevision = message.data.revision;
           // Update title
           let titleElement = document.getElementsByTagName("title")[0] as HTMLElement;
@@ -185,29 +128,18 @@ window.addEventListener("message", (event) => {
           // Render frame
           // Commands change a visualizer's saved state only when it first draws; input covers the rest
           if (lastCommand === null) scheduleSaveState();
-          lastCommand = patch ? applyTracksidePatch(lastCommand, patch) : message.data.command;
+          lastCommand = patch ? encoding!.apply(lastCommand, patch) : message.data.command;
           if (renderer) {
-            guardedRender(() => {
-              if (patch && renderer instanceof TracksideRenderer) renderer.render(lastCommand, patch);
-              else renderer!.render(lastCommand);
-            });
+            guardedRender(() => renderer!.render(lastCommand, patch));
             let aspectRatio = renderer.getAspectRatio();
             processAspectRatio(aspectRatio);
-
-            // Update table range
-            if (type === TabType.Table) {
-              let tableRenderer = renderer as TableRenderer;
-              window.sendMainMessage("add-table-range", {
-                uuid: tableRenderer.UUID,
-                range: tableRenderer.getTimestampRange()
-              });
-            }
+            reportTimestampRange(false);
           }
           break;
 
         case "set-2d-camera":
-          if (type === TabType.Field2d) {
-            (renderer as Field2dRenderer).set2DCamera(message.data);
+          if (renderer?.set2DCamera) {
+            renderer.set2DCamera(message.data);
             scheduleSaveState(); // The camera mode is part of the saved state
           }
           break;
@@ -238,19 +170,20 @@ function processAspectRatio(aspectRatio: number | null) {
       if (aspectRatio > MAX_ASPECT_RATIO) aspectRatio = MAX_ASPECT_RATIO;
       if (aspectRatio < 1 / MAX_ASPECT_RATIO) aspectRatio = 1 / MAX_ASPECT_RATIO;
     }
-    window.sendMainMessage("set-aspect-ratio", { aspectRatio, lock: type !== TabType.Field2d });
+    window.sendMainMessage("set-aspect-ratio", { aspectRatio, lock: renderer?.lockAspectRatio !== false });
   }
 }
 
-window.addEventListener("beforeunload", () => {
-  if (type === TabType.Table) {
-    let tableRenderer = renderer as TableRenderer;
-    window.sendMainMessage("add-table-range", {
-      uuid: tableRenderer.UUID,
-      range: null
-    });
-  }
-});
+/** A renderer that shows part of the log (Table) tells the hub's controller which range to load. */
+function reportTimestampRange(closing: boolean) {
+  if (!renderer?.getTimestampRange || renderer.UUID === undefined) return;
+  window.sendMainMessage("add-table-range", {
+    uuid: renderer.UUID,
+    range: closing ? null : renderer.getTimestampRange()
+  });
+}
+
+window.addEventListener("beforeunload", () => reportTimestampRange(true));
 
 window.addEventListener("keydown", (event) => {
   if (
