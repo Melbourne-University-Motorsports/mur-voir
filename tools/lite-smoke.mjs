@@ -1376,6 +1376,11 @@ try {
   assert.match(await runsPopup.locator(".fault-list").innerText(), /IMD fault, shutdown circuit opened.*16:05, 16:09/s);
   assert.equal(await runsPopup.locator("button#open").isEnabled(), true);
   await shot("lite_runs_faults", true);
+  await downloadButton.click();
+  await downloadTypes.waitFor({ state: "visible" });
+  await shot("lite_runs_file_types", true);
+  await downloadMf4.press("Escape");
+  await downloadTypes.waitFor({ state: "hidden" });
   await runsPopup.locator("button#copy-link").click();
   await runsPopup.locator(".alert-text", { hasText: "Link copied" }).waitFor();
   const faultRunName = await faultRow.getAttribute("data-name");
@@ -1384,14 +1389,8 @@ try {
     `http://127.0.0.1:${port}/?vehicle=mur27&run=${faultRunName}`
   );
 
-  // Export the run as CSV while the hub keeps receiving live telemetry.
+  // Choose CSV by keyboard while the hub keeps receiving live telemetry.
   const liveLog = await frame.evaluateHandle(() => window.log);
-  await downloadButton.click();
-  await downloadTypes.waitFor({ state: "visible" });
-  await shot("lite_runs_file_types", true);
-  // Escape closes the dropdown, then keyboard navigation can choose CSV.
-  await downloadMf4.press("Escape");
-  await downloadTypes.waitFor({ state: "hidden" });
   await downloadButton.press("Enter");
   await downloadMf4.press("Tab");
   assert.equal(await downloadCsv.evaluate((button) => document.activeElement === button), true);
