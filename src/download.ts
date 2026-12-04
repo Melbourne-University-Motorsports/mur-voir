@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-// File > Download runs…: lists the MUR run archive, downloads runs and opens one. The main process
+// File > Download runs…: lists the MUR run archive and performs actions on selected runs. The main process
 // (Lite's page or Electron) talks to the archive; this page only shows state and sends requests.
 
 import NamedMessage from "./shared/NamedMessage";
@@ -55,6 +55,9 @@ const COPY_BUTTON = document.getElementById("copy-link") as HTMLButtonElement;
 const OPEN_BUTTON = document.getElementById("open") as HTMLButtonElement;
 const EXIT_BUTTON = document.getElementById("exit") as HTMLButtonElement;
 const DOWNLOAD_BUTTON = document.getElementById("download") as HTMLButtonElement;
+const DOWNLOAD_TYPES = document.getElementById("download-types") as HTMLElement;
+const DOWNLOAD_MF4_BUTTON = document.getElementById("download-mf4") as HTMLButtonElement;
+const DOWNLOAD_CSV_BUTTON = document.getElementById("download-csv") as HTMLButtonElement;
 const SCRIM = document.querySelector(".scrim") as HTMLElement;
 const DIALOG_TEXT = document.querySelector(".dialog-text") as HTMLElement;
 const DIALOG_BUTTONS = document.querySelector(".dialog-buttons") as HTMLElement;
@@ -87,15 +90,16 @@ let noticeTimer: number | null = null;
 let doneTimer: number | null = null;
 
 const isLite = () => platform === "lite";
-// A failed job unlocks the ticks: Download or Open resumes it only while the same runs stay ticked.
+// A failed job unlocks the ticks. The same action resumes it while the same runs stay ticked.
 const busy = () => job !== null && job.phase !== "done" && job.phase !== "failed";
 const runNamed = (name: string) => runs.find((run) => run.name === name);
 const resumes = (kind: JobKind) => {
+  if (kind !== "open") return resumesJob(job, kind, selected);
   const target = openTarget(
     selected,
     runs.map((run) => run.name)
   );
-  return resumesJob(job, kind, kind === "download" ? selected : target === null ? [] : [target]);
+  return resumesJob(job, kind, target === null ? [] : [target]);
 };
 const labelOf = (name: string) => {
   const run = runNamed(name);
@@ -116,6 +120,7 @@ function handleMainMessage(message: NamedMessage) {
   switch (message.name) {
     case "set-platform":
       platform = message.data;
+      if (isLite()) DOWNLOAD_BUTTON.setAttribute("popovertarget", DOWNLOAD_TYPES.id);
       sendMainMessage("load", { before: null });
       break;
 
@@ -336,6 +341,8 @@ function jobText(state: JobState): string {
   const verb =
     state.kind === "open"
       ? "Opening " + labelOf(state.names[0])
+      : state.kind === "export-csv"
+      ? "Exporting " + labelOf(state.names[0])
       : count > 1
       ? `Downloading ${count} runs`
       : "Downloading " + labelOf(state.names[0]);
@@ -348,14 +355,17 @@ function jobText(state: JobState): string {
       return `${verb}${step}: ${megabytes(state.received)}` + (total ? ` / ${megabytes(total)} MB` : " MB");
     }
     case "finishing":
+      if (state.kind === "export-csv") return "Decoding telemetry and writing CSV…";
       return state.kind === "open" ? `${verb}: reading the log` : `${verb}${step}: saving`;
     case "failed": {
+      if (state.kind === "export-csv") return `${state.error ?? "CSV export failed"}. Choose CSV again.`;
       const total = state.total;
       const percent = total ? ` at ${Math.round((state.received / total) * 100)}%` : "";
       const again = state.kind === "open" ? "Open" : "Download";
       return `${state.error ?? "Failed"}${percent}. ${again} again to resume.`;
     }
     case "done":
+      if (state.kind === "export-csv") return `Downloaded ${state.names[0]}.csv`;
       return state.kind === "open"
         ? "Opened"
         : `Downloaded ${count > 1 ? count + " runs" : labelOf(state.names[0])}` +
@@ -414,11 +424,11 @@ function renderFooter() {
 
   COPY_BUTTON.disabled = !actions.copyLink;
   DOWNLOAD_BUTTON.disabled = !(actions.download || resumeDownload);
-  DOWNLOAD_BUTTON.title = resumeDownload
-    ? "Try again"
-    : selected.length > 1
-    ? `Download ${selected.length} runs`
-    : "Download";
+  DOWNLOAD_BUTTON.title =
+    resumeDownload && !isLite() ? "Try again" : selected.length > 1 ? `Download ${selected.length} runs` : "Download";
+  DOWNLOAD_CSV_BUTTON.disabled = actions.single === null;
+  DOWNLOAD_CSV_BUTTON.title = actions.single === null ? "Select one run to download as CSV" : "Decoded telemetry";
+  if (isLite() && DOWNLOAD_BUTTON.disabled) DOWNLOAD_TYPES.hidePopover();
   OPEN_BUTTON.disabled = !(actions.open || resumeOpen);
   OPEN_BUTTON.title = resumeOpen
     ? "Try again"
@@ -587,9 +597,22 @@ FILTER.addEventListener("change", () => {
 COPY_BUTTON.addEventListener("click", () => {
   if (selected.length === 1) sendMainMessage("copy-link", selected[0]);
 });
-DOWNLOAD_BUTTON.addEventListener("click", () => {
+function downloadMf4() {
   if (resumes("download")) sendMainMessage("retry");
   else if (selected.length > 0 && !busy()) sendMainMessage("download", [...selected]);
+}
+
+DOWNLOAD_BUTTON.addEventListener("click", () => {
+  if (!isLite()) downloadMf4();
+});
+DOWNLOAD_MF4_BUTTON.addEventListener("click", () => {
+  DOWNLOAD_TYPES.hidePopover();
+  downloadMf4();
+});
+DOWNLOAD_CSV_BUTTON.addEventListener("click", () => {
+  DOWNLOAD_TYPES.hidePopover();
+  if (resumes("export-csv")) sendMainMessage("retry");
+  else if (selected.length === 1 && !busy()) sendMainMessage("export-csv", selected[0]);
 });
 OPEN_BUTTON.addEventListener("click", openTicked);
 EXIT_BUTTON.addEventListener("click", () => sendMainMessage(busy() ? "cancel-job" : "close"));

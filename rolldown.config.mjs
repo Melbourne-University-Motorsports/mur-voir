@@ -113,7 +113,7 @@ export default () => {
         ...(isLite ? ["uploadAsset.ts"] : []),
 
         "hub/dataSources/wpilog/wpilogWorker.ts",
-        ...(isLite ? ["main/lite/xzWorker.ts"] : []),
+        ...(isLite ? ["main/lite/xzWorker.ts", "main/lite/archiveCsvWorker.ts"] : []),
         ...(!isLite ? ["hub/exportWorker.ts"] : []),
         "hub/dataSources/csv/csvWorker.ts",
         "hub/dataSources/can/candumpWorker.ts",

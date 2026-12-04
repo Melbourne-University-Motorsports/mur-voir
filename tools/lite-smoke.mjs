@@ -1360,6 +1360,11 @@ try {
   for (const id of ["open", "download", "copy-link", "exit"]) {
     assert.equal(await runsPopup.locator(`button#${id} > img`).count(), 1, `#${id} is an icon button`);
   }
+  const downloadButton = runsPopup.locator("#download");
+  const downloadTypes = runsPopup.locator("#download-types");
+  const downloadMf4 = downloadTypes.getByRole("button", { name: "MF4", exact: true });
+  const downloadCsv = downloadTypes.getByRole("button", { name: "CSV", exact: true });
+  assert.equal(await downloadButton.isEnabled(), false);
   await runsPopup.locator("select.filter").selectOption("parked");
   assert.equal(await rows.count(), 3);
   await runsPopup.locator("select.filter").selectOption("all");
@@ -1379,6 +1384,57 @@ try {
     `http://127.0.0.1:${port}/?vehicle=mur27&run=${faultRunName}`
   );
 
+  // Export the run as CSV while the hub keeps receiving live telemetry.
+  const liveLog = await frame.evaluateHandle(() => window.log);
+  await downloadButton.click();
+  await downloadTypes.waitFor({ state: "visible" });
+  await shot("lite_runs_file_types", true);
+  // Escape closes the dropdown, then keyboard navigation can choose CSV.
+  await downloadMf4.press("Escape");
+  await downloadTypes.waitFor({ state: "hidden" });
+  await downloadButton.press("Enter");
+  await downloadMf4.press("Tab");
+  assert.equal(await downloadCsv.evaluate((button) => document.activeElement === button), true);
+  const csvDownload = page.waitForEvent("download");
+  await downloadCsv.press("Enter");
+  const csv = await csvDownload;
+  assert.equal(csv.suggestedFilename(), faultRunName + ".csv");
+  const csvText = await readFile(await csv.path(), "utf8");
+  assert.match(csvText, /^\uFEFFElapsed seconds from run start,Signal,Value,Unit\r\n/);
+  assert.deepEqual(
+    csvText.split("\r\n").filter((line) => line.includes(",INVERTER/INV_MotorSpeedRPM,")),
+    [
+      "0,INVERTER/INV_MotorSpeedRPM,1000,rpm",
+      "0.5,INVERTER/INV_MotorSpeedRPM,2000,rpm",
+      "1,INVERTER/INV_MotorSpeedRPM,3000,rpm",
+      "1.5,INVERTER/INV_MotorSpeedRPM,4000,rpm"
+    ]
+  );
+  await runsPopup.locator(".job.done", { hasText: faultRunName + ".csv" }).waitFor();
+  await shot("lite_runs_csv_done", true);
+  await runsPopup.locator(".scrim").waitFor({ state: "hidden" });
+  assert.equal(await frame.evaluate((log) => window.log === log, liveLog), true);
+  assert.equal(new URL(page.url()).searchParams.has("run"), false);
+  await liveLog.dispose();
+
+  // A bad MF4 produces a retryable error. Retry fetches and decodes a corrected binary log.
+  const runFile = `**/api/v1/archive/runs/${faultRunName}/file?*`;
+  await page.route(runFile, (route) => route.fulfill({ body: "Invalid MF4" }), { times: 1 });
+  await downloadButton.click();
+  await downloadCsv.click();
+  await runsPopup.locator(".job.failed", { hasText: "Not an ASAM MDF file" }).waitFor();
+  await page.route(runFile, (route) => route.fulfill({ path: "test/fixtures/mf4/decoded-2.mf4" }), { times: 1 });
+  const retryDownload = page.waitForEvent("download");
+  await downloadButton.click();
+  await downloadCsv.click();
+  const retryText = await readFile(await (await retryDownload).path(), "utf8");
+  assert.match(retryText, /\r\n0,Vehicle\/Signed,-12,A\r\n/);
+  assert.match(retryText, /\r\n1.5,Vehicle\/Speed,40,m\/s\r\n/);
+  assert.deepEqual(
+    retryText.split("\r\n").filter((line) => line.includes(",Vehicle/State,")),
+    ["0,Vehicle/State,Idle,", "0.5,Vehicle/State,Drive,", "1.5,Vehicle/State,Idle,"]
+  );
+
   // Download takes any number of runs, one MF4 each; the uploading run answers 202 first.
   const uploadingRow = rows.filter({ hasText: "Uploading, 11 of 18 min in" });
   await uploadingRow.click();
@@ -1389,9 +1445,11 @@ try {
     /^Open the most recent ticked run, .*14:55$/
   );
   assert.equal(await runsPopup.locator("button#copy-link").isEnabled(), false);
+  await downloadButton.click();
+  assert.equal(await downloadCsv.isEnabled(), false);
   const downloads = [];
   page.on("download", (download) => downloads.push(download));
-  await runsPopup.locator('button#download[title="Download 2 runs"]').click();
+  await downloadMf4.click();
   await runsPopup.locator(".job.done", { hasText: "Downloaded 2 runs to Downloads" }).waitFor();
   const expectedFiles = [faultRunName, await uploadingRow.getAttribute("data-name")].map((name) => name + ".mf4");
   assert.deepEqual(downloads.map((download) => download.suggestedFilename()).sort(), expectedFiles.sort());
@@ -1654,7 +1712,7 @@ try {
   }
   assert.deepEqual(secureErrors, [], "HTTPS browser errors");
   console.log(
-    "Lite smoke passed: same-host MUR HTTP/WS and HTTPS/WSS, live value, sidebar filter, graph, shared timeline, experimental lap modes, layout download/upload, default layout on first open, from the menu and from ?layout=, phone fault grades, Outdoor color scheme, forced light and dark theme, Download runs (list, filters, faults, 202, downloads, open over live, open without live, attached DBCs, links, ?run= without live auto-start), CSV picker."
+    "Lite smoke passed: same-host MUR HTTP/WS and HTTPS/WSS, live value, sidebar filter, graph, shared timeline, experimental lap modes, layout download/upload, default layout on first open, from the menu and from ?layout=, phone fault grades, Outdoor color scheme, forced light and dark theme, Download runs (list, filters, faults, 202, downloads, CSV file type and retry, open over live, open without live, attached DBCs, links, ?run= without live auto-start), CSV picker."
   );
 } finally {
   await browser?.close();

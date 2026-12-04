@@ -5,12 +5,12 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-// One Download or Open in the Download runs popup: fetches each run's file in turn and reports progress.
+// One action in the Download runs popup: fetches each run's file in turn and reports progress.
 // Lite and the Electron main process both run it; only the sinks differ.
 
 import { ArchiveClient, ArchiveError, RunTransfer, TransferSink } from "./archive";
 
-export type JobKind = "download" | "open";
+export type JobKind = "download" | "open" | "export-csv";
 export type JobPhase = "preparing" | "fetching" | "failed" | "finishing" | "done";
 
 /** Sent to the popup on every change. */
@@ -32,8 +32,8 @@ export interface JobState {
 }
 
 export interface JobSink extends TransferSink {
-  /** The run is complete at `size` bytes: save or open it. Throws if what it holds isn't that size. */
-  finish(size: number): Promise<void>;
+  /** The run is complete at `size` bytes: save, open or convert it. */
+  finish(size: number, signal: AbortSignal): Promise<void>;
   /** Cancelled: drop any partial output. */
   discard(): Promise<void>;
 }
@@ -87,7 +87,12 @@ export class ArchiveJob {
       while (this.state.index < this.state.names.length) {
         const name = this.state.names[this.state.index];
         if (this.transfer === null) {
-          this.sink = await this.makeSink(name);
+          const sink = await this.makeSink(name);
+          if (this.cancelled) {
+            await sink.discard();
+            return false;
+          }
+          this.sink = sink;
           this.transfer = new RunTransfer(this.client, name, this.sink, (progress) => {
             if (progress.phase === "preparing") this.update({ phase: "preparing", retryInS: progress.retryInS });
             else this.update({ phase: "fetching", received: progress.received, total: progress.total, retryInS: null });
@@ -95,9 +100,12 @@ export class ArchiveJob {
         }
         await this.transfer.run(controller.signal);
         if (this.cancelled) return false;
+        const received = this.transfer.received;
+        const sink = this.sink!;
         this.update({ phase: "finishing" });
-        await this.sink!.finish(this.transfer.received);
-        this.state.finishedBytes += this.transfer.received;
+        await sink.finish(received, controller.signal);
+        if (this.cancelled) return false;
+        this.state.finishedBytes += received;
         this.transfer = null;
         this.sink = null;
         this.update({ index: this.state.index + 1, received: 0, total: null });

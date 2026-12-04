@@ -20,6 +20,7 @@ import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
 import {
   archiveBase,
   ArchiveClient,
+  ArchiveError,
   MemorySink,
   readRunParam,
   runLink,
@@ -226,7 +227,7 @@ function openPopupWindow(
           "keydown",
           (event) => {
             if (event.code === "Escape") {
-              closePopupWindow();
+              if (!POPUP_FRAME.contentDocument?.querySelector(":popover-open")) closePopupWindow();
             } else {
               processKeydown(event as KeyboardEvent);
             }
@@ -422,6 +423,27 @@ function saveBlob(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+async function convertArchiveCsv(mf4: Blob, signal: AbortSignal): Promise<Blob> {
+  signal.throwIfAborted();
+  const worker = new Worker("bundles/archiveCsvWorker.js", { type: "module" });
+  let abort: (() => void) | undefined;
+  try {
+    return await new Promise<Blob>((resolve, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      worker.onmessage = ({ data }: MessageEvent<Blob | string>) => {
+        if (data instanceof Blob) resolve(data);
+        else reject(new ArchiveError("bad_response", "Couldn't export CSV: " + data));
+      };
+      worker.onerror = worker.onmessageerror = () => reject(new Error("Couldn't run the CSV converter"));
+      worker.postMessage(mf4);
+    });
+  } finally {
+    if (abort !== undefined) signal.removeEventListener("abort", abort);
+    worker.terminate();
+  }
+}
+
 /**
  * A run in memory, held once as Blob parts (see MemorySink). When complete, the browser saves that Blob
  * or the hub opens it as a File; neither copies the bytes. Opening then makes the one copy the importer
@@ -434,11 +456,16 @@ function memorySink(run: RunRef, kind: JobKind): JobSink {
     reset: () => sink.reset(),
     size: () => sink.size(),
     discard: async () => sink.reset(),
-    finish: async (size) => {
+    finish: async (size, signal) => {
       if (sink.size() !== size) throw new Error(`The download has ${sink.size()} of ${size} bytes`);
       const filename = run.name + ".mf4";
-      if (kind === "download") saveBlob(sink.blob(), filename);
-      else {
+      if (kind === "export-csv") {
+        const csv = await convertArchiveCsv(sink.blob(), signal);
+        signal.throwIfAborted();
+        saveBlob(csv, run.name + ".csv");
+      } else if (kind === "download") {
+        saveBlob(sink.blob(), filename);
+      } else {
         uploadedFiles = new Map([[filename, sink.file(filename)]]);
         sendMessage(hubPort, "open-files", { files: [filename], merge: false, run });
       }
@@ -492,6 +519,10 @@ function openDownloadRuns(openOnStart: RunRef | null = null) {
 
       case "download":
         startArchiveJob("download", message.data);
+        break;
+
+      case "export-csv":
+        startArchiveJob("export-csv", [message.data]);
         break;
 
       case "open":
