@@ -50,7 +50,7 @@ function init(): boolean {
   newTabButton.addEventListener("click", () => {
     awaitingNewTab = true;
     const rect = newTabButton.getBoundingClientRect();
-    window.sendMainMessage("ask-new-tab", { x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+    window.sendHubMessage("ask-new-tab", { x: rect.x, y: rect.y, width: rect.width, height: rect.height });
   });
   // Capture phase, so Escape closes only the prompt
   window.addEventListener(

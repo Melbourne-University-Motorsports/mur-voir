@@ -381,7 +381,7 @@ export default class NT4Source extends LiveDataSource {
             this.noFieldsTimeout = setTimeout(() => {
               if (this.noFieldsWarningShown) return;
               this.noFieldsWarningShown = true;
-              window.sendMainMessage("error", {
+              window.sendHubMessage("error", {
                 title: "Problem with NT4 connection",
                 content:
                   "No fields were received from the server. AdvantageKit mode is selected. Are you connecting to a server without AdvantageKit?"

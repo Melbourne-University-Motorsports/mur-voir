@@ -159,13 +159,13 @@ export default class Sidebar {
       button.addEventListener("click", () => {
         if (active && !IS_LITE) {
           active = false;
-          window.sendMainMessage("close-app-menu", {
+          window.sendHubMessage("close-app-menu", {
             index: index
           });
         } else {
           active = true;
           let rect = button.getBoundingClientRect();
-          window.sendMainMessage("open-app-menu", {
+          window.sendHubMessage("open-app-menu", {
             index: index,
             rect: {
               x: rect.x,
@@ -218,7 +218,7 @@ export default class Sidebar {
         .sort()
         .map((key) => key + " = " + this.tuningValueCache[key])
         .join("\n");
-      window.sendMainMessage("ask-open-tuning-context-menu", {
+      window.sendHubMessage("ask-open-tuning-context-menu", {
         isTuningMode: this.isTuningMode,
         values: values,
         position: [event.clientX, event.clientY]
@@ -697,7 +697,7 @@ export default class Sidebar {
         const warningText =
           "Values with conflicting types have been written to this field. Only values compatible with the initial type can be viewed and exported.";
         typeWarningSpan.addEventListener("click", () => {
-          window.sendMainMessage("alert", {
+          window.sendHubMessage("alert", {
             title: "Conflicting types",
             content: warningText
           });
@@ -801,7 +801,7 @@ export default class Sidebar {
     label.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       mouseDownInfo = null;
-      window.sendMainMessage("ask-open-sidebar-context-menu", {
+      window.sendHubMessage("ask-open-sidebar-context-menu", {
         title: title,
         fullTitle: fullTitle,
         position: [event.clientX, event.clientY]

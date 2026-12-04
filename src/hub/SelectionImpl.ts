@@ -40,7 +40,7 @@ export default class SelectionImpl implements Selection {
     [this.PLAY_BUTTON, this.PAUSE_BUTTON].forEach((button) => {
       button.addEventListener("contextmenu", () => {
         let rect = button.getBoundingClientRect();
-        window.sendMainMessage("ask-playback-options", {
+        window.sendHubMessage("ask-playback-options", {
           speed: this.playbackSpeed,
           looping: this.playbackLooping,
           rect: {

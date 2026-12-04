@@ -12,11 +12,10 @@ import { BUILD_DATE, COPYRIGHT, LITE_VERSION } from "../../shared/buildConstants
 import ButtonRect from "../../shared/ButtonRect";
 import { ensureThemeContrast } from "../../shared/Colors";
 import { applyColorScheme } from "../../shared/ColorScheme";
-import { DEFAULT_LAYOUTS, getDefaultLayout } from "../../shared/DefaultLayouts";
-import { Field2dCameraMode } from "../../shared/Field2dCameraMode";
+import { getDefaultLayout } from "../../shared/DefaultLayouts";
 import { HubState } from "../../shared/HubState";
-import LineGraphFilter from "../../shared/LineGraphFilter";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
+import { DownloadToMain, HubToMain, MainToDownload, MainToHub, MainToSourceListHelp } from "../../shared/MainMessages";
 import {
   archiveBase,
   ArchiveClient,
@@ -27,11 +26,10 @@ import {
   sameRun,
   withRunParam
 } from "../../shared/mur/archive";
-import { ArchiveJob, JobKind, JobSink } from "../../shared/mur/archiveJob";
-import NamedMessage from "../../shared/NamedMessage";
-import { DEFAULT_PREFS, mergePreferences } from "../../shared/Preferences";
-import { SourceListConfig, SourceListItemState, SourceListTypeMemory } from "../../shared/SourceListConfig";
-import {
+import { JobKind, JobSink } from "../../shared/mur/archiveJob";
+import { MessageData, NamedMessage } from "../../shared/NamedMessage";
+import { SourceListConfig } from "../../shared/SourceListConfig";
+import TabType, {
   getDefaultTabTitle,
   getTabAccelerator,
   getTabIcon,
@@ -39,9 +37,38 @@ import {
   NEW_TAB_TYPES
 } from "../../shared/TabType";
 import { applyThemeMode, isDarkMode } from "../../shared/ThemeMode";
-import { Units } from "../../shared/units";
-import { htmlEncode } from "../../shared/util";
-import { GITHUB_REPOSITORY } from "../github";
+import { formatDate, htmlEncode } from "../../shared/util";
+import {
+  AppCommand,
+  appMenu,
+  AppMenuItem,
+  AppMenuSection,
+  liteShortcutItem,
+  liteTabShortcut,
+  selectedLiveSourceId
+} from "../common/appMenu";
+import { ArchivePopup } from "../common/archivePopup";
+import { parseLayoutFile, singleHubLayout, startHub } from "../common/layouts";
+import { EditRangeRequest, MainHost } from "../common/MainHost";
+import {
+  cameraMenu,
+  MenuEntry,
+  pointRect,
+  showAxisMenu,
+  showPlaybackOptions,
+  showRenameTabMenu,
+  showSourceListClearMenu,
+  showSourceListTypeMenu
+} from "../common/menus";
+import { readHubState, saveHubState } from "../common/state";
+import {
+  MainStore,
+  readPreferences,
+  readTypeMemory,
+  saveTypeMemory,
+  StoreKey,
+  updatePreferences
+} from "../common/store";
 import { loadAssets } from "./assetLoader";
 import { LocalStorageKeys } from "./localStorageKeys";
 
@@ -65,7 +92,6 @@ const archiveClient = new ArchiveClient(archiveBase(window.location.origin));
 const clientFor = (vehicle: string) =>
   vehicle === archiveClient.vehicle ? archiveClient : new ArchiveClient(archiveClient.base, undefined, vehicle);
 let archivePort: MessagePort | null = null;
-let archiveJob: ArchiveJob | null = null;
 /** What the hub shows: live telemetry arriving, and the run open from the archive. */
 let viewSource: { live: boolean; run: RunRef | null } = { live: false, run: null };
 /** A run named by ?run= on load that hasn't opened yet; the URL keeps it until it opens or is abandoned. */
@@ -76,25 +102,26 @@ let pendingLinkRun: RunRef | null = null;
  * follow, so a change applies without a reload.
  */
 function applyLiteLook() {
-  const prefs = { ...DEFAULT_PREFS };
-  const raw = localStorage.getItem(LocalStorageKeys.PREFS);
-  if (raw !== null) mergePreferences(prefs, JSON.parse(raw));
+  const prefs = readPreferences(liteStore);
   applyThemeMode(prefs.theme); // Includes the frames
   for (const doc of [document, HUB_FRAME?.contentDocument, POPUP_FRAME?.contentDocument]) {
     if (doc?.documentElement) applyColorScheme(prefs.colorScheme, doc);
   }
 }
 
+/** A menu label with its shortcut. A phone has no keyboard and a tab without a shortcut shows none. */
 function menuLabel(label: string, shortcut: string) {
-  return document.body.classList.contains("phone-hub") ? label : `${label} (${shortcut})`;
+  return shortcut === "" || document.body.classList.contains("phone-hub") ? label : `${label} (${shortcut})`;
+}
+
+/** The New Tab menu label of a tab type: icon, title and its Alt shortcut, if it has one. */
+function newTabLabel(type: TabType) {
+  return menuLabel(`${getTabIcon(type)} ${getDefaultTabTitle(type)}`, liteTabShortcut(type));
 }
 
 function newTabMenuItems(): MenuItem[] {
   return NEW_TAB_TYPES.filter((type) => LITE_COMPATIBLE_TABS.includes(type)).map((type) => ({
-    content: menuLabel(
-      `${getTabIcon(type)} ${getDefaultTabTitle(type)}`,
-      getTabAccelerator(type).replace("Alt+", "\u2325 ")
-    ),
+    content: newTabLabel(type),
     callback: () => sendMessage(hubPort, "new-tab", type)
   }));
 }
@@ -194,7 +221,7 @@ function openPopupWindow(
   path: string,
   size: [number, number],
   type: "pixels" | "percent",
-  messageCallback?: (message: NamedMessage | any, port: MessagePort) => void,
+  messageCallback?: (message: any, port: MessagePort) => void,
   requireForceClose = false
 ): Promise<MessagePort> {
   return new Promise((resolve) => {
@@ -258,14 +285,8 @@ function runPopupCloseCallback() {
   callback?.();
 }
 
-/**
- * Sends a message to a port.
- * @param window The window target
- * @param name The name of the message
- * @param data Arbitrary data to include
- * @returns Whether the operation was successful
- */
-function sendMessage(port: MessagePort | null, name: string, data?: any, transfer: Transferable[] = []): boolean {
+/** Posts a message to a port, transferring `transfer`. Returns whether that worked. */
+function postToPort(port: MessagePort | null, name: string, data: unknown, transfer: Transferable[] = []): boolean {
   try {
     port?.postMessage({ name: name, data: data }, transfer);
   } catch (e) {
@@ -274,10 +295,203 @@ function sendMessage(port: MessagePort | null, name: string, data?: any, transfe
   return true;
 }
 
+/** Sends a message to the hub. */
+function sendMessage<K extends keyof MainToHub & string>(
+  port: MessagePort | null,
+  name: K,
+  ...data: MessageData<MainToHub, K>
+): boolean {
+  return postToPort(port, name, data[0]);
+}
+
+/** Sends a message to the Download runs popup. */
+function sendToArchive<K extends keyof MainToDownload & string>(
+  port: MessagePort | null,
+  name: K,
+  ...data: MessageData<MainToDownload, K>
+) {
+  postToPort(port, name, data[0]);
+}
+
+/** Sends a message to the source list help popup. */
+function sendToHelp<K extends keyof MainToSourceListHelp & string>(
+  port: MessagePort,
+  name: K,
+  ...data: MessageData<MainToSourceListHelp, K>
+) {
+  postToPort(port, name, data[0]);
+}
+
+/** Lite keeps preferences, field type memory and recent unit conversions in local storage. */
+const STORE_KEYS: Record<StoreKey, string> = {
+  prefs: LocalStorageKeys.PREFS,
+  "type-memory": LocalStorageKeys.TYPE_MEMORY,
+  "recent-units": LocalStorageKeys.RECENT_UNITS,
+  state: LocalStorageKeys.STATE
+};
+const liteStore: MainStore = {
+  read(key) {
+    try {
+      const raw = localStorage.getItem(STORE_KEYS[key]);
+      return raw === null ? null : JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  },
+  write(key, value) {
+    localStorage.setItem(STORE_KEYS[key], JSON.stringify(value));
+  }
+};
+
+/** Popup menu items for a shared menu. The popup menu sets its text as HTML. */
+function liteMenuItems(items: MenuEntry[]): (MenuItem | Submenu | "-")[] {
+  return items.map((item) => {
+    if (item === "separator") return "-";
+    const content = (item.checked ? "\u2714 " : "") + htmlEncode(item.label);
+    if (item.submenu) {
+      return {
+        content,
+        // Submenus hold items only
+        items: liteMenuItems(item.submenu).filter((entry): entry is MenuItem => entry !== "-" && !("items" in entry))
+      };
+    }
+    return {
+      content,
+      className: item.enabled === false ? "disabled" : undefined,
+      style: item.color ? `color: ${ensureThemeContrast(item.color, isDarkMode())};` : undefined,
+      callback: item.enabled === false || !item.click ? undefined : () => item.click!()
+    };
+  });
+}
+
+/** Opens the edit range popup: an axis range, or one Trackside critical limit. */
+async function openEditRange(request: EditRangeRequest, done: (range: [number | null, number | null]) => void) {
+  const size: [number, number] = request.kind === "limit" ? [360, 160] : [300, 108];
+  const port = await openPopupWindow("www/editRange.html", size, "pixels", (range) => {
+    closePopupWindow();
+    done(range);
+  });
+  const { kind, ...limit } = request;
+  port.postMessage(request.kind === "limit" ? { limits: true, ...limit } : request.range);
+}
+
+/** The shared main-process code's view of the hub frame. */
+const liteHost: MainHost = {
+  send: (name, ...data) => sendMessage(hubPort, name, ...data),
+  showMenu: (items, anchor) => openMenu(anchor.rect, liteMenuItems(items)),
+  showMessage: (_kind, text) => window.alert(text.content),
+  copyText,
+  openLink: (url) => void window.open(url, "_blank"),
+  editRange: (request, done) => void openEditRange(request, done),
+  editUnitConversion: async (preset, done) => {
+    const port = await openPopupWindow("www/unitConversion.html", [300, 162], "pixels", (result) => {
+      closePopupWindow();
+      done(result);
+    });
+    port.postMessage(preset);
+  },
+  renameTab: async (name, done) => {
+    const port = await openPopupWindow("www/renameTab.html", [300, 81], "pixels", (newName: string) => {
+      closePopupWindow();
+      done(newName);
+    });
+    port.postMessage(name);
+  },
+  showSourceListHelp: (config) => openSourceListHelp(config),
+  store: liteStore,
+  preferencesChanged: (prefs) => {
+    applyLiteLook();
+    sendMessage(hubPort, "set-preferences", prefs);
+  }
+};
+
+/** The application menu, as Lite's title bar and keyboard shortcuts use it. */
+function liteAppMenu(): AppMenuSection[] {
+  const prefs = readPreferences(liteStore);
+  return appMenu({
+    platform: "lite",
+    liveSources,
+    selectedLiveSource: selectedLiveSourceId(liveSources, prefs.liveMode),
+    newTabItems: NEW_TAB_TYPES.filter((type) => LITE_COMPATIBLE_TABS.includes(type)).map((type) => ({
+      label: newTabLabel(type),
+      click: () => sendMessage(hubPort, "new-tab", type)
+    })),
+    toHub: (name, ...data) => sendMessage(hubPort, name, ...data),
+    run: runAppCommand,
+    selectLiveSource: (id) => {
+      liteHost.preferencesChanged(updatePreferences(liteStore, { liveMode: id }));
+      sendMessage(hubPort, "start-live", "robot");
+    },
+    openLink: (url) => void window.open(url, "_blank")
+  });
+}
+
+/** Application menu items with their Lite shortcuts in the label, as menu entries. */
+function liteAppMenuItems(items: AppMenuItem[]): MenuEntry[] {
+  const modifier = navigator.userAgent.includes("Macintosh") ? "\u2318" : "Ctrl";
+  return items.flatMap((item): MenuEntry[] => {
+    if (item === "separator") return [item];
+    if (item.visible === false) return [];
+    const shortcut = item.liteShortcut;
+    return [
+      {
+        ...item,
+        label: shortcut
+          ? menuLabel(item.label, `${shortcut.shift ? "\u21e7 " : ""}${modifier} ${shortcut.label}`)
+          : item.label,
+        submenu: item.submenu ? liteAppMenuItems(item.submenu) : undefined
+      }
+    ];
+  });
+}
+
+/** The application menu commands Lite does its own way. */
+function runAppCommand(command: AppCommand) {
+  switch (command) {
+    case "about": {
+      const detail = ["Version: " + LITE_VERSION, "Build Date: " + BUILD_DATE, "User Agent: " + navigator.userAgent];
+      window.alert("======= mur-voir Lite =======\n" + COPYRIGHT + "\n\n" + detail.join("\n"));
+      break;
+    }
+    case "preferences":
+      openPreferences();
+      break;
+    case "licenses":
+      openPopupWindow("www/licenses.html", [50, 75], "percent");
+      break;
+    case "open-log":
+      openLocalLog();
+      break;
+    case "download-runs":
+      openDownloadRuns();
+      break;
+    case "export-layout":
+      requestLayoutExport();
+      break;
+    case "import-layout":
+      importLayout();
+      break;
+    case "upload-asset":
+      openUploadAsset();
+      break;
+    case "close-tab":
+      sendMessage(hubPort, "close-tab");
+      break;
+    // Desktop only
+    case "add-logs":
+    case "show-assets-folder":
+    case "toggle-custom-assets-folder":
+    case "new-tab-popup":
+    case "new-window":
+    case "close-window":
+      break;
+  }
+}
+
 /** Opens a popup window for source list help. */
 function openSourceListHelp(config: SourceListConfig) {
   openPopupWindow("www/sourceListHelp.html", [30, 65], "percent").then((port) => {
-    sendMessage(port, "set-config", config);
+    sendToHelp(port, "set-config", config);
   });
 }
 
@@ -293,9 +507,7 @@ function openPreferences() {
     localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(message));
     applyLiteLook();
   }).then((port) => {
-    let prefs = DEFAULT_PREFS;
-    let prefsRaw = localStorage.getItem(LocalStorageKeys.PREFS);
-    if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
+    const prefs = readPreferences(liteStore);
     port.postMessage({ platform: "lite", prefs: prefs });
   });
 }
@@ -339,7 +551,7 @@ function requestLayoutExport() {
 
 function exportLayout(state: HubState) {
   const url = URL.createObjectURL(
-    new Blob([JSON.stringify({ version: LITE_VERSION, hubs: [state], satellites: [] }, null, 2)], {
+    new Blob([JSON.stringify(singleHubLayout(LITE_VERSION, state), null, 2)], {
       type: "application/json"
     })
   );
@@ -353,14 +565,15 @@ function exportLayout(state: HubState) {
 function importLayout() {
   chooseFile(".json", false, async ([file]) => {
     if (!file) return;
+    // Lite has one hub: a desktop layout with several windows opens its first, without pop-outs.
+    let layout: ReturnType<typeof parseLayoutFile>;
     try {
-      const data = JSON.parse(await file.text());
-      const state = data.hubs?.[0];
-      if (!state?.sidebar || !Array.isArray(state.tabs?.tabs)) throw new Error("Unrecognized layout format");
-      sendMessage(hubPort, "restore-state", state);
+      layout = parseLayoutFile(JSON.parse(await file.text()));
     } catch (error) {
-      window.alert("Failed to import layout: " + String(error));
+      layout = { error: String(error) };
     }
+    if ("error" in layout) window.alert("Failed to import layout: " + layout.error);
+    else sendMessage(hubPort, "restore-state", layout.hubs[0].state);
   });
 }
 
@@ -447,101 +660,44 @@ function memorySink(run: RunRef, kind: JobKind): JobSink {
   };
 }
 
-function startArchiveJob(kind: JobKind, names: string[], vehicle = archiveClient.vehicle) {
-  if (archiveJob?.running) return;
-  archiveJob?.cancel();
-  const job = new ArchiveJob(
-    clientFor(vehicle),
-    kind,
-    names,
-    (name) => memorySink({ vehicle, name }, kind),
-    (state) => {
-      if (archiveJob === job) sendMessage(archivePort, "set-job", state);
-    },
-    kind === "download" ? "Downloads" : null
-  );
-  archiveJob = job;
-  popupRequiresForceClose = true;
-  void runArchiveJob(job);
-}
-
-async function runArchiveJob(job: ArchiveJob) {
-  const done = await job.run();
-  if (archiveJob !== job) return;
-  popupRequiresForceClose = job.running;
-  if (done && job.state.kind === "open") {
-    archiveJob = null;
-    closePopupWindow(true);
-  }
-}
+/** The Download runs popup's requests. Runs arrive in memory: a download saves them, an open hands them to the hub. */
+const archivePopup = new ArchivePopup({
+  send: (name, ...data) => sendToArchive(archivePort, name, ...data),
+  client: () => archiveClient,
+  runRef: (name) => runRefFor(name),
+  clientFor: (run) => clientFor(run.vehicle),
+  downloadSinks: async () => ({
+    makeSink: (name) => memorySink({ vehicle: archiveClient.vehicle, name }, "download"),
+    destination: "Downloads"
+  }),
+  openSinks: async (run) => () => memorySink(run, "open"),
+  openInNewTab: (run) => void window.open(liteRunLink(run), "_blank"),
+  runLink: liteRunLink,
+  copyText,
+  close: () => closePopupWindow(true),
+  busyChanged: (busy) => (popupRequiresForceClose = busy),
+  opened: () => closePopupWindow(true)
+});
 
 /** File > Download runs…: the MUR run archive. `openOnStart` opens that run at once (a ?run= link). */
 function openDownloadRuns(openOnStart: RunRef | null = null) {
   const width = Math.min(720, window.innerWidth - 40);
   const height = Math.min(500, window.innerHeight - 40);
-  openPopupWindow("www/download.html", [width, height], "pixels", async (message: NamedMessage, port) => {
-    switch (message.name) {
-      case "load":
-        try {
-          const page = await archiveClient.listRuns({ before: message.data.before });
-          sendMessage(port, "set-runs", { ...page, append: message.data.before !== null });
-        } catch (error) {
-          sendMessage(port, "list-error", error instanceof Error ? error.message : String(error));
-        }
-        break;
-
-      case "download":
-        startArchiveJob("download", message.data);
-        break;
-
-      case "open":
-        if (message.data.how === "newTab") {
-          window.open(liteRunLink(runRefFor(message.data.name)), "_blank");
-          closePopupWindow(true);
-        } else {
-          const run = runRefFor(message.data.name);
-          startArchiveJob("open", [run.name], run.vehicle);
-        }
-        break;
-
-      case "retry":
-        if (archiveJob !== null && !archiveJob.running) {
-          popupRequiresForceClose = true;
-          void runArchiveJob(archiveJob);
-        }
-        break;
-
-      case "cancel-job":
-        archiveJob?.cancel();
-        archiveJob = null;
-        popupRequiresForceClose = false;
-        sendMessage(port, "set-job", null);
-        break;
-
-      case "copy-link": {
-        const link = liteRunLink(runRefFor(message.data));
-        sendMessage(port, "link-copied", { ok: await copyText(link), link });
-        break;
-      }
-
-      case "close":
-        closePopupWindow(true);
-        break;
-    }
-  }).then((port) => {
+  openPopupWindow("www/download.html", [width, height], "pixels", (message: NamedMessage<DownloadToMain>) =>
+    archivePopup.handle(message)
+  ).then((port) => {
     archivePort = port;
     popupCloseCallback = () => {
-      archiveJob?.cancel();
-      archiveJob = null;
+      archivePopup.closed();
       archivePort = null;
       if (pendingLinkRun !== null && !sameRun(viewSource.run, pendingLinkRun)) {
         settlePendingLinkRun();
         syncRunParam();
       }
     };
-    sendMessage(port, "set-context", popupContext());
-    sendMessage(port, "set-platform", "lite");
-    if (openOnStart !== null) sendMessage(port, "start-open", openOnStart.name);
+    sendToArchive(port, "set-context", popupContext());
+    sendToArchive(port, "set-platform", "lite");
+    if (openOnStart !== null) sendToArchive(port, "start-open", openOnStart.name);
   });
 }
 
@@ -560,7 +716,7 @@ async function initHub() {
   HUB_FRAME.contentWindow?.postMessage("port", "*", [channel.port1]);
   hubPort = channel.port2;
   hubPort.addEventListener("message", (event) => {
-    handleHubMessage(event.data);
+    handleHubMessage(event.data as NamedMessage<HubToMain>);
   });
   hubPort.start();
 
@@ -578,44 +734,33 @@ async function initHub() {
     syncTitle();
   }
 
-  // Init messages
-  sendMessage(hubPort, "set-version", {
-    platform: "lite",
-    platformRelease: "",
-    platformArch: "",
-    appVersion: LITE_VERSION
-  });
-  // ?vehicle=<id>&run=<name> opens that run from the archive (below). Hold the live auto-start, which
-  // set-preferences triggers, until it has opened, so live data can never replace it.
-  pendingLinkRun = readRunParam(window.location.href);
-  if (pendingLinkRun !== null) sendMessage(hubPort, "hold-live-auto-start", true);
-  let prefs = DEFAULT_PREFS;
-  let prefsRaw = localStorage.getItem(LocalStorageKeys.PREFS);
-  if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
-  sendMessage(hubPort, "set-preferences", prefs);
-  sendMessage(hubPort, "set-assets", await assetsPromise);
-  let typeMemory = localStorage.getItem(LocalStorageKeys.TYPE_MEMORY);
-  if (typeMemory !== null) sendMessage(hubPort, "restore-type-memory", JSON.parse(typeMemory));
-  let state: HubState | null = null;
-  let stateStr = localStorage.getItem(LocalStorageKeys.STATE);
-  if (stateStr !== null) {
-    state = JSON.parse(stateStr);
-  }
-  // A browser with no saved layout starts with the bundled default layout.
-  if (state === null) state = getDefaultLayout("default")?.state ?? null;
-  if (state !== null) sendMessage(hubPort, "restore-state", state);
-  // ?layout=<id> adds a bundled layout's tabs unless they are already open, then leaves the URL so
-  // a reload doesn't re-run it. The hub applies restore-state first, so it sees the saved tabs.
-  const url = new URL(window.location.href);
-  const layoutId = url.searchParams.get("layout");
-  if (layoutId !== null) {
-    if (getDefaultLayout(layoutId) !== undefined) {
-      sendMessage(hubPort, "add-default-layout", { id: layoutId, ifMissing: true });
+  // Init messages. A browser with no saved layout starts with the bundled default layout.
+  const state = readHubState(liteStore);
+  await startHub((name, ...data) => sendMessage(hubPort, name, ...data), {
+    version: { platform: "lite", platformRelease: "", platformArch: "", appVersion: LITE_VERSION },
+    preferences: readPreferences(liteStore),
+    assets: assetsPromise,
+    typeMemory: readTypeMemory(liteStore),
+    state: state ?? getDefaultLayout("default")?.state ?? null,
+    beforePreferences: () => {
+      // ?vehicle=<id>&run=<name> opens that run from the archive (below). Hold the live auto-start, which
+      // set-preferences triggers, until it has opened, so live data can never replace it.
+      pendingLinkRun = readRunParam(window.location.href);
+      if (pendingLinkRun !== null) sendMessage(hubPort, "hold-live-auto-start", true);
+    },
+    afterState: () => {
+      // ?layout=<id> adds a bundled layout's tabs unless they are already open, then leaves the URL so
+      // a reload doesn't re-run it. The hub applies restore-state first, so it sees the saved tabs.
+      const url = new URL(window.location.href);
+      const layoutId = url.searchParams.get("layout");
+      if (layoutId === null) return;
+      if (getDefaultLayout(layoutId) !== undefined) {
+        sendMessage(hubPort, "add-default-layout", { id: layoutId, ifMissing: true });
+      }
+      url.searchParams.delete("layout");
+      window.history.replaceState(null, "", url.toString());
     }
-    url.searchParams.delete("layout");
-    window.history.replaceState(null, "", url.toString());
-  }
-  sendMessage(hubPort, "show-when-ready");
+  });
 
   // The parameters stay in the address bar while the run is open.
   if (pendingLinkRun !== null) openDownloadRuns(pendingLinkRun);
@@ -652,7 +797,7 @@ async function initHub() {
   });
 }
 
-async function handleHubMessage(message: NamedMessage) {
+async function handleHubMessage(message: NamedMessage<HubToMain>) {
   switch (message.name) {
     case "show":
       HUB_FRAME.style.opacity = "100%";
@@ -670,7 +815,7 @@ async function handleHubMessage(message: NamedMessage) {
       viewSource = { live: message.data.live, run: message.data.run };
       if (pendingLinkRun !== null && sameRun(viewSource.run, pendingLinkRun)) settlePendingLinkRun();
       syncRunParam();
-      sendMessage(archivePort, "set-context", popupContext());
+      sendToArchive(archivePort, "set-context", popupContext());
       break;
 
     case "open-download-runs":
@@ -692,8 +837,11 @@ async function handleHubMessage(message: NamedMessage) {
       break;
 
     case "alert":
+      liteHost.showMessage("info", message.data);
+      break;
+
     case "error":
-      window.alert(message.data.content);
+      liteHost.showMessage("error", message.data);
       break;
 
     case "export-layout":
@@ -704,37 +852,17 @@ async function handleHubMessage(message: NamedMessage) {
       break;
 
     case "save-state":
-      localStorage.setItem(LocalStorageKeys.STATE, JSON.stringify(message.data));
+      saveHubState(liteStore, message.data);
+      // DS Lite's page reads the sidebar width before the hub starts
       localStorage.setItem(LocalStorageKeys.SIDEBAR_WIDTH, JSON.stringify(message.data.sidebar.width));
       break;
 
     case "save-type-memory":
-      let typeMemoryRaw = localStorage.getItem(LocalStorageKeys.TYPE_MEMORY);
-      let typeMemory: SourceListTypeMemory = typeMemoryRaw === null ? {} : JSON.parse(typeMemoryRaw);
-      let originalTypeMemoryStr = JSON.stringify(typeMemory);
-      Object.entries(message.data as SourceListTypeMemory).forEach(([memoryId, fields]) => {
-        if (memoryId in typeMemory) {
-          typeMemory[memoryId] = { ...typeMemory[memoryId], ...fields };
-        } else {
-          typeMemory[memoryId] = fields;
-        }
-      });
-      let newTypeMemoryStr = JSON.stringify(typeMemory);
-      if ((typeMemoryRaw === null || originalTypeMemoryStr) !== newTypeMemoryStr) {
-        localStorage.setItem(LocalStorageKeys.TYPE_MEMORY, JSON.stringify(typeMemory));
-      }
+      saveTypeMemory(liteStore, message.data);
       break;
 
     case "update-preferences":
-      {
-        let prefs = DEFAULT_PREFS;
-        let prefsRaw = localStorage.getItem(LocalStorageKeys.PREFS);
-        if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
-        mergePreferences(prefs, message.data);
-        localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(prefs));
-        applyLiteLook();
-        sendMessage(hubPort, "set-preferences", prefs);
-      }
+      liteHost.preferencesChanged(updatePreferences(liteStore, message.data));
       break;
 
     case "historical-start":
@@ -777,7 +905,9 @@ async function handleHubMessage(message: NamedMessage) {
           })();
           // Transfer the buffers: a structured clone would copy a whole run again
           const buffers = new Set(files.flatMap((file) => (file === null ? [] : [file.buffer as ArrayBuffer])));
-          sendMessage(hubPort, "historical-data", { files, error, uuid }, Array.from(buffers));
+          postToPort(hubPort, "historical-data", { files, error, uuid } satisfies MainToHub["historical-data"], [
+            ...buffers
+          ]);
         } catch (error) {
           sendMessage(hubPort, "historical-data", { files: [null], error: String(error), uuid });
         }
@@ -817,211 +947,20 @@ async function handleHubMessage(message: NamedMessage) {
     case "ask-open-tuning-context-menu":
       break;
 
-    case "open-app-menu":
-      {
-        let menuItems: (MenuItem | Submenu | "-")[] = [];
-        const modifier = navigator.userAgent.includes("Macintosh") ? "\u2318" : "Ctrl";
-        switch (message.data.index) {
-          case 0:
-            // App menu
-            menuItems = [
-              {
-                content: "About mur-voir Lite",
-                callback() {
-                  let detailLines: string[] = [];
-                  detailLines.push("Version: " + LITE_VERSION);
-                  detailLines.push("Build Date: " + BUILD_DATE);
-                  detailLines.push("User Agent: " + navigator.userAgent);
-                  let detail = detailLines.join("\n");
-                  window.alert("======= mur-voir Lite =======\n" + COPYRIGHT + "\n\n" + detail);
-                }
-              },
-              {
-                content: menuLabel("Show Preferences", `\u21e7 ${modifier} ,`),
-                callback() {
-                  openPreferences();
-                }
-              },
-              {
-                content: `Show Licenses`,
-                callback() {
-                  openPopupWindow("www/licenses.html", [50, 75], "percent");
-                }
-              }
-            ];
-            break;
-
-          case 1:
-            // File menu
-            let prefs = DEFAULT_PREFS;
-            let prefsRaw = localStorage.getItem(LocalStorageKeys.PREFS);
-            if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
-            menuItems = [
-              {
-                content: menuLabel("Open Log", `\u21e7 ${modifier} O`),
-                callback() {
-                  openLocalLog();
-                }
-              },
-              { content: "Download Runs…", callback: () => openDownloadRuns() },
-              { content: "Export Layout…", callback: requestLayoutExport },
-              { content: "Import Layout…", callback: importLayout },
-              ...DEFAULT_LAYOUTS.map((layout) => ({
-                content: `Add ${layout.title} Layout`,
-                callback() {
-                  sendMessage(hubPort, "add-default-layout", layout.id);
-                }
-              })),
-              {
-                content: menuLabel("Connect…", `${modifier} K`),
-                callback() {
-                  sendMessage(hubPort, "show-connect-dialog");
-                }
-              },
-              {
-                content: "Live Source",
-                items: liveSources.map((source) => {
-                  const selectedId = liveSources.find((other) => other.id === prefs.liveMode)?.id ?? liveSources[0]?.id;
-                  return {
-                    content: (selectedId === source.id ? "\u2714 " : "") + source.name,
-                    callback() {
-                      prefs.liveMode = source.id;
-                      localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(prefs));
-                      applyLiteLook();
-                      sendMessage(hubPort, "set-preferences", prefs);
-                      sendMessage(hubPort, "start-live", "robot");
-                    }
-                  };
-                })
-              },
-              {
-                content: `Upload Asset`,
-                callback() {
-                  openUploadAsset();
-                }
-              }
-            ];
-            break;
-
-          case 2:
-            // View menu
-            menuItems = [
-              {
-                content: menuLabel("Zoom to Enabled Range", `${modifier} \\`),
-                callback() {
-                  sendMessage(hubPort, "zoom-enabled");
-                }
-              },
-              "-",
-              {
-                content: menuLabel("Toggle Sidebar", `${modifier} .`),
-                callback() {
-                  sendMessage(hubPort, "toggle-sidebar");
-                }
-              },
-              {
-                content: menuLabel("Toggle Controls", `${modifier} /`),
-                callback() {
-                  sendMessage(hubPort, "toggle-controls");
-                }
-              }
-            ];
-            break;
-
-          case 3:
-            // Tabs menu
-            menuItems = [
-              {
-                content: "New Tab",
-                items: newTabMenuItems()
-              },
-              "-",
-              {
-                content: menuLabel("Previous Tab", `${modifier} \u2190`),
-                callback() {
-                  sendMessage(hubPort, "move-tab", -1);
-                }
-              },
-              {
-                content: menuLabel("Next Tab", `${modifier} \u2192`),
-                callback() {
-                  sendMessage(hubPort, "move-tab", 1);
-                }
-              },
-              "-",
-              {
-                content: menuLabel("Shift Left", `${modifier} [`),
-                callback() {
-                  sendMessage(hubPort, "shift-tab", -1);
-                }
-              },
-              {
-                content: menuLabel("Shift Right", `${modifier} ]`),
-                callback() {
-                  sendMessage(hubPort, "shift-tab", 1);
-                }
-              },
-              "-",
-              {
-                content: menuLabel("Close Tab", `${modifier} E`),
-                callback() {
-                  sendMessage(hubPort, "close-tab");
-                }
-              }
-            ];
-            break;
-
-          case 5:
-            // Help menu
-            menuItems = [
-              {
-                content: "Report a Problem",
-                callback() {
-                  window.open("https://github.com/" + GITHUB_REPOSITORY + "/issues", "_blank");
-                }
-              },
-              {
-                content: "GitHub Repository",
-                callback() {
-                  window.open("https://github.com/" + GITHUB_REPOSITORY, "_blank");
-                }
-              },
-              {
-                content: "Based on AdvantageScope",
-                callback() {
-                  window.open("https://github.com/Mechanical-Advantage/AdvantageScope", "_blank");
-                }
-              }
-            ];
-            break;
-        }
-        const rect: ButtonRect = message.data.rect;
-        openMenu(rect, menuItems);
-      }
+    case "open-app-menu": {
+      // The title bar buttons are App, File, View, Tabs, Window (desktop only) and Help
+      const id = (["app", "file", "view", "tabs", null, "help"] as const)[message.data.index];
+      const section = liteAppMenu().find((section) => section.id === id);
+      if (section !== undefined) openMenu(message.data.rect, liteMenuItems(liteAppMenuItems(section.items)));
       break;
+    }
 
     case "close-app-menu":
       popupMenu.close();
       break;
 
     case "ask-playback-options":
-      let menuItems: (MenuItem | Submenu | "-")[] = [];
-      Array(0.25, 0.5, 1, 1.5, 2, 4, 8).forEach((value) => {
-        menuItems.push({
-          content: (value === message.data.speed ? "\u2714 " : "") + (value * 100).toString() + "%",
-          callback() {
-            sendMessage(hubPort, "set-playback-options", { speed: value, looping: message.data.looping });
-          }
-        });
-      });
-      menuItems.push("-");
-      menuItems.push({
-        content: (message.data.looping ? "\u2714 " : "") + "Loop Visible Range",
-        callback() {
-          sendMessage(hubPort, "set-playback-options", { speed: message.data.speed, looping: !message.data.looping });
-        }
-      });
-      openMenu(message.data.rect, menuItems);
+      showPlaybackOptions(liteHost, message.data);
       break;
 
     case "ask-tab-list":
@@ -1051,457 +990,53 @@ async function handleHubMessage(message: NamedMessage) {
       break;
 
     case "source-list-type-prompt":
-      {
-        let uuid: string = message.data.uuid;
-        let config: SourceListConfig = message.data.config;
-        let state: SourceListItemState = message.data.state;
-        let rect: ButtonRect = message.data.rect;
-        let menuItems: (MenuItem | Submenu | "-")[] = [];
-
-        let respond = () => {
-          sendMessage(hubPort, "source-list-type-response", {
-            uuid: uuid,
-            state: state
-          });
-        };
-
-        // Make colorred text
-        let getStyle = (value: string): string => {
-          if (value.startsWith("#")) {
-            return `color: ${ensureThemeContrast(value, isDarkMode())};`;
-          } else {
-            return "";
-          }
-        };
-
-        // Add options
-        let currentTypeConfig = config.types.find((typeConfig) => typeConfig.key === state.type)!;
-        if (currentTypeConfig.options.length === 1) {
-          let optionConfig = currentTypeConfig.options[0];
-          optionConfig.values.forEach((optionValue) => {
-            menuItems.push({
-              content: (optionValue.key === state.options[optionConfig.key] ? "\u2714 " : "") + optionValue.display,
-              style: getStyle(optionValue.key),
-              callback() {
-                state.options[optionConfig.key] = optionValue.key;
-                respond();
-              }
-            });
-          });
-        } else {
-          currentTypeConfig.options.forEach((optionConfig) => {
-            menuItems.push({
-              content: optionConfig.display,
-              items: optionConfig.values.map((optionValue) => {
-                return {
-                  content: (optionValue.key === state.options[optionConfig.key] ? "\u2714 " : "") + optionValue.display,
-                  style: getStyle(optionValue.key),
-                  callback() {
-                    state.options[optionConfig.key] = optionValue.key;
-                    respond();
-                  }
-                };
-              })
-            });
-          });
-        }
-
-        // Add type options
-        let validTypes = config.types.filter(
-          (typeConfig) =>
-            typeConfig.sourceTypes.includes(state.logType) && typeConfig.childOf === currentTypeConfig.childOf
-        );
-        if (validTypes.length > 1) {
-          if (menuItems.length > 0) {
-            menuItems.push("-");
-          }
-          validTypes.forEach((typeConfig) => {
-            let current = state.type === typeConfig.key;
-            let optionConfig = current
-              ? undefined
-              : typeConfig.options.find((optionConfig) => optionConfig.key === typeConfig.initialSelectionOption);
-            if (optionConfig === undefined) {
-              menuItems.push({
-                content: (current ? "\u2714 " : "") + typeConfig.display,
-                callback() {
-                  state.type = typeConfig.key;
-                  let newOptions: { [key: string]: string } = {};
-                  typeConfig.options.forEach((optionConfig) => {
-                    if (
-                      optionConfig.key in state.options &&
-                      optionConfig.values
-                        .map((valueConfig) => valueConfig.key)
-                        .includes(state.options[optionConfig.key])
-                    ) {
-                      newOptions[optionConfig.key] = state.options[optionConfig.key];
-                    } else {
-                      newOptions[optionConfig.key] = optionConfig.values[0].key;
-                    }
-                  });
-                  state.options = newOptions;
-                  respond();
-                }
-              });
-            } else {
-              menuItems.push({
-                content: (current ? "\u2714 " : "") + typeConfig.display,
-                items: optionConfig.values.map((optionValue) => {
-                  return {
-                    content: optionValue.display,
-                    style: getStyle(optionValue.key),
-                    callback() {
-                      state.type = typeConfig.key;
-                      let newOptions: { [key: string]: string } = {};
-                      typeConfig.options.forEach((optionConfig) => {
-                        if (
-                          optionConfig.key in state.options &&
-                          optionConfig.values
-                            .map((valueConfig) => valueConfig.key)
-                            .includes(state.options[optionConfig.key])
-                        ) {
-                          newOptions[optionConfig.key] = state.options[optionConfig.key];
-                        } else {
-                          newOptions[optionConfig.key] = optionConfig.values[0].key;
-                        }
-                      });
-                      state.options = newOptions;
-                      state.options[typeConfig.initialSelectionOption!] = optionValue.key;
-                      respond();
-                    }
-                  };
-                })
-              });
-            }
-          });
-        }
-
-        if (menuItems.length === 0) {
-          menuItems.push({
-            content: "No Options",
-            className: "disabled"
-          });
-        }
-
-        menuItems.push("-");
-        menuItems.push({
-          content: "Help",
-          callback() {
-            openSourceListHelp(config);
-          }
-        });
-        openMenu(rect, menuItems);
-      }
+      showSourceListTypeMenu(liteHost, message.data);
       break;
 
     case "source-list-clear-prompt":
-      openMenu(message.data.rect, [
-        {
-          content: "Clear All",
-          callback() {
-            sendMessage(hubPort, "source-list-clear-response", {
-              uuid: message.data.uuid
-            });
-          }
-        }
-      ]);
+      showSourceListClearMenu(liteHost, message.data);
       break;
 
     case "source-list-help":
-      openSourceListHelp(message.data);
+      liteHost.showSourceListHelp(message.data);
       break;
 
     case "ask-edit-axis":
-      {
-        let legend: string = message.data.legend;
-        const menuItems: (MenuItem | Submenu | "-")[] = [];
-
-        if (legend === "discrete") {
-          let showRobotMode: boolean = message.data.showRobotMode;
-          // Discrete controls
-          menuItems.push({
-            content: (showRobotMode ? "\u2714 " : "") + "Show Robot Mode",
-            callback() {
-              sendMessage(hubPort, "set-robot-mode-visible", { showRobotMode: !showRobotMode });
-            }
-          });
-        } else {
-          // Left and right controls
-          let lockedRange: [number, number] | null = message.data.lockedRange;
-          let autoUnitGroup: string | "none" | "inconsistent" = message.data.autoUnitGroup;
-          let autoUnitSelected: string | null = message.data.autoUnitSelected;
-          let autoUnitDefault: string | null = message.data.autoUnitDefault;
-          let unitConversion: Units.UIUnitOptions = message.data.unitConversion;
-          let filter: LineGraphFilter = message.data.filter;
-
-          menuItems.push({
-            content: (lockedRange !== null ? "\u2714 " : "") + "Lock Axis",
-            callback() {
-              sendMessage(hubPort, "edit-axis", {
-                legend: legend,
-                lockedRange: lockedRange === null ? [null, null] : null,
-                unitConversion: unitConversion,
-                filter: filter
-              });
-            }
-          });
-          menuItems.push({
-            content: "Edit Range",
-            className: lockedRange !== null ? "" : "disabled",
-            async callback() {
-              let port = await openPopupWindow("www/editRange.html", [300, 108], "pixels", (message) => {
-                closePopupWindow();
-                sendMessage(hubPort, "edit-axis", {
-                  legend: legend,
-                  lockedRange: message,
-                  unitConversion: unitConversion,
-                  filter: filter
-                });
-              });
-              port.postMessage(lockedRange);
-            }
-          });
-          menuItems.push("-");
-          let updateRecents = (newUnitConversion: Units.UnitConversionPreset) => {
-            let newUnitConversionStr = JSON.stringify(newUnitConversion);
-            if (newUnitConversionStr !== JSON.stringify(Units.NoopUnitConversion)) {
-              let recentUnitsRaw = localStorage.getItem(LocalStorageKeys.RECENT_UNITS);
-              let recentUnits: Units.UnitConversionPreset[] = recentUnitsRaw === null ? [] : JSON.parse(recentUnitsRaw);
-              recentUnits = recentUnits.filter((x) => JSON.stringify(x) !== newUnitConversionStr);
-              recentUnits.splice(0, 0, newUnitConversion);
-              while (recentUnits.length > Units.MAX_RECENT_UNITS) {
-                recentUnits.pop();
-              }
-              localStorage.setItem(LocalStorageKeys.RECENT_UNITS, JSON.stringify(recentUnits));
-            }
-          };
-          switch (autoUnitGroup) {
-            case "none":
-              menuItems.push({
-                content: "(No Unit Metadata)",
-                className: "disabled"
-              });
-              break;
-
-            case "inconsistent":
-              menuItems.push({
-                content: "(Inconsistent Units)",
-                className: "disabled"
-              });
-              break;
-
-            default:
-              Object.keys(Units.UNIT_GROUPS[autoUnitGroup]).forEach((unit) => {
-                menuItems.push({
-                  content:
-                    (autoUnitSelected === unit ? "\u2714 " : "") +
-                    unit.charAt(0).toUpperCase() +
-                    unit.slice(1) +
-                    (unit === autoUnitDefault ? " [Default]" : ""),
-                  callback() {
-                    unitConversion.autoTarget = unit;
-                    unitConversion.preset = null;
-                    sendMessage(hubPort, "edit-axis", {
-                      legend: legend,
-                      lockedRange: lockedRange,
-                      unitConversion: unitConversion,
-                      filter: filter
-                    });
-                  }
-                });
-              });
-              break;
-          }
-          let recentUnitsRaw = localStorage.getItem(LocalStorageKeys.RECENT_UNITS);
-          let recentUnits: Units.UnitConversionPreset[] = recentUnitsRaw === null ? [] : JSON.parse(recentUnitsRaw);
-          menuItems.push({
-            content: "Manual Units",
-            items: [
-              {
-                content: "Edit Conversion",
-                async callback() {
-                  let port = await openPopupWindow("www/unitConversion.html", [300, 162], "pixels", (message) => {
-                    closePopupWindow();
-                    if (message === null) return;
-                    unitConversion.autoTarget = null;
-                    unitConversion.preset = message;
-                    sendMessage(hubPort, "edit-axis", {
-                      legend: legend,
-                      lockedRange: lockedRange,
-                      unitConversion: unitConversion,
-                      filter: filter
-                    });
-                    updateRecents(unitConversion.preset!);
-                  });
-                  port.postMessage(unitConversion.preset ?? Units.NoopUnitConversion);
-                }
-              },
-              {
-                content: (unitConversion.preset !== null ? "\u2714 " : "") + "Disable Automatic Units",
-                callback() {
-                  unitConversion.autoTarget = null;
-                  if (unitConversion.preset === null) {
-                    unitConversion.preset = Units.NoopUnitConversion;
-                  } else {
-                    unitConversion.preset = null;
-                  }
-                  sendMessage(hubPort, "edit-axis", {
-                    legend: legend,
-                    lockedRange: lockedRange,
-                    unitConversion: unitConversion,
-                    filter: filter
-                  });
-                }
-              },
-              {
-                content: "Reset Units",
-                className:
-                  unitConversion.preset !== null &&
-                  JSON.stringify(unitConversion.preset) !== JSON.stringify(Units.NoopUnitConversion)
-                    ? ""
-                    : "disabled",
-                callback() {
-                  unitConversion.autoTarget = null;
-                  unitConversion.preset = Units.NoopUnitConversion;
-                  sendMessage(hubPort, "edit-axis", {
-                    legend: legend,
-                    lockedRange: lockedRange,
-                    unitConversion: unitConversion,
-                    filter: filter
-                  });
-                }
-              },
-              ...(recentUnits.length > 0
-                ? [
-                    {
-                      content: "\u2014 Recent Presets \u2014",
-                      className: "disabled"
-                    }
-                  ]
-                : []),
-              ...recentUnits.map((preset) => {
-                let fromToText =
-                  preset.from === undefined || preset.to === undefined
-                    ? ""
-                    : preset.from?.replace(/(^\w|\s\w|\/\w)/g, (m) => m.toUpperCase()) +
-                      " \u2192 " +
-                      preset.to?.replace(/(^\w|\s\w|\/\w)/g, (m) => m.toUpperCase());
-                let factorText = preset.factor === 1 ? "" : "x" + preset.factor.toString();
-                let bothPresent = fromToText.length > 0 && factorText.length > 0;
-                return {
-                  content: fromToText + (bothPresent ? ", " : "") + factorText,
-                  callback() {
-                    unitConversion.autoTarget = null;
-                    unitConversion.preset = preset;
-                    sendMessage(hubPort, "edit-axis", {
-                      legend: legend,
-                      lockedRange: lockedRange,
-                      unitConversion: unitConversion,
-                      filter: filter
-                    });
-                    updateRecents(preset);
-                  }
-                };
-              })
-            ]
-          });
-          menuItems.push("-");
-          menuItems.push({
-            content: (filter === LineGraphFilter.Differentiate ? "\u2714 " : "") + "Differentiate",
-            callback() {
-              sendMessage(hubPort, "edit-axis", {
-                legend: legend,
-                lockedRange: lockedRange,
-                unitConversion: unitConversion,
-                filter: filter === LineGraphFilter.Differentiate ? LineGraphFilter.None : LineGraphFilter.Differentiate
-              });
-            }
-          });
-          menuItems.push({
-            content: (filter === LineGraphFilter.Integrate ? "\u2714 " : "") + "Integrate",
-            callback() {
-              sendMessage(hubPort, "edit-axis", {
-                legend: legend,
-                lockedRange: lockedRange,
-                unitConversion: unitConversion,
-                filter: filter === LineGraphFilter.Integrate ? LineGraphFilter.None : LineGraphFilter.Integrate
-              });
-            }
-          });
-          menuItems.push("-");
-        }
-
-        // Always include help and clear buttons
-        menuItems.push({
-          content: "Help",
-          callback() {
-            openSourceListHelp(message.data.config);
-          }
-        });
-        menuItems.push({
-          content: "Clear All",
-          callback() {
-            sendMessage(hubPort, "clear-axis", legend);
-          }
-        });
-        const rect: ButtonRect = message.data.rect;
-        openMenu(rect, menuItems);
-      }
+      showAxisMenu(liteHost, message.data);
       break;
 
     case "ask-rename-tab":
-      {
-        const rect = message.data.rect;
-        openMenu(rect, [
-          {
-            content: "Rename Tab",
-            async callback() {
-              let port = await openPopupWindow("www/renameTab.html", [300, 81], "pixels", (renameMessage) => {
-                closePopupWindow();
-                const newName: string = renameMessage;
-                sendMessage(hubPort, "rename-tab", {
-                  index: message.data.index,
-                  name: newName
-                });
-              });
-              port.postMessage(message.data.name);
-            }
-          }
-        ]);
-      }
+      showRenameTabMenu(liteHost, message.data);
       break;
 
-    case "ask-2d-camera":
-      {
-        let position: [number, number] = message.data.position;
-        let selectedIndex: Field2dCameraMode = message.data.selectedIndex;
-        let menuItems: (MenuItem | Submenu | "-")[] = [
-          {
-            content: (selectedIndex === Field2dCameraMode.Unlocked ? "\u2714 " : "") + "Unlocked",
-            callback() {
-              sendMessage(hubPort, "set-2d-camera", Field2dCameraMode.Unlocked);
-            }
-          },
-          {
-            content: (selectedIndex === Field2dCameraMode.Robot ? "\u2714 " : "") + "Locked to Robot",
-            callback() {
-              sendMessage(hubPort, "set-2d-camera", Field2dCameraMode.Robot);
-            }
-          },
-          {
-            content:
-              (selectedIndex === Field2dCameraMode.RobotAndRotation ? "\u2714 " : "") + "Locked to Robot & Rotation",
-            callback() {
-              sendMessage(hubPort, "set-2d-camera", Field2dCameraMode.RobotAndRotation);
-            }
-          }
-        ];
-        openMenu({ x: position[0], y: position[1], width: 0, height: 0 }, menuItems);
-      }
+    case "ask-2d-camera": {
+      const { position, selectedIndex } = message.data;
+      const menu = cameraMenu(selectedIndex, (mode) => sendMessage(hubPort, "set-2d-camera", mode));
+      liteHost.showMenu(menu, { rect: pointRect(position), place: "right" });
+      break;
+    }
+
+    case "export-console":
+      saveBlob(new Blob([message.data], { type: "text/plain" }), "Console " + formatDate() + ".txt");
       break;
 
-    default:
+    case "historical-csv-read":
+    case "historical-csv-close":
+    case "create-satellite":
+    case "update-satellite":
+    case "prompt-export":
+    case "write-export":
+    case "set-exporting":
+    case "select-video":
+    case "update-touch-bar-slider":
       console.warn("Unknown message from hub", message);
       break;
+
+    default: {
+      const unknown: never = message;
+      console.warn("Unknown message from hub", unknown);
+      break;
+    }
   }
 }
 
@@ -1513,29 +1048,9 @@ async function handleHubMessage(message: NamedMessage) {
 function processKeydown(event: KeyboardEvent): boolean {
   let triggered = true;
   let modifier = event.metaKey || event.ctrlKey;
-  let lowerKey = event.key.toLowerCase();
-  if (event.shiftKey && modifier && lowerKey === "o") {
-    openLocalLog();
-  } else if (!event.shiftKey && modifier && lowerKey === "k") {
-    sendMessage(hubPort, "show-connect-dialog");
-  } else if (!event.shiftKey && modifier && lowerKey === "\\") {
-    sendMessage(hubPort, "zoom-enabled");
-  } else if (!event.shiftKey && modifier && lowerKey === ".") {
-    sendMessage(hubPort, "toggle-sidebar");
-  } else if (!event.shiftKey && modifier && lowerKey === "/") {
-    sendMessage(hubPort, "toggle-controls");
-  } else if (!event.shiftKey && modifier && lowerKey === "arrowleft") {
-    sendMessage(hubPort, "move-tab", -1);
-  } else if (!event.shiftKey && modifier && lowerKey === "arrowright") {
-    sendMessage(hubPort, "move-tab", 1);
-  } else if (!event.shiftKey && modifier && lowerKey === "[") {
-    sendMessage(hubPort, "shift-tab", -1);
-  } else if (!event.shiftKey && modifier && lowerKey === "]") {
-    sendMessage(hubPort, "shift-tab", 1);
-  } else if (!event.shiftKey && modifier && lowerKey === "e") {
-    sendMessage(hubPort, "close-tab");
-  } else if (event.shiftKey && modifier && lowerKey === ",") {
-    openPreferences();
+  const shortcut = liteShortcutItem(liteAppMenu(), event);
+  if (shortcut !== undefined) {
+    shortcut.click?.();
   } else if (!event.shiftKey && !modifier && event.altKey && !event.code.startsWith("Alt")) {
     triggered = false;
     NEW_TAB_TYPES.filter((tabType) => LITE_COMPATIBLE_TABS.includes(tabType)).forEach((tabType) => {

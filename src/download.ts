@@ -8,7 +8,8 @@
 // File > Download runs…: lists the MUR run archive, downloads runs and opens one. The main process
 // (Lite's page or Electron) talks to the archive; this page only shows state and sends requests.
 
-import NamedMessage from "./shared/NamedMessage";
+import { DownloadToMain, MainToDownload } from "./shared/MainMessages";
+import { MessageSender, NamedMessage } from "./shared/NamedMessage";
 import type { ArchiveRun } from "./shared/mur/archive";
 import type { JobKind, JobState } from "./shared/mur/archiveJob";
 import {
@@ -102,17 +103,17 @@ const labelOf = (name: string) => {
   return run ? runLabel(run, today) : name;
 };
 
-function sendMainMessage(name: string, data?: unknown) {
-  messagePort?.postMessage({ name, data } as NamedMessage);
-}
+const sendMainMessage: MessageSender<DownloadToMain> = (name, data?) => {
+  messagePort?.postMessage({ name, data });
+};
 
 window.addEventListener("message", (event) => {
   if (event.data !== "port") return;
   messagePort = event.ports[0];
-  messagePort.onmessage = (event) => handleMainMessage(event.data as NamedMessage);
+  messagePort.onmessage = (event) => handleMainMessage(event.data as NamedMessage<MainToDownload>);
 });
 
-function handleMainMessage(message: NamedMessage) {
+function handleMainMessage(message: NamedMessage<MainToDownload>) {
   switch (message.name) {
     case "set-platform":
       platform = message.data;
@@ -126,7 +127,7 @@ function handleMainMessage(message: NamedMessage) {
       break;
 
     case "set-runs": {
-      const page: { runs: ArchiveRun[]; next: string | null; append: boolean } = message.data;
+      const page = message.data;
       today = todayIn();
       if (page.append) {
         runs = [...runs, ...page.runs.filter((run) => !runNamed(run.name))];

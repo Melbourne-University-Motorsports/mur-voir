@@ -49,6 +49,7 @@ export const NEW_TAB_TYPES = [
   TabType.Metadata
 ];
 
+/** Tabs Lite offers. Video needs the desktop main process to decode files; pop-outs are desktop-only for every tab. */
 export const LITE_COMPATIBLE_TABS = [
   TabType.Documentation,
   TabType.LineGraph,
@@ -62,7 +63,8 @@ export const LITE_COMPATIBLE_TABS = [
   TabType.Laps,
   TabType.DriverInputs,
   TabType.CarDynamics,
-  TabType.Cells
+  TabType.Cells,
+  TabType.Trackside
 ];
 
 export function getDefaultTabTitle(type: TabType): string {

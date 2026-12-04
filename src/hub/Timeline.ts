@@ -206,7 +206,7 @@ export default class Timeline {
           if (this.zoomInAccumulator <= -200) {
             this.scrollTime = Date.now();
             setTimeout(() => {
-              window.sendMainMessage("update-preferences", { hasScrolledTimeline: true });
+              window.sendHubMessage("update-preferences", { hasScrolledTimeline: true });
             }, 1000);
           }
         }

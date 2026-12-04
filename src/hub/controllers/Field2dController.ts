@@ -65,15 +65,13 @@ export default class Field2dController implements TabController {
       let isFTC = window.assets?.field2ds.find((field) => field.id === this.FIELD_SELECT.value)?.isFTC;
       if (isFTC !== undefined) {
         if (window.preferences) window.preferences.prefersFTC = isFTC;
-        window.sendMainMessage("update-preferences", { prefersFTC: isFTC });
+        window.sendHubMessage("update-preferences", { prefersFTC: isFTC });
       }
       this.updateFieldDependentControls();
     });
     this.FIELD_SOURCE.addEventListener("click", () => {
-      window.sendMainMessage(
-        "open-link",
-        window.assets?.field2ds.find((field) => field.id === this.FIELD_SELECT.value)?.sourceUrl
-      );
+      const sourceUrl = window.assets?.field2ds.find((field) => field.id === this.FIELD_SELECT.value)?.sourceUrl;
+      if (sourceUrl !== undefined) window.sendHubMessage("open-link", sourceUrl);
     });
     this.updateFieldOptions();
 

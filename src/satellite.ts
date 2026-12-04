@@ -6,7 +6,8 @@
 // at the root directory of this project.
 
 import { AdvantageScopeAssets } from "./shared/AdvantageScopeAssets";
-import NamedMessage from "./shared/NamedMessage";
+import { MainToSatellite, SatelliteRender } from "./shared/MainMessages";
+import { NamedMessage } from "./shared/NamedMessage";
 import Preferences from "./shared/Preferences";
 import { RenderGuard, inlineStatus } from "./shared/RenderGuard";
 import Selection, { SelectionMode } from "./shared/Selection";
@@ -48,7 +49,6 @@ declare global {
     preferences: Preferences | null;
     isBattery: boolean;
     selection: Selection;
-    sendMainMessage: (name: string, data?: any) => void;
   }
 }
 
@@ -121,22 +121,21 @@ function updateVisualizer() {
   }
 }
 
-window.sendMainMessage = (name: string, data?: any) => {
-  if (messagePort !== null) {
-    let message: NamedMessage = { name: name, data: data };
-    messagePort.postMessage(message);
-  }
+window.sendSatelliteMessage = (name: string, data?: unknown) => {
+  messagePort?.postMessage({ name, data });
 };
+// The renderers a pop-out shares with the hub send through this
+window.sendMainMessage = window.sendSatelliteMessage;
 
 window.addEventListener("sector-zoom", (event) => {
-  window.sendMainMessage("sector-zoom", (event as CustomEvent).detail);
+  window.sendSatelliteMessage("sector-zoom", (event as CustomEvent).detail);
 });
 
 window.addEventListener("message", (event) => {
   if (event.data === "port") {
     messagePort = event.ports[0];
     messagePort.onmessage = (event) => {
-      let message: NamedMessage = event.data;
+      const message = event.data as NamedMessage<MainToSatellite>;
       switch (message.name) {
         case "set-assets":
           window.assets = message.data;
@@ -167,15 +166,16 @@ window.addEventListener("message", (event) => {
           scheduleSaveState();
           break;
 
-        case "render":
+        case "render": {
+          const frame: SatelliteRender = message.data;
           // A replayed revision (window shown or restored) is already on screen
-          if (message.data.revision !== undefined && message.data.revision === lastRevision) break;
-          const patch = message.data.patch;
-          if (patch && (lastCommand === null || lastRevision !== message.data.baseRevision)) break;
-          lastRevision = message.data.revision;
+          if (frame.revision !== undefined && frame.revision === lastRevision) break;
+          const patch = frame.patch;
+          if (patch && (lastCommand === null || lastRevision !== frame.baseRevision)) break;
+          lastRevision = frame.revision;
           // Update title
           let titleElement = document.getElementsByTagName("title")[0] as HTMLElement;
-          let newTitle = message.data.title;
+          let newTitle = frame.title;
           if (newTitle !== title) {
             titleElement.innerHTML =
               (type !== null ? getTabIcon(type) + " " : "") + htmlEncode(newTitle) + " &mdash; mur-voir";
@@ -185,7 +185,7 @@ window.addEventListener("message", (event) => {
           // Render frame
           // Commands change a visualizer's saved state only when it first draws; input covers the rest
           if (lastCommand === null) scheduleSaveState();
-          lastCommand = patch ? applyTracksidePatch(lastCommand, patch) : message.data.command;
+          lastCommand = patch ? applyTracksidePatch(lastCommand, patch) : frame.command;
           if (renderer) {
             guardedRender(() => {
               if (patch && renderer instanceof TracksideRenderer) renderer.render(lastCommand, patch);
@@ -197,13 +197,14 @@ window.addEventListener("message", (event) => {
             // Update table range
             if (type === TabType.Table) {
               let tableRenderer = renderer as TableRenderer;
-              window.sendMainMessage("add-table-range", {
+              window.sendSatelliteMessage("add-table-range", {
                 uuid: tableRenderer.UUID,
                 range: tableRenderer.getTimestampRange()
               });
             }
           }
           break;
+        }
 
         case "set-2d-camera":
           if (type === TabType.Field2d) {
@@ -212,9 +213,11 @@ window.addEventListener("message", (event) => {
           }
           break;
 
-        default:
-          console.warn("Unknown message from main process", message);
+        default: {
+          const unknown: never = message;
+          console.warn("Unknown message from main process", unknown);
           break;
+        }
       }
     };
   }
@@ -238,14 +241,14 @@ function processAspectRatio(aspectRatio: number | null) {
       if (aspectRatio > MAX_ASPECT_RATIO) aspectRatio = MAX_ASPECT_RATIO;
       if (aspectRatio < 1 / MAX_ASPECT_RATIO) aspectRatio = 1 / MAX_ASPECT_RATIO;
     }
-    window.sendMainMessage("set-aspect-ratio", { aspectRatio, lock: type !== TabType.Field2d });
+    window.sendSatelliteMessage("set-aspect-ratio", { aspectRatio, lock: type !== TabType.Field2d });
   }
 }
 
 window.addEventListener("beforeunload", () => {
   if (type === TabType.Table) {
     let tableRenderer = renderer as TableRenderer;
-    window.sendMainMessage("add-table-range", {
+    window.sendSatelliteMessage("add-table-range", {
       uuid: tableRenderer.UUID,
       range: null
     });
@@ -291,7 +294,7 @@ function scheduleSaveState() {
     const serialized = JSON.stringify(state);
     if (serialized === lastSavedState) return;
     lastSavedState = serialized;
-    window.sendMainMessage("save-state", state);
+    window.sendSatelliteMessage("save-state", state);
   }, SAVE_PERIOD_MS);
 }
 for (const event of ["pointerup", "wheel", "keyup", "resize", "change"]) {
@@ -310,7 +313,7 @@ class MockSelection implements Selection {
   }
 
   setHoveredTime(value: number | null): void {
-    window.sendMainMessage("call-selection-setter", { name: "setHoveredTime", args: [value] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "setHoveredTime", args: [value] });
   }
 
   getSelectedTime(): number | null {
@@ -318,39 +321,39 @@ class MockSelection implements Selection {
   }
 
   setSelectedTime(time: number): void {
-    window.sendMainMessage("call-selection-setter", { name: "setSelectedTime", args: [time] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "setSelectedTime", args: [time] });
   }
 
   goIdle(): void {
-    window.sendMainMessage("call-selection-setter", { name: "goIdle", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "goIdle", args: [] });
   }
 
   play(): void {
-    window.sendMainMessage("call-selection-setter", { name: "play", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "play", args: [] });
   }
 
   pause(): void {
-    window.sendMainMessage("call-selection-setter", { name: "pause", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "pause", args: [] });
   }
 
   togglePlayback(): void {
-    window.sendMainMessage("call-selection-setter", { name: "togglePlayback", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "togglePlayback", args: [] });
   }
 
   lock(): void {
-    window.sendMainMessage("call-selection-setter", { name: "lock", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "lock", args: [] });
   }
 
   unlock(): void {
-    window.sendMainMessage("call-selection-setter", { name: "unlock", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "unlock", args: [] });
   }
 
   toggleLock(): void {
-    window.sendMainMessage("call-selection-setter", { name: "toggleLock", args: [] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "toggleLock", args: [] });
   }
 
   stepCycle(isForward: boolean): void {
-    window.sendMainMessage("call-selection-setter", { name: "stepCycle", args: [isForward] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "stepCycle", args: [isForward] });
   }
 
   setLiveConnected(timeSupplier: () => number): void {
@@ -381,7 +384,7 @@ class MockSelection implements Selection {
   }
 
   setGrabZoomRange(range: [number, number] | null) {
-    window.sendMainMessage("call-selection-setter", { name: "setGrabZoomRange", args: [range] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "setGrabZoomRange", args: [range] });
   }
 
   getGrabZoomRange(): [number, number] | null {
@@ -389,7 +392,7 @@ class MockSelection implements Selection {
   }
 
   finishGrabZoom() {
-    window.sendMainMessage("call-selection-setter", { name: "finishGrabZoom" });
+    window.sendSatelliteMessage("call-selection-setter", { name: "finishGrabZoom" });
   }
 
   getTimelineRange(): [number, number] {
@@ -405,7 +408,7 @@ class MockSelection implements Selection {
   }
 
   applyTimelineScroll(dx: number, dy: number, widthPixels: number): void {
-    window.sendMainMessage("call-selection-setter", { name: "applyTimelineScroll", args: [dx, dy, widthPixels] });
+    window.sendSatelliteMessage("call-selection-setter", { name: "applyTimelineScroll", args: [dx, dy, widthPixels] });
   }
 }
 

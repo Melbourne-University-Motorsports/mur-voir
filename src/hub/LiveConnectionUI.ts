@@ -194,7 +194,7 @@ export class ConnectDialog {
         timestampPrefix: this.mqttInput<HTMLInputElement>("timestamp").checked
       });
       window.preferences.mqttConnections = { ...window.preferences.mqttConnections, [address]: settings };
-      window.sendMainMessage("update-preferences", { mqttConnections: window.preferences.mqttConnections });
+      window.sendHubMessage("update-preferences", { mqttConnections: window.preferences.mqttConnections });
       mqttCredentials.set(address, {
         username: this.mqttInput("username").value,
         password: this.mqttInput("password").value
