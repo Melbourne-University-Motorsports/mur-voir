@@ -98,6 +98,24 @@ Open `http://localhost:5808/`. The Node server serves the Lite build and proxies
 
 The browser file picker opens logs locally. Preferences and the current layout persist in browser local storage.
 
+### Hosted Lite deployment
+
+After the Build workflow verifies a push to `mur-voir/main`, it publishes the tested Lite ZIP and its
+SHA-256 manifest to [the Lite build feed](https://melbourne-university-motorsports.github.io/mur-voir/).
+The hosting VM checks the feed every five minutes. Packaged downloads on GitHub Releases still use
+manually created version tags.
+
+The VM runs `tools/lite-serve/deploy.py` as `azureuser` from
+`/opt/headscale/mur-voir-lite/deploy.py`. The script verifies the ZIP, installs it in `releases/`, and
+switches only the Lite service. If the new container fails its health check, the script restores the
+previous Compose config. Read deployment logs with `journalctl -t mur-voir-lite-deploy`. After
+investigating a failed build, remove `.failed-release` in the deployment directory to retry it.
+
+For a manual rollback, pause the deployer's crontab entry first. In `/opt/headscale/mur-voir-lite`,
+restore the appropriate `compose.yaml.before-*` backup and run
+`docker compose up -d --no-deps --wait mur-voir-lite`. Resume the crontab entry when the build feed
+points at the version you want the VM to serve.
+
 Run the Lite smoke check with:
 
 ```sh

@@ -166,6 +166,54 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  publish-lite:
+    name: Publish verified Lite build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/mur-voir/main'
+    needs: [verify, lite]
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mur-voir-lite
+          path: lite-artifact
+      - name: Prepare download and manifest
+        id: prepare
+        shell: bash
+        run: |
+          read -r tip _ < <(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF")
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "Skipping a build that is no longer at the tip of main."
+            exit 0
+          fi
+          artifacts=(lite-artifact/mur-voir-lite-*.zip)
+          test "${#artifacts[@]}" -eq 1
+          version=${artifacts[0]#lite-artifact/mur-voir-lite-}
+          version=${version%.zip}
+          mkdir -p lite-download
+          mv "${artifacts[0]}" "lite-download/lite-$GITHUB_SHA.zip"
+          read -r checksum _ < <(sha256sum "lite-download/lite-$GITHUB_SHA.zip")
+          jq -n --arg commit "$GITHUB_SHA" --arg version "$version" --arg sha256 "$checksum" \
+            --argjson run "$GITHUB_RUN_NUMBER" '{commit: $commit, version: $version, sha256: $sha256, run: $run}' \
+            > lite-download/manifest.json
+          printf '<!doctype html><title>Voir Lite builds</title><a href="manifest.json">Current build manifest</a>\n' \
+            > lite-download/index.html
+          echo "current=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.prepare.outputs.current == 'true'
+        with:
+          path: lite-download
+      - uses: actions/deploy-pages@v4
+        id: deploy
+        if: steps.prepare.outputs.current == 'true'
+
   release:
     name: Publish mur-voir release
     if: startsWith(github.ref, 'refs/tags/v')
