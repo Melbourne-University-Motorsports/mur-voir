@@ -1379,6 +1379,9 @@ try {
   await shot("lite_runs_faults", true);
   await downloadButton.click();
   await downloadTypes.waitFor({ state: "visible" });
+  assert.match(await downloadMf4.getAttribute("title"), /Original MF4 recording/);
+  assert.match(await downloadCsv.getAttribute("title"), /One row per decoded signal sample/);
+  assert.match(await downloadTable.getAttribute("title"), /One column per selected signal/);
   await shot("lite_runs_file_types", true);
   await downloadMf4.press("Escape");
   await downloadTypes.waitFor({ state: "hidden" });
@@ -1446,6 +1449,7 @@ try {
   const tableSearch = tableDialog.getByRole("searchbox");
   const tableSubmit = tableDialog.getByRole("button", { name: "Download CSV" });
   assert.equal(await tableSubmit.isEnabled(), false);
+  assert.match(await tableSubmit.getAttribute("title"), /one row per recorded sample time/);
   const tableInterval = tableDialog.getByLabel("Interval (ms)", { exact: true });
   const tableFixed = tableDialog.getByRole("checkbox", { name: "Fixed interval" });
   assert.equal(await tableInterval.isEnabled(), false);
@@ -1461,6 +1465,7 @@ try {
   await shot("lite_csv_table_changes", true);
   await tableFixed.check();
   await tableInterval.fill("250");
+  assert.match(await tableSubmit.getAttribute("title"), /one row per sampling interval/);
   await shot("lite_csv_table_options", true);
   const tableDownload = page.waitForEvent("download");
   await tableSubmit.click();

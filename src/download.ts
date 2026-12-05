@@ -441,10 +441,12 @@ function renderFooter() {
   DOWNLOAD_BUTTON.title =
     resumeDownload && !isLite() ? "Try again" : selected.length > 1 ? `Download ${selected.length} runs` : "Download";
   DOWNLOAD_CSV_BUTTON.disabled = actions.single === null;
-  DOWNLOAD_CSV_BUTTON.title = actions.single === null ? "Select one run to download as CSV" : "Decoded telemetry";
+  const selectOneRun = actions.single === null ? " Select one run to download." : "";
+  DOWNLOAD_CSV_BUTTON.title =
+    "One row per decoded signal sample with elapsed time, signal name, value, and unit." + selectOneRun;
   DOWNLOAD_TABLE_BUTTON.disabled = actions.single === null;
   DOWNLOAD_TABLE_BUTTON.title =
-    actions.single === null ? "Select one run to download as a CSV Table" : "Choose signals and a sampling interval";
+    "One column per selected signal. Rows use recorded sample times or a fixed interval." + selectOneRun;
   if (isLite() && DOWNLOAD_BUTTON.disabled) DOWNLOAD_TYPES.hidePopover();
   OPEN_BUTTON.disabled = !(actions.open || resumeOpen);
   OPEN_BUTTON.title = resumeOpen

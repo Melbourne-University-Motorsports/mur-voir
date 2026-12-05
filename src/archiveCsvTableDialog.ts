@@ -41,6 +41,9 @@ export function showCsvTableDialog(
     const keys = rows.filter(({ checkbox }) => checkbox.checked).map(({ checkbox }) => checkbox.value);
     interval.disabled = !fixed.checked;
     const intervalMs = fixed.checked ? interval.valueAsNumber : null;
+    submit.title = fixed.checked
+      ? "One column per selected signal and one row per sampling interval."
+      : "One column per selected signal and one row per recorded sample time.";
     submit.disabled = true;
     if (intervalMs !== null && (!interval.validity.valid || !Number.isSafeInteger(intervalMs))) {
       status.textContent = "Enter a whole interval of at least 1 ms.";
