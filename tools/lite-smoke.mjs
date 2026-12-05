@@ -1446,7 +1446,9 @@ try {
   const tableSearch = tableDialog.getByRole("searchbox");
   const tableSubmit = tableDialog.getByRole("button", { name: "Download CSV" });
   assert.equal(await tableSubmit.isEnabled(), false);
-  await tableDialog.getByLabel("Sampling interval (ms)").fill("250");
+  const tableInterval = tableDialog.getByLabel("Interval (ms)", { exact: true });
+  const tableFixed = tableDialog.getByRole("checkbox", { name: "Fixed interval" });
+  assert.equal(await tableInterval.isEnabled(), false);
   await tableSearch.fill("motor speed");
   assert.match(await tableDialog.getByRole("status").innerText(), /No matching signals/);
   await tableSearch.fill("ECU_ECUState");
@@ -1456,6 +1458,9 @@ try {
   assert.match(await tableDialog.getByRole("status").innerText(), /2 selected/);
   await tableSearch.clear();
   await tableDialog.getByRole("checkbox", { name: /INV_MotorSpeedRPM/ }).scrollIntoViewIfNeeded();
+  await shot("lite_csv_table_changes", true);
+  await tableFixed.check();
+  await tableInterval.fill("250");
   await shot("lite_csv_table_options", true);
   const tableDownload = page.waitForEvent("download");
   await tableSubmit.click();
@@ -1471,6 +1476,22 @@ try {
   assert.ok(tableRows.includes("2,0,4000"), "ECU samples appear on the grid after their first frame");
   await runsPopup.locator(".job.done", { hasText: faultRunName + "-table.csv" }).waitFor();
   await shot("lite_csv_table_done", true);
+
+  // With Fixed interval off, the table uses the selected signal's recorded timestamps.
+  await downloadButton.click();
+  await downloadTable.click();
+  await tableSearch.fill("INV_MotorSpeedRPM");
+  await tableDialog.getByRole("checkbox", { name: /INV_MotorSpeedRPM/ }).check();
+  const changesDownload = page.waitForEvent("download");
+  await tableSubmit.click();
+  const changes = await readFile(await (await changesDownload).path(), "utf8");
+  assert.deepEqual(changes.trimEnd().split("\r\n"), [
+    "\uFEFFElapsed seconds from run start,INVERTER/INV_MotorSpeedRPM (rpm)",
+    "0,1000",
+    "0.5,2000",
+    "1,3000",
+    "1.5,4000"
+  ]);
 
   // Download takes any number of runs, one MF4 each; the uploading run answers 202 first.
   const uploadingRow = rows.filter({ hasText: "Uploading, 11 of 18 min in" });

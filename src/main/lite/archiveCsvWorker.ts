@@ -8,7 +8,13 @@
 import { forEachCsvListSample, heldCsvSample } from "../../hub/csvListSamples";
 import { createMDFImporter } from "../../hub/dataSources/mf4/MDFImporter";
 import LoggableType from "../../shared/log/LoggableType";
-import { CsvSignal, CsvTableOptions, CsvTableSetup, csvTableRowCount } from "../../shared/mur/archiveCsv";
+import {
+  CsvSignal,
+  CsvTableOptions,
+  CsvTableSetup,
+  csvTableRowCount,
+  csvTableRowLimit
+} from "../../shared/mur/archiveCsv";
 
 function csvText(value: string): string {
   // Keep spreadsheet apps from evaluating text supplied by the log as a formula.
@@ -69,18 +75,35 @@ async function convert(mf4: Blob, table: boolean): Promise<Blob> {
     const columns = signals.filter(({ key }) => selected.has(key));
     if (columns.length === 0) throw new Error("Select at least one signal");
     const { intervalMs } = options;
-    const rows = csvTableRowCount(range, intervalMs, columns.length);
+    const rows = intervalMs === null ? 0 : csvTableRowCount(range, intervalMs, columns.length);
+    const rowLimit = csvTableRowLimit(columns.length);
+    const changeTimes = intervalMs === null ? new Set<number>() : null;
     const readers = columns.map(({ key }) => {
       importer.decode([key]);
       const data = log.getRange(key, -Infinity, Infinity)!;
       log.deleteField(key);
+      if (changeTimes !== null) {
+        for (const timestamp of data.timestamps) {
+          if (!Number.isFinite(timestamp)) continue;
+          changeTimes.add(timestamp);
+          if (changeTimes.size > rowLimit) {
+            throw new Error("Select fewer signals or enable fixed interval sampling to reduce the table size");
+          }
+        }
+      }
       return heldCsvSample(data);
     });
     const header = columns.map(({ key, unit }) => csvText(unit ? `${key} (${unit})` : key));
     function* tableRows() {
-      for (let index = 0; index < rows; index++) {
-        const time = (index * intervalMs) / 1000;
-        yield [time, ...readers.map((read) => csvValue(read(start + time)))].join(",");
+      if (intervalMs === null) {
+        for (const timestamp of [...changeTimes!].sort((a, b) => a - b)) {
+          yield [timestamp - start, ...readers.map((read) => csvValue(read(timestamp)))].join(",");
+        }
+      } else {
+        for (let index = 0; index < rows; index++) {
+          const time = (index * intervalMs) / 1000;
+          yield [time, ...readers.map((read) => csvValue(read(start + time)))].join(",");
+        }
       }
     }
     return csvBlob([timeHeader, ...header].join(","), tableRows(), columns.length);

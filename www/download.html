@@ -66,16 +66,22 @@
     <dialog id="csv-table" aria-labelledby="csv-table-title">
       <form>
         <h2 id="csv-table-title">CSV Table</h2>
-        <label class="csv-interval">
-          Sampling interval (ms)
-          <input name="interval" type="number" min="1" step="1" value="100" required />
-        </label>
+        <div class="csv-interval">
+          <label><input class="mv-checkbox" name="fixed" type="checkbox" /> Fixed interval</label>
+          <label
+            >Interval (ms) <input name="interval" type="number" min="1" step="1" value="100" required disabled
+          /></label>
+        </div>
         <input name="search" type="search" aria-label="Filter signals" placeholder="Filter signals" autofocus />
         <div class="csv-signals" role="group" aria-label="Signals"></div>
         <p class="csv-status" role="status"></p>
-        <div class="dialog-buttons">
-          <button type="button" class="csv-cancel">Cancel</button>
-          <button type="submit" disabled>Download CSV</button>
+        <div class="csv-actions">
+          <button type="button" class="csv-cancel" title="Cancel" aria-label="Cancel">
+            <img src="symbols/close.svg" alt="" />
+          </button>
+          <button type="submit" title="Download CSV" aria-label="Download CSV" disabled>
+            <img src="symbols/south.svg" alt="" />
+          </button>
         </div>
       </form>
     </dialog>

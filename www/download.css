@@ -559,7 +559,11 @@ div.dialog,
 }
 
 .csv-interval input {
-  width: 85px;
+  vertical-align: middle;
+}
+
+.csv-interval input[type="number"] {
+  width: 74px;
 }
 
 #csv-table input:not([type="checkbox"]) {
@@ -577,8 +581,19 @@ div.dialog,
   outline-offset: 1px;
 }
 
-#csv-table button:disabled {
+.csv-interval label:has(input:disabled) {
   opacity: 0.45;
+}
+
+.csv-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.csv-actions button {
+  position: relative;
+  bottom: auto;
 }
 
 .csv-signals {

@@ -19,12 +19,16 @@ export interface CsvTableSetup {
 
 export interface CsvTableOptions {
   keys: string[];
-  intervalMs: number;
+  intervalMs: number | null;
 }
 
 /** Limits the number of output cells the browser builds for a single export. */
+export function csvTableRowLimit(signalCount: number): number {
+  return Math.floor(20_000_000 / (signalCount + 1));
+}
+
 export function csvTableRowCount([start, end]: [number, number], intervalMs: number, signalCount: number): number {
-  const limit = Math.floor(20_000_000 / (signalCount + 1));
+  const limit = csvTableRowLimit(signalCount);
   if (!Number.isSafeInteger(intervalMs) || intervalMs < 1) throw new Error("Enter a whole interval of at least 1 ms.");
   const step = intervalMs / 1000;
   const last = fixedSampleCount(start, end, step, limit);

@@ -14,6 +14,7 @@ export function showCsvTableDialog(
   cancel: () => void
 ) {
   const form = dialog.querySelector("form")!;
+  const fixed = form.elements.namedItem("fixed") as HTMLInputElement;
   const interval = form.elements.namedItem("interval") as HTMLInputElement;
   const search = form.elements.namedItem("search") as HTMLInputElement;
   const list = dialog.querySelector(".csv-signals")!;
@@ -38,14 +39,18 @@ export function showCsvTableDialog(
     const query = search.value.trim().toLowerCase();
     for (const row of rows) row.label.hidden = !row.query.includes(query);
     const keys = rows.filter(({ checkbox }) => checkbox.checked).map(({ checkbox }) => checkbox.value);
-    const intervalMs = interval.valueAsNumber;
+    interval.disabled = !fixed.checked;
+    const intervalMs = fixed.checked ? interval.valueAsNumber : null;
     submit.disabled = true;
-    if (!interval.validity.valid || !Number.isSafeInteger(intervalMs)) {
+    if (intervalMs !== null && (!interval.validity.valid || !Number.isSafeInteger(intervalMs))) {
       status.textContent = "Enter a whole interval of at least 1 ms.";
     } else if (keys.length === 0) {
       status.textContent = rows.every(({ label }) => label.hidden)
         ? "No matching signals. Try a different filter."
         : "Select signals to include in the CSV.";
+    } else if (intervalMs === null) {
+      status.textContent = `${keys.length.toLocaleString()} selected`;
+      submit.disabled = false;
     } else {
       try {
         const count = csvTableRowCount(setup.range, intervalMs, keys.length);
