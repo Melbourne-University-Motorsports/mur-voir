@@ -1360,6 +1360,12 @@ try {
   for (const id of ["open", "download", "copy-link", "exit"]) {
     assert.equal(await runsPopup.locator(`button#${id} > img`).count(), 1, `#${id} is an icon button`);
   }
+  const downloadButton = runsPopup.locator("#download");
+  const downloadTypes = runsPopup.locator("#download-types");
+  const downloadMf4 = downloadTypes.getByRole("button", { name: "MF4", exact: true });
+  const downloadCsv = downloadTypes.getByRole("button", { name: "CSV", exact: true });
+  const downloadTable = downloadTypes.getByRole("button", { name: "CSV Table…" });
+  assert.equal(await downloadButton.isEnabled(), false);
   await runsPopup.locator("select.filter").selectOption("parked");
   assert.equal(await rows.count(), 3);
   await runsPopup.locator("select.filter").selectOption("all");
@@ -1371,6 +1377,14 @@ try {
   assert.match(await runsPopup.locator(".fault-list").innerText(), /IMD fault, shutdown circuit opened.*16:05, 16:09/s);
   assert.equal(await runsPopup.locator("button#open").isEnabled(), true);
   await shot("lite_runs_faults", true);
+  await downloadButton.click();
+  await downloadTypes.waitFor({ state: "visible" });
+  assert.match(await downloadMf4.getAttribute("title"), /Original MF4 recording/);
+  assert.match(await downloadCsv.getAttribute("title"), /One row per decoded signal sample/);
+  assert.match(await downloadTable.getAttribute("title"), /One column per selected signal/);
+  await shot("lite_runs_file_types", true);
+  await downloadMf4.press("Escape");
+  await downloadTypes.waitFor({ state: "hidden" });
   await runsPopup.locator("button#copy-link").click();
   await runsPopup.locator(".alert-text", { hasText: "Link copied" }).waitFor();
   const faultRunName = await faultRow.getAttribute("data-name");
@@ -1378,6 +1392,111 @@ try {
     await page.evaluate(() => navigator.clipboard.readText()),
     `http://127.0.0.1:${port}/?vehicle=mur27&run=${faultRunName}`
   );
+
+  // Choose CSV by keyboard while the hub keeps receiving live telemetry.
+  const liveLog = await frame.evaluateHandle(() => window.log);
+  await downloadButton.press("Enter");
+  await downloadMf4.press("Tab");
+  assert.equal(await downloadCsv.evaluate((button) => document.activeElement === button), true);
+  const csvDownload = page.waitForEvent("download");
+  await downloadCsv.press("Enter");
+  const csv = await csvDownload;
+  assert.equal(csv.suggestedFilename(), faultRunName + ".csv");
+  const csvText = await readFile(await csv.path(), "utf8");
+  assert.match(csvText, /^\uFEFFElapsed seconds from run start,Signal,Value,Unit\r\n/);
+  assert.deepEqual(
+    csvText.split("\r\n").filter((line) => line.includes(",INVERTER/INV_MotorSpeedRPM,")),
+    [
+      "0,INVERTER/INV_MotorSpeedRPM,1000,rpm",
+      "0.5,INVERTER/INV_MotorSpeedRPM,2000,rpm",
+      "1,INVERTER/INV_MotorSpeedRPM,3000,rpm",
+      "1.5,INVERTER/INV_MotorSpeedRPM,4000,rpm"
+    ]
+  );
+  await runsPopup.locator(".job.done", { hasText: faultRunName + ".csv" }).waitFor();
+  await shot("lite_runs_csv_done", true);
+  await runsPopup.locator(".scrim").waitFor({ state: "hidden" });
+  assert.equal(await frame.evaluate((log) => window.log === log, liveLog), true);
+  assert.equal(new URL(page.url()).searchParams.has("run"), false);
+  await liveLog.dispose();
+
+  // A bad MF4 produces a retryable error. Retry fetches and decodes a corrected binary log.
+  const runFile = `**/api/v1/archive/runs/${faultRunName}/file?*`;
+  await page.route(runFile, (route) => route.fulfill({ body: "Invalid MF4" }), { times: 1 });
+  await downloadButton.click();
+  await downloadCsv.click();
+  await runsPopup.locator(".job.failed", { hasText: "Not an ASAM MDF file" }).waitFor();
+  await page.route(runFile, (route) => route.fulfill({ path: "test/fixtures/mf4/decoded-2.mf4" }), { times: 1 });
+  const retryDownload = page.waitForEvent("download");
+  await downloadButton.click();
+  await downloadCsv.click();
+  const retryText = await readFile(await (await retryDownload).path(), "utf8");
+  assert.match(retryText, /\r\n0,Vehicle\/Signed,-12,A\r\n/);
+  assert.match(retryText, /\r\n1.5,Vehicle\/Speed,40,m\/s\r\n/);
+  assert.deepEqual(
+    retryText.split("\r\n").filter((line) => line.includes(",Vehicle/State,")),
+    ["0,Vehicle/State,Idle,", "0.5,Vehicle/State,Drive,", "1.5,Vehicle/State,Idle,"]
+  );
+
+  // The original CAN fixture has motor samples at 0.5 s intervals and ECU samples starting later.
+  const tableDialog = runsPopup.getByRole("dialog", { name: "CSV Table" });
+  await downloadButton.click();
+  await downloadTable.click();
+  await tableDialog.getByRole("searchbox").press("Escape");
+  await tableDialog.waitFor({ state: "hidden" });
+  await downloadButton.click();
+  await downloadTable.click();
+  const tableSearch = tableDialog.getByRole("searchbox");
+  const tableSubmit = tableDialog.getByRole("button", { name: "Download CSV" });
+  assert.equal(await tableSubmit.isEnabled(), false);
+  assert.match(await tableSubmit.getAttribute("title"), /one row per recorded sample time/);
+  const tableInterval = tableDialog.getByLabel("Interval (ms)", { exact: true });
+  const tableFixed = tableDialog.getByRole("checkbox", { name: "Fixed interval" });
+  assert.equal(await tableInterval.isEnabled(), false);
+  await tableSearch.fill("motor speed");
+  assert.match(await tableDialog.getByRole("status").innerText(), /No matching signals/);
+  await tableSearch.fill("ECU_ECUState");
+  await tableDialog.getByRole("checkbox", { name: /ECU_ECUState\/raw/ }).check();
+  await tableSearch.fill("INV_MotorSpeedRPM");
+  await tableDialog.getByRole("checkbox", { name: /INV_MotorSpeedRPM/ }).check();
+  assert.match(await tableDialog.getByRole("status").innerText(), /2 selected/);
+  await tableSearch.clear();
+  await tableDialog.getByRole("checkbox", { name: /INV_MotorSpeedRPM/ }).scrollIntoViewIfNeeded();
+  await shot("lite_csv_table_changes", true);
+  await tableFixed.check();
+  await tableInterval.fill("250");
+  assert.match(await tableSubmit.getAttribute("title"), /one row per sampling interval/);
+  await shot("lite_csv_table_options", true);
+  const tableDownload = page.waitForEvent("download");
+  await tableSubmit.click();
+  const table = await tableDownload;
+  assert.equal(table.suggestedFilename(), faultRunName + "-table.csv");
+  const tableText = await readFile(await table.path(), "utf8");
+  const tableRows = tableText.trimEnd().split("\r\n");
+  assert.match(
+    tableRows[0],
+    /^\uFEFFElapsed seconds from run start,ECU\/ECU_ECUState\/raw[^,]*,INVERTER\/INV_MotorSpeedRPM \(rpm\)$/
+  );
+  assert.deepEqual(tableRows.slice(1, 5), ["0,,1000", "0.25,,1000", "0.5,,2000", "0.75,,2000"]);
+  assert.ok(tableRows.includes("2,0,4000"), "ECU samples appear on the grid after their first frame");
+  await runsPopup.locator(".job.done", { hasText: faultRunName + "-table.csv" }).waitFor();
+  await shot("lite_csv_table_done", true);
+
+  // With Fixed interval off, the table uses the selected signal's recorded timestamps.
+  await downloadButton.click();
+  await downloadTable.click();
+  await tableSearch.fill("INV_MotorSpeedRPM");
+  await tableDialog.getByRole("checkbox", { name: /INV_MotorSpeedRPM/ }).check();
+  const changesDownload = page.waitForEvent("download");
+  await tableSubmit.click();
+  const changes = await readFile(await (await changesDownload).path(), "utf8");
+  assert.deepEqual(changes.trimEnd().split("\r\n"), [
+    "\uFEFFElapsed seconds from run start,INVERTER/INV_MotorSpeedRPM (rpm)",
+    "0,1000",
+    "0.5,2000",
+    "1,3000",
+    "1.5,4000"
+  ]);
 
   // Download takes any number of runs, one MF4 each; the uploading run answers 202 first.
   const uploadingRow = rows.filter({ hasText: "Uploading, 11 of 18 min in" });
@@ -1389,9 +1508,12 @@ try {
     /^Open the most recent ticked run, .*14:55$/
   );
   assert.equal(await runsPopup.locator("button#copy-link").isEnabled(), false);
+  await downloadButton.click();
+  assert.equal(await downloadCsv.isEnabled(), false);
+  assert.equal(await downloadTable.isEnabled(), false);
   const downloads = [];
   page.on("download", (download) => downloads.push(download));
-  await runsPopup.locator('button#download[title="Download 2 runs"]').click();
+  await downloadMf4.click();
   await runsPopup.locator(".job.done", { hasText: "Downloaded 2 runs to Downloads" }).waitFor();
   const expectedFiles = [faultRunName, await uploadingRow.getAttribute("data-name")].map((name) => name + ".mf4");
   assert.deepEqual(downloads.map((download) => download.suggestedFilename()).sort(), expectedFiles.sort());
@@ -1409,7 +1531,7 @@ try {
       console.error(await runsPopup.locator("body").innerText(), await frame.evaluate(() => document.title));
       throw error;
     });
-  assert.deepEqual(await runsPopup.locator(".dialog-buttons button").allInnerTexts(), [
+  assert.deepEqual(await runsPopup.locator(".scrim .dialog-buttons button").allInnerTexts(), [
     "Cancel",
     "Stop live and open",
     "Open in new tab"
@@ -1654,7 +1776,7 @@ try {
   }
   assert.deepEqual(secureErrors, [], "HTTPS browser errors");
   console.log(
-    "Lite smoke passed: same-host MUR HTTP/WS and HTTPS/WSS, live value, sidebar filter, graph, shared timeline, experimental lap modes, layout download/upload, default layout on first open, from the menu and from ?layout=, phone fault grades, Outdoor color scheme, forced light and dark theme, Download runs (list, filters, faults, 202, downloads, open over live, open without live, attached DBCs, links, ?run= without live auto-start), CSV picker."
+    "Lite smoke passed: same-host MUR HTTP/WS and HTTPS/WSS, live value, sidebar filter, graph, shared timeline, experimental lap modes, layout download/upload, default layout on first open, from the menu and from ?layout=, phone fault grades, Outdoor color scheme, forced light and dark theme, Download runs (list, filters, faults, 202, downloads, CSV file type and retry, open over live, open without live, attached DBCs, links, ?run= without live auto-start), CSV picker."
   );
 } finally {
   await browser?.close();

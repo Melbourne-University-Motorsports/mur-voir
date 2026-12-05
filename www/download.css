@@ -467,6 +467,40 @@ button {
   right: 8px;
 }
 
+#download-types {
+  inset: auto 78px 43px auto;
+  width: 116px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  box-shadow: 0 3px 12px #0003;
+}
+
+#download-types button {
+  position: static;
+  display: block;
+  width: 100%;
+  padding: 0 10px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+#download-types button:disabled {
+  opacity: 0.45;
+}
+
+@media (prefers-color-scheme: dark) {
+  #download-types {
+    background: #2a2a2a;
+    border-color: #555;
+  }
+}
+
 /* Live telemetry dialog */
 
 div.scrim {
@@ -483,7 +517,8 @@ div.scrim[hidden] {
   display: none;
 }
 
-div.dialog {
+div.dialog,
+#csv-table {
   width: 360px;
   max-width: calc(100% - 32px);
   padding: 14px;
@@ -491,6 +526,98 @@ div.dialog {
   background-color: #fff;
   box-shadow: 0px 4px 20px #00000040;
   font-size: 14px;
+}
+
+#csv-table {
+  width: 420px;
+  max-height: calc(100% - 24px);
+  border: 1px solid #ccc;
+  color: inherit;
+  box-sizing: border-box;
+}
+
+#csv-table::backdrop {
+  background: #00000047;
+}
+
+#csv-table form {
+  display: grid;
+  gap: 8px;
+}
+
+#csv-table h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.csv-interval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.csv-interval input {
+  vertical-align: middle;
+}
+
+.csv-interval input[type="number"] {
+  width: 74px;
+}
+
+#csv-table input:not([type="checkbox"]) {
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--mv-control-border);
+  border-radius: 4px;
+  background: var(--mv-control-bg);
+  color: var(--mv-control-fg);
+  font: inherit;
+}
+
+#csv-table input:focus-visible {
+  outline: 2px solid var(--mv-control-accent);
+  outline-offset: 1px;
+}
+
+.csv-interval label:has(input:disabled) {
+  opacity: 0.45;
+}
+
+.csv-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.csv-actions button {
+  position: relative;
+  bottom: auto;
+}
+
+.csv-signals {
+  max-height: min(180px, 38vh);
+  min-height: 64px;
+  overflow: auto;
+  border-block: 1px solid #8886;
+}
+
+.csv-signals label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  overflow-wrap: anywhere;
+}
+
+.csv-signals label[hidden] {
+  display: none;
+}
+
+.csv-status {
+  margin: 0;
+  font-size: 13px;
 }
 
 div.dialog-title {
@@ -522,8 +649,13 @@ div.dialog-buttons button {
 }
 
 @media (prefers-color-scheme: dark) {
-  div.dialog {
+  div.dialog,
+  #csv-table {
     background-color: #2a2a2a;
+  }
+
+  #csv-table {
+    border-color: #555;
   }
 
   p.dialog-text {

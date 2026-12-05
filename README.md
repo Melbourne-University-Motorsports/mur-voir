@@ -16,6 +16,16 @@ MQTT and the [radio JSONL bridge](tools/radio-bridge/README.md) remain available
 
 Use File > Open Log(s) to open MF4, candump with DBC, CSV, JSONL or WPILOG files.
 
+In Voir Lite, choose File > Download Runs…, tick one run, click Download, and choose CSV to download
+`<run-name>.csv`. The file groups decoded telemetry by signal, with a row for each recorded value
+change. The timestamp is in seconds from the first recorded timestamp in the MF4. The Unit column
+uses the MF4 or DBC unit when available. A blank value indicates an invalid numeric sample.
+
+Choose CSV Table from the same menu to select signals. The table has one column per selected signal
+and rows at the recorded sample times for those signals. Turn on Fixed interval to sample on a
+regular grid starting at zero. Each column uses the latest recorded value at or before that row's
+time. Cells are blank before the first sample and when the latest numeric sample is invalid.
+
 ## View data
 
 The available tabs are Line Graph, Track and laps, Trackside, Table, Statistics, Console, Video, Points, Driver Inputs, Car Dynamics, Metadata and Documentation. Points is a plain 2D plot. Track and laps offers Map, Laps and Split views. Trackside has readout tiles, an optional graph and saved critical limits.

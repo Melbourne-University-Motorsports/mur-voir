@@ -15,6 +15,7 @@ import { getLogValueText } from "../shared/log/LogUtil";
 import LoggableType from "../shared/log/LoggableType";
 import { AKIT_TIMESTAMP_KEYS } from "../shared/log/RobotState";
 import { cleanFloat, fixedSampleCount } from "../shared/util";
+import { forEachCsvListSample, heldCsvSample } from "./csvListSamples";
 import { WPILOGEncoder, WPILOGEncoderRecord } from "./dataSources/wpilog/WPILOGEncoder";
 
 self.onmessage = async (event) => {
@@ -129,16 +130,11 @@ function generateCsvTable(
     data[0].push(field);
     let fieldData = log.getRange(field, -Infinity, Infinity);
     let fieldType = log.getType(field);
+    if (fieldData === undefined || fieldType === null) return;
+    const sample = heldCsvSample(fieldData);
 
     timestamps!.forEach((timestamp, timestampIndex) => {
-      if (fieldData === undefined || fieldType === null) return;
-      let nextIndex = fieldData.timestamps.findIndex((value) => value > timestamp);
-      if (nextIndex === -1) nextIndex = fieldData.timestamps.length;
-      let value: any = null;
-      if (nextIndex !== 0) {
-        value = fieldData.values[nextIndex - 1];
-      }
-      data[timestampIndex + 1].push(getLogValueText(value, fieldType).replaceAll(",", ";"));
+      data[timestampIndex + 1].push(getLogValueText(sample(timestamp), fieldType).replaceAll(",", ";"));
 
       // Send progress update
       progress((fieldIndex + timestampIndex / timestamps!.length) / fields.length);
@@ -161,33 +157,15 @@ function generateCsvList(
   fields.forEach((field, fieldIndex) => {
     let fieldData = log.getRange(field, -Infinity, Infinity);
     let fieldType = log.getType(field);
-    if (fieldData === undefined) return;
-    let addValue = (timestamp: number, value: any) => {
-      if (fieldType === null) return;
-      rows.push([timestamp, field, getLogValueText(value, fieldType).replaceAll(",", ";")]);
-    };
-
-    if (timestamps === undefined) {
-      // Add all values
-      fieldData.values.forEach((value, valueIndex) => {
-        if (fieldData === undefined) return;
-        addValue(fieldData.timestamps[valueIndex], value);
-        progress((fieldIndex + valueIndex / fieldData.values.length) / fields.length);
-      });
-    } else {
-      // Add samples at timestamps
-      timestamps.forEach((timestamp, timestampIndex) => {
-        if (fieldData === undefined) return;
-        let nextIndex = fieldData.timestamps.findIndex((value) => value > timestamp);
-        if (nextIndex === -1) nextIndex = fieldData.timestamps.length;
-        let value: any = null;
-        if (nextIndex !== 0) {
-          value = fieldData.values[nextIndex - 1];
-        }
-        addValue(timestamp, value);
-        progress((fieldIndex + timestampIndex / timestamps.length) / fields.length);
-      });
-    }
+    if (fieldData === undefined || fieldType === null) return;
+    forEachCsvListSample(
+      fieldData,
+      (timestamp, value, fraction) => {
+        rows.push([timestamp, field, getLogValueText(value, fieldType).replaceAll(",", ";")]);
+        progress((fieldIndex + fraction) / fields.length);
+      },
+      timestamps
+    );
   });
 
   // Sort and add header

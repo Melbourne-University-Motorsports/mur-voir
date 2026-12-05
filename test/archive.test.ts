@@ -388,6 +388,39 @@ test("cancelling a job aborts the transfer and discards the partial file", async
   assert.equal(job.running, false);
 });
 
+test("cancelling during export aborts conversion and leaves the run unfinished", async () => {
+  const { fetchImpl } = scripted([() => new Response(new Uint8Array([1, 2]))]);
+  const finishing = Promise.withResolvers<AbortSignal>();
+  const converted = Promise.withResolvers<void>();
+  const sink = new MemorySink();
+  const job = new ArchiveJob(
+    new ArchiveClient("http://car", fetchImpl),
+    "export-csv",
+    ["a"],
+    () => ({
+      write: (chunk) => sink.write(chunk),
+      reset: () => sink.reset(),
+      size: () => sink.size(),
+      async finish(_size: number, signal: AbortSignal) {
+        finishing.resolve(signal);
+        await converted.promise;
+      },
+      async discard() {
+        sink.reset();
+      }
+    }),
+    () => {}
+  );
+  const running = job.run();
+  const signal = await finishing.promise;
+  job.cancel();
+  assert.equal(signal.aborted, true);
+  assert.equal(sink.size(), 0);
+  converted.resolve();
+  assert.equal(await running, false);
+  assert.equal(job.state.finishedBytes, 0);
+});
+
 // Faults
 
 test("faults group repeats, put shutdowns first, then order by first time", () => {
