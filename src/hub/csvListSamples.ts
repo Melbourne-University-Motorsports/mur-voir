@@ -7,6 +7,15 @@
 
 import type { LogValueSetAny } from "../shared/log/LogValueSets";
 
+/** Reads the last value at or before each successive sample time. */
+export function heldCsvSample(data: LogValueSetAny): (time: number) => unknown {
+  let next = 0;
+  return (time) => {
+    while (next < data.timestamps.length && data.timestamps[next] <= time) next++;
+    return next === 0 ? null : data.values[next - 1];
+  };
+}
+
 /** Visits the logged changes, or the value held at each requested sample time. */
 export function forEachCsvListSample(
   data: LogValueSetAny,

@@ -60,7 +60,25 @@
     <div id="download-types" popover="auto" role="group" aria-label="Download file type">
       <button id="download-mf4" title="Original run file" autofocus>MF4</button>
       <button id="download-csv" disabled>CSV</button>
+      <button id="download-csv-table" disabled>CSV Table…</button>
     </div>
+
+    <dialog id="csv-table" aria-labelledby="csv-table-title">
+      <form>
+        <h2 id="csv-table-title">CSV Table</h2>
+        <label class="csv-interval">
+          Sampling interval (ms)
+          <input name="interval" type="number" min="1" step="1" value="100" required />
+        </label>
+        <input name="search" type="search" aria-label="Filter signals" placeholder="Filter signals" autofocus />
+        <div class="csv-signals" role="group" aria-label="Signals"></div>
+        <p class="csv-status" role="status"></p>
+        <div class="dialog-buttons">
+          <button type="button" class="csv-cancel">Cancel</button>
+          <button type="submit" disabled>Download CSV</button>
+        </div>
+      </form>
+    </dialog>
 
     <div class="scrim" hidden>
       <div class="dialog" role="alertdialog" aria-labelledby="dialog-title">

@@ -8,7 +8,7 @@
 // File > Download runs…: lists the MUR run archive and performs actions on selected runs. The main process
 // (Lite's page or Electron) talks to the archive; this page only shows state and sends requests.
 
-import NamedMessage from "./shared/NamedMessage";
+import { showCsvTableDialog } from "./archiveCsvTableDialog";
 import type { ArchiveRun } from "./shared/mur/archive";
 import type { JobKind, JobState } from "./shared/mur/archiveJob";
 import {
@@ -39,6 +39,7 @@ import {
   todayIn,
   toggleRun
 } from "./shared/mur/archiveView";
+import NamedMessage from "./shared/NamedMessage";
 
 const REFRESH_MS = 10_000;
 const DONE_DISMISS_MS = 2500;
@@ -58,9 +59,11 @@ const DOWNLOAD_BUTTON = document.getElementById("download") as HTMLButtonElement
 const DOWNLOAD_TYPES = document.getElementById("download-types") as HTMLElement;
 const DOWNLOAD_MF4_BUTTON = document.getElementById("download-mf4") as HTMLButtonElement;
 const DOWNLOAD_CSV_BUTTON = document.getElementById("download-csv") as HTMLButtonElement;
+const DOWNLOAD_TABLE_BUTTON = document.getElementById("download-csv-table") as HTMLButtonElement;
+const CSV_TABLE_DIALOG = document.getElementById("csv-table") as HTMLDialogElement;
 const SCRIM = document.querySelector(".scrim") as HTMLElement;
-const DIALOG_TEXT = document.querySelector(".dialog-text") as HTMLElement;
-const DIALOG_BUTTONS = document.querySelector(".dialog-buttons") as HTMLElement;
+const DIALOG_TEXT = SCRIM.querySelector(".dialog-text") as HTMLElement;
+const DIALOG_BUTTONS = SCRIM.querySelector(".dialog-buttons") as HTMLElement;
 
 const FOOTER_HEIGHT_PX = 46;
 const ROW_HEIGHT_PX = 41;
@@ -113,7 +116,14 @@ function sendMainMessage(name: string, data?: unknown) {
 window.addEventListener("message", (event) => {
   if (event.data !== "port") return;
   messagePort = event.ports[0];
-  messagePort.onmessage = (event) => handleMainMessage(event.data as NamedMessage);
+  messagePort.onmessage = (event) => {
+    const message = event.data as NamedMessage;
+    if (message.name === "csv-table-setup") {
+      showCsvTableDialog(CSV_TABLE_DIALOG, message.data, event.ports[0], () => sendMainMessage("cancel-job"));
+    } else {
+      handleMainMessage(message);
+    }
+  };
 });
 
 function handleMainMessage(message: NamedMessage) {
@@ -168,6 +178,7 @@ function handleMainMessage(message: NamedMessage) {
 
     case "set-job":
       job = message.data;
+      if (CSV_TABLE_DIALOG.open && !busy()) CSV_TABLE_DIALOG.close();
       if (doneTimer !== null) window.clearTimeout(doneTimer);
       if (job?.phase === "done") {
         if (job.kind === "download") selected = [];
@@ -338,10 +349,12 @@ function megabytes(bytes: number) {
 /** The job's line under the progress bar, or its alert text once it has stopped. */
 function jobText(state: JobState): string {
   const count = state.names.length;
+  const table = state.kind === "export-csv-table";
+  const csv = table || state.kind === "export-csv";
   const verb =
     state.kind === "open"
       ? "Opening " + labelOf(state.names[0])
-      : state.kind === "export-csv"
+      : csv
       ? "Exporting " + labelOf(state.names[0])
       : count > 1
       ? `Downloading ${count} runs`
@@ -355,17 +368,18 @@ function jobText(state: JobState): string {
       return `${verb}${step}: ${megabytes(state.received)}` + (total ? ` / ${megabytes(total)} MB` : " MB");
     }
     case "finishing":
-      if (state.kind === "export-csv") return "Decoding telemetry and writing CSV…";
+      if (table) return "Preparing CSV Table…";
+      if (csv) return "Decoding telemetry and writing CSV…";
       return state.kind === "open" ? `${verb}: reading the log` : `${verb}${step}: saving`;
     case "failed": {
-      if (state.kind === "export-csv") return `${state.error ?? "CSV export failed"}. Choose CSV again.`;
+      if (csv) return `${state.error ?? "CSV export failed"}. Choose ${table ? "CSV Table" : "CSV"} again.`;
       const total = state.total;
       const percent = total ? ` at ${Math.round((state.received / total) * 100)}%` : "";
       const again = state.kind === "open" ? "Open" : "Download";
       return `${state.error ?? "Failed"}${percent}. ${again} again to resume.`;
     }
     case "done":
-      if (state.kind === "export-csv") return `Downloaded ${state.names[0]}.csv`;
+      if (csv) return `Downloaded ${state.names[0]}${table ? "-table" : ""}.csv`;
       return state.kind === "open"
         ? "Opened"
         : `Downloaded ${count > 1 ? count + " runs" : labelOf(state.names[0])}` +
@@ -428,6 +442,9 @@ function renderFooter() {
     resumeDownload && !isLite() ? "Try again" : selected.length > 1 ? `Download ${selected.length} runs` : "Download";
   DOWNLOAD_CSV_BUTTON.disabled = actions.single === null;
   DOWNLOAD_CSV_BUTTON.title = actions.single === null ? "Select one run to download as CSV" : "Decoded telemetry";
+  DOWNLOAD_TABLE_BUTTON.disabled = actions.single === null;
+  DOWNLOAD_TABLE_BUTTON.title =
+    actions.single === null ? "Select one run to download as a CSV Table" : "Choose signals and a sampling interval";
   if (isLite() && DOWNLOAD_BUTTON.disabled) DOWNLOAD_TYPES.hidePopover();
   OPEN_BUTTON.disabled = !(actions.open || resumeOpen);
   OPEN_BUTTON.title = resumeOpen
@@ -609,14 +626,17 @@ DOWNLOAD_MF4_BUTTON.addEventListener("click", () => {
   DOWNLOAD_TYPES.hidePopover();
   downloadMf4();
 });
-DOWNLOAD_CSV_BUTTON.addEventListener("click", () => {
+function downloadCsv(kind: "export-csv" | "export-csv-table") {
   DOWNLOAD_TYPES.hidePopover();
-  if (resumes("export-csv")) sendMainMessage("retry");
-  else if (selected.length === 1 && !busy()) sendMainMessage("export-csv", selected[0]);
-});
+  if (resumes(kind)) sendMainMessage("retry");
+  else if (selected.length === 1 && !busy()) sendMainMessage(kind, selected[0]);
+}
+DOWNLOAD_CSV_BUTTON.addEventListener("click", () => downloadCsv("export-csv"));
+DOWNLOAD_TABLE_BUTTON.addEventListener("click", () => downloadCsv("export-csv-table"));
 OPEN_BUTTON.addEventListener("click", openTicked);
 EXIT_BUTTON.addEventListener("click", () => sendMainMessage(busy() ? "cancel-job" : "close"));
 window.addEventListener("keydown", (event) => {
+  if (CSV_TABLE_DIALOG.open) return;
   if (event.key === "Escape" && !SCRIM.hidden) {
     event.preventDefault();
     event.stopPropagation();

@@ -28,6 +28,7 @@ import {
   sameRun,
   withRunParam
 } from "../../shared/mur/archive";
+import type { CsvTableSetup } from "../../shared/mur/archiveCsv";
 import { ArchiveJob, JobKind, JobSink } from "../../shared/mur/archiveJob";
 import NamedMessage from "../../shared/NamedMessage";
 import { DEFAULT_PREFS, mergePreferences } from "../../shared/Preferences";
@@ -423,23 +424,36 @@ function saveBlob(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-async function convertArchiveCsv(mf4: Blob, signal: AbortSignal): Promise<Blob> {
+async function convertArchiveCsv(mf4: Blob, signal: AbortSignal, table: boolean): Promise<Blob> {
   signal.throwIfAborted();
   const worker = new Worker("bundles/archiveCsvWorker.js", { type: "module" });
   let abort: (() => void) | undefined;
+  let optionsPort: MessagePort | undefined;
   try {
     return await new Promise<Blob>((resolve, reject) => {
       abort = () => reject(signal.reason);
       signal.addEventListener("abort", abort, { once: true });
-      worker.onmessage = ({ data }: MessageEvent<Blob | string>) => {
-        if (data instanceof Blob) resolve(data);
-        else reject(new ArchiveError("bad_response", "Couldn't export CSV: " + data));
+      worker.onmessage = ({ data }: MessageEvent<Blob | string | CsvTableSetup>) => {
+        if (data instanceof Blob) {
+          resolve(data);
+        } else if (typeof data === "string") {
+          reject(new ArchiveError("bad_response", "Couldn't export CSV: " + data));
+        } else {
+          const channel = new MessageChannel();
+          optionsPort = channel.port1;
+          optionsPort.onmessage = ({ data }) => worker.postMessage(data);
+          if (archivePort === null || !sendMessage(archivePort, "csv-table-setup", data, [channel.port2])) {
+            channel.port2.close();
+            reject(new Error("Couldn't open CSV Table options"));
+          }
+        }
       };
       worker.onerror = worker.onmessageerror = () => reject(new Error("Couldn't run the CSV converter"));
-      worker.postMessage(mf4);
+      worker.postMessage({ mf4, table });
     });
   } finally {
     if (abort !== undefined) signal.removeEventListener("abort", abort);
+    optionsPort?.close();
     worker.terminate();
   }
 }
@@ -459,10 +473,11 @@ function memorySink(run: RunRef, kind: JobKind): JobSink {
     finish: async (size, signal) => {
       if (sink.size() !== size) throw new Error(`The download has ${sink.size()} of ${size} bytes`);
       const filename = run.name + ".mf4";
-      if (kind === "export-csv") {
-        const csv = await convertArchiveCsv(sink.blob(), signal);
+      if (kind === "export-csv" || kind === "export-csv-table") {
+        const table = kind === "export-csv-table";
+        const csv = await convertArchiveCsv(sink.blob(), signal, table);
         signal.throwIfAborted();
-        saveBlob(csv, run.name + ".csv");
+        saveBlob(csv, run.name + (table ? "-table.csv" : ".csv"));
       } else if (kind === "download") {
         saveBlob(sink.blob(), filename);
       } else {
@@ -523,6 +538,10 @@ function openDownloadRuns(openOnStart: RunRef | null = null) {
 
       case "export-csv":
         startArchiveJob("export-csv", [message.data]);
+        break;
+
+      case "export-csv-table":
+        startArchiveJob("export-csv-table", [message.data]);
         break;
 
       case "open":

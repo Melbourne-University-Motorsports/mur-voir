@@ -1364,6 +1364,7 @@ try {
   const downloadTypes = runsPopup.locator("#download-types");
   const downloadMf4 = downloadTypes.getByRole("button", { name: "MF4", exact: true });
   const downloadCsv = downloadTypes.getByRole("button", { name: "CSV", exact: true });
+  const downloadTable = downloadTypes.getByRole("button", { name: "CSV Table…" });
   assert.equal(await downloadButton.isEnabled(), false);
   await runsPopup.locator("select.filter").selectOption("parked");
   assert.equal(await rows.count(), 3);
@@ -1434,6 +1435,43 @@ try {
     ["0,Vehicle/State,Idle,", "0.5,Vehicle/State,Drive,", "1.5,Vehicle/State,Idle,"]
   );
 
+  // The original CAN fixture has motor samples at 0.5 s intervals and ECU samples starting later.
+  const tableDialog = runsPopup.getByRole("dialog", { name: "CSV Table" });
+  await downloadButton.click();
+  await downloadTable.click();
+  await tableDialog.getByRole("searchbox").press("Escape");
+  await tableDialog.waitFor({ state: "hidden" });
+  await downloadButton.click();
+  await downloadTable.click();
+  const tableSearch = tableDialog.getByRole("searchbox");
+  const tableSubmit = tableDialog.getByRole("button", { name: "Download CSV" });
+  assert.equal(await tableSubmit.isEnabled(), false);
+  await tableDialog.getByLabel("Sampling interval (ms)").fill("250");
+  await tableSearch.fill("motor speed");
+  assert.match(await tableDialog.getByRole("status").innerText(), /No matching signals/);
+  await tableSearch.fill("ECU_ECUState");
+  await tableDialog.getByRole("checkbox", { name: /ECU_ECUState\/raw/ }).check();
+  await tableSearch.fill("INV_MotorSpeedRPM");
+  await tableDialog.getByRole("checkbox", { name: /INV_MotorSpeedRPM/ }).check();
+  assert.match(await tableDialog.getByRole("status").innerText(), /2 selected/);
+  await tableSearch.clear();
+  await tableDialog.getByRole("checkbox", { name: /INV_MotorSpeedRPM/ }).scrollIntoViewIfNeeded();
+  await shot("lite_csv_table_options", true);
+  const tableDownload = page.waitForEvent("download");
+  await tableSubmit.click();
+  const table = await tableDownload;
+  assert.equal(table.suggestedFilename(), faultRunName + "-table.csv");
+  const tableText = await readFile(await table.path(), "utf8");
+  const tableRows = tableText.trimEnd().split("\r\n");
+  assert.match(
+    tableRows[0],
+    /^\uFEFFElapsed seconds from run start,ECU\/ECU_ECUState\/raw[^,]*,INVERTER\/INV_MotorSpeedRPM \(rpm\)$/
+  );
+  assert.deepEqual(tableRows.slice(1, 5), ["0,,1000", "0.25,,1000", "0.5,,2000", "0.75,,2000"]);
+  assert.ok(tableRows.includes("2,0,4000"), "ECU samples appear on the grid after their first frame");
+  await runsPopup.locator(".job.done", { hasText: faultRunName + "-table.csv" }).waitFor();
+  await shot("lite_csv_table_done", true);
+
   // Download takes any number of runs, one MF4 each; the uploading run answers 202 first.
   const uploadingRow = rows.filter({ hasText: "Uploading, 11 of 18 min in" });
   await uploadingRow.click();
@@ -1446,6 +1484,7 @@ try {
   assert.equal(await runsPopup.locator("button#copy-link").isEnabled(), false);
   await downloadButton.click();
   assert.equal(await downloadCsv.isEnabled(), false);
+  assert.equal(await downloadTable.isEnabled(), false);
   const downloads = [];
   page.on("download", (download) => downloads.push(download));
   await downloadMf4.click();
@@ -1466,7 +1505,7 @@ try {
       console.error(await runsPopup.locator("body").innerText(), await frame.evaluate(() => document.title));
       throw error;
     });
-  assert.deepEqual(await runsPopup.locator(".dialog-buttons button").allInnerTexts(), [
+  assert.deepEqual(await runsPopup.locator(".scrim .dialog-buttons button").allInnerTexts(), [
     "Cancel",
     "Stop live and open",
     "Open in new tab"

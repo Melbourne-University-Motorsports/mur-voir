@@ -10,7 +10,7 @@
 
 import { ArchiveClient, ArchiveError, RunTransfer, TransferSink } from "./archive";
 
-export type JobKind = "download" | "open" | "export-csv";
+export type JobKind = "download" | "open" | "export-csv" | "export-csv-table";
 export type JobPhase = "preparing" | "fetching" | "failed" | "finishing" | "done";
 
 /** Sent to the popup on every change. */

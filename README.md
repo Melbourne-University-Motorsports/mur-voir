@@ -21,6 +21,11 @@ In Voir Lite, choose File > Download Runs…, tick one run, click Download, and 
 change. The timestamp is in seconds from the first recorded timestamp in the MF4. The Unit column
 uses the MF4 or DBC unit when available. A blank value indicates an invalid numeric sample.
 
+Choose CSV Table from the same menu to select signals and set a sampling interval in milliseconds.
+The table has one column per selected signal and a row at every interval, starting at zero. Each
+column uses the latest recorded value at or before that row's time. Cells are blank before the first
+sample and when the latest numeric sample is invalid.
+
 ## View data
 
 The available tabs are Line Graph, Track and laps, Trackside, Table, Statistics, Console, Video, Points, Driver Inputs, Car Dynamics, Metadata and Documentation. Points is a plain 2D plot. Track and laps offers Map, Laps and Split views. Trackside has readout tiles, an optional graph and saved critical limits.

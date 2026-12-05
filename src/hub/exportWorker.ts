@@ -15,7 +15,7 @@ import { getLogValueText } from "../shared/log/LogUtil";
 import LoggableType from "../shared/log/LoggableType";
 import { AKIT_TIMESTAMP_KEYS } from "../shared/log/RobotState";
 import { cleanFloat, fixedSampleCount } from "../shared/util";
-import { forEachCsvListSample } from "./csvListSamples";
+import { forEachCsvListSample, heldCsvSample } from "./csvListSamples";
 import { WPILOGEncoder, WPILOGEncoderRecord } from "./dataSources/wpilog/WPILOGEncoder";
 
 self.onmessage = async (event) => {
@@ -130,16 +130,11 @@ function generateCsvTable(
     data[0].push(field);
     let fieldData = log.getRange(field, -Infinity, Infinity);
     let fieldType = log.getType(field);
+    if (fieldData === undefined || fieldType === null) return;
+    const sample = heldCsvSample(fieldData);
 
     timestamps!.forEach((timestamp, timestampIndex) => {
-      if (fieldData === undefined || fieldType === null) return;
-      let nextIndex = fieldData.timestamps.findIndex((value) => value > timestamp);
-      if (nextIndex === -1) nextIndex = fieldData.timestamps.length;
-      let value: any = null;
-      if (nextIndex !== 0) {
-        value = fieldData.values[nextIndex - 1];
-      }
-      data[timestampIndex + 1].push(getLogValueText(value, fieldType).replaceAll(",", ";"));
+      data[timestampIndex + 1].push(getLogValueText(sample(timestamp), fieldType).replaceAll(",", ";"));
 
       // Send progress update
       progress((fieldIndex + timestampIndex / timestamps!.length) / fields.length);
