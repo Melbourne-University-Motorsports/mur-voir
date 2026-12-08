@@ -22,7 +22,7 @@ function sourceFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) return sourceFiles(full);
-    return /\.(ts|tsx|js|mjs)$/.test(entry.name) ? [full] : [];
+    return /\.([cm]?[jt]s|[jt]sx)$/.test(entry.name) ? [full] : [];
   });
 }
 
@@ -31,9 +31,10 @@ function sourceFiles(dir: string): string[] {
  * (also in type positions) and `require()`. The TypeScript parser skips comments and strings, so a comment that
  * mentions an import is not one, and a comment inside an import is no hiding place.
  */
-function specifiers(source: string): string[] {
+function specifiers(source: string, fileName = "probe.ts"): string[] {
   const found: string[] = [];
-  const file = ts.createSourceFile("probe.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  // The file name picks the parser, so JSX files parse as JSX
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
   const literal = (node: ts.Node | undefined) => {
     if (node && ts.isStringLiteralLike(node)) found.push(node.text);
   };
@@ -58,7 +59,7 @@ test("src/shared imports nothing from src/hub", () => {
   assert.ok(files.length > 50, "found the shared sources");
   const offenders: string[] = [];
   for (const file of files) {
-    for (const specifier of specifiers(fs.readFileSync(file, "utf8"))) {
+    for (const specifier of specifiers(fs.readFileSync(file, "utf8"), file)) {
       if (!specifier.startsWith(".")) continue;
       const target = path.resolve(path.dirname(file), specifier);
       if (target === HUB || target.startsWith(HUB + path.sep))
