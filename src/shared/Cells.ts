@@ -5,15 +5,16 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { brokenLimit } from "./LayoutState";
+
 export type CellsMode = "voltages" | "temperatures";
 export type CellRange = [number, number];
 export type CellsOptions = {
-  low?: number;
-  high?: number;
   segmentSize: number;
   lockedRange?: CellRange;
 };
-export type Cell = { number: number; key: string; value?: number; staleAge?: number };
+/** `low` and `high` are the field's channel limits. */
+export type Cell = { number: number; key: string; value?: number; staleAge?: number; low?: number; high?: number };
 export type CellsView = {
   cells: Cell[];
   options: CellsOptions;
@@ -66,11 +67,11 @@ export function voltageColor(voltage: number): string {
   return `rgb(${mix.join(" ")})`;
 }
 
-export function classifyCell(cell: Cell, options: CellsOptions) {
+export function classifyCell(cell: Cell) {
   const { value, staleAge } = cell;
   if (value === undefined) return "missing";
   if (staleAge !== undefined) return "stale";
-  if (value < (options.low ?? -Infinity) || value > (options.high ?? Infinity)) return "limit";
+  if (brokenLimit(value, cell) !== null) return "limit";
   return "normal";
 }
 

@@ -107,13 +107,13 @@ test("a Trackside field's menu edits its critical limits", () => {
     config: LineGraphController_NumericConfig,
     state: { type: "stepped", logKey: "/motor/temp", logType: "Number", visible: true, options: {} },
     rect,
-    criticalLimits: { uuid: "tab", unit: "°C", limits: { high: 90 } }
+    criticalLimits: { unit: "°C", limitUnitId: "celsius", limits: { high: 90 } }
   });
   answer([null, 95]);
   item(menus[0], "Set critical maximum").click!();
   assert.deepEqual(ranges[0], { kind: "limit", range: [null, 90], field: "/motor/temp", unit: "°C", side: "high" });
   assert.deepEqual(sent, [
-    { name: "edit-trackside-limits", data: { uuid: "tab", key: "/motor/temp", limits: { low: undefined, high: 95 } } }
+    { name: "edit-trackside-limits", data: { key: "/motor/temp", side: "high", value: 95, unit: "celsius" } }
   ]);
 });
 

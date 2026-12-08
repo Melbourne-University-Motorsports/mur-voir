@@ -7,6 +7,7 @@
 
 import { DEFAULT_LAYOUTS } from "../shared/DefaultLayouts";
 import { TabState, TabsState } from "../shared/HubState";
+import { LayoutState, LimitSide, migrateLayoutState } from "../shared/LayoutState";
 import LineGraphFilter from "../shared/LineGraphFilter";
 import { SatelliteRenderPayload, VideoData } from "../shared/MainMessages";
 import { RenderGuard, inlineStatus } from "../shared/RenderGuard";
@@ -35,6 +36,7 @@ import TabController, { NoopController } from "./controllers/TabController";
 
 import { setHidden, setRootProperty, setStyle, setText } from "../shared/domWrite";
 import { invalidateFrames, isInteractive, requestFrame } from "./FrameScheduler";
+import LayoutStore from "./LayoutStore";
 import {
   isMobileControlsOpen,
   isMobileLayout,
@@ -43,6 +45,7 @@ import {
   setMobileCloseConfirm,
   setMobileControlsOpen
 } from "./MobileLayout";
+import type Session from "./Session";
 import SourceList from "./SourceList";
 
 /** A type without a registry entry (none restore) gets an empty tab. */
@@ -108,6 +111,8 @@ export default class Tabs {
   private selectedTab = 0;
   private lastControlsLayout = "";
   private shownTabsRevision = 0;
+  /** The car profile, channel limits and lap setup that every tab of this layout shares. */
+  readonly layout = new LayoutStore();
   private activeSatellites: string[] = [];
   /** Satellites redraw from every command, so commands go out only when they change, and at most this often. */
   private SATELLITE_INTERVAL_MS = 100;
@@ -121,7 +126,7 @@ export default class Tabs {
   private readonly SATELLITE_SESSION = Math.random().toString(36).slice(2);
   private fieldDragHover: { index: number; timer: number } | null = null;
 
-  constructor(updateDerivedFields: () => void) {
+  constructor(private session: Session) {
     // Hover and click handling
     let mouseDownInfo: [number, number] | null = null;
     this.SCROLL_OVERLAY.addEventListener("mousedown", (event) => {
@@ -413,13 +418,14 @@ export default class Tabs {
             alertElement,
             this.tabList.flatMap(({ controller }) =>
               controller.getAlertConfiguration ? [controller.getAlertConfiguration()] : []
-            )
+            ),
+            this.session
           );
         }
         this.tabsScrollSensor.periodic();
 
         // Update timeline and controls
-        updateDerivedFields();
+        this.layout.laps.update();
         this.timeline.periodic();
         this.updateTimelineVisibility();
         const layout = this.controlsLayoutKey();
@@ -595,11 +601,13 @@ export default class Tabs {
    * home tab is skipped (the hub keeps exactly one) and each tab gets a fresh controller
    * UUID, so adding the same layout twice doesn't share satellites or log subscriptions.
    */
-  appendState(state: TabsState) {
+  appendState(state: TabsState, layout?: Partial<LayoutState>) {
     const tabs = filterRestorableTabs(state.tabs, state.selected).tabs.filter(
       (tab) => !getTabDescriptor(tab.type).home
     );
     if (tabs.length === 0) return;
+    // The open layout keeps its car and lap setup. Fields it has no limits for take the added layout's.
+    this.layout.addLimits(migrateLayoutState(layout, tabs).channels);
     const first = this.tabList.length;
     tabs.forEach((tabState) => {
       this.selectedTab = this.tabList.length - 1;
@@ -611,8 +619,12 @@ export default class Tabs {
     this.updateControlsHeight();
   }
 
-  /** Restores to the provided state. */
-  restoreState(state: TabsState) {
+  /**
+   * Restores to the provided state. The layout state comes first, so each tab reads it as it restores.
+   * A layout saved before layout-level state is lifted from its tabs.
+   */
+  restoreState(state: TabsState, layout?: Partial<LayoutState>) {
+    this.layout.restore(migrateLayoutState(layout, state.tabs));
     this.tabList.forEach((tab) => {
       tab.controller.dispose?.();
       tab.renderer.dispose?.();
@@ -819,8 +831,9 @@ export default class Tabs {
     return activeFields;
   }
 
-  editTracksideLimits(uuid: string, key: string, limits: { low?: number; high?: number }) {
-    this.tabList.find((tab) => tab.controller.UUID === uuid)?.controller.editLimits?.(key, limits);
+  /** Limits are the channel's, so an edit from any Trackside tile shows in every tab. */
+  editChannelLimit(key: string, side: LimitSide, value: number | undefined, unit?: string) {
+    this.layout.setLimit(key, side, value, unit);
   }
 
   /** Toggles the visibility of the tab controls. */
@@ -863,9 +876,14 @@ export default class Tabs {
     let rendererElement = document.getElementById(rendererTemplateId(type))?.cloneNode(true) as HTMLElement;
     controlsElement.removeAttribute("id");
     rendererElement.removeAttribute("id");
-    const { controller, renderer } = (HUB_TABS[type] ?? NOOP_TAB).create(controlsElement, rendererElement, () => {
-      this.visibleFields = null;
-    });
+    const { controller, renderer } = (HUB_TABS[type] ?? NOOP_TAB).create(
+      controlsElement,
+      rendererElement,
+      this.layout,
+      () => {
+        this.visibleFields = null;
+      }
+    );
 
     // Create title element
     let titleElement = document.createElement("div");
@@ -1164,8 +1182,12 @@ export default class Tabs {
       return;
     }
     this.addTab(type);
-    const defaults = DEFAULT_LAYOUTS[0].state.tabs.tabs.find((tab) => tab.type === type);
-    if (defaults) this.restoreTab(this.selectedTab, defaults);
+    const { state } = DEFAULT_LAYOUTS[0];
+    const defaults = state.tabs.tabs.find((tab) => tab.type === type);
+    if (!defaults) return;
+    // The bundled tab's limits are saved in its layout, not in the tab.
+    this.layout.addLimits(migrateLayoutState(state.layout, [defaults]).channels);
+    this.restoreTab(this.selectedTab, defaults);
   }
 
   /** The phone's section header shows the selected time and current values of a tab that reports them. */

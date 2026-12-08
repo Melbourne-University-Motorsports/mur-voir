@@ -39,9 +39,9 @@ Windows talk over `MessagePort`s with `{ name, data }` messages (`shared/NamedMe
 
 ## Session state
 
-`hub/hub.ts` keeps the live connection, the open archive run and save gating in module variables. The hub writes and reads `window.liveStatus`. `Sidebar`, `LiveControl`, `TracksideAlerts` and the Trackside, Line Graph and Cells controllers also read it. #58 will change who owns saved layout state.
+`hub/Session.ts` holds the live connection and its status, the open archive run and save gating. `hub/hub.ts` creates and changes it. `Sidebar`, `Tabs`, `LiveControl` and the alert strip receive it. Tab controllers and `SourceList` read `window.session`.
 
-A layout saves the sidebar and each tab's type, title, controller state and renderer state in `HubState`. It stores fields by key. If a saved key is missing or has the wrong type, `hub/SourceList.ts` looks for fields with the saved DBC signal name. It remaps when exactly one candidate matches the saved type. A sole candidate may also switch between Boolean and Number if the slot accepts its type.
+A layout saves the sidebar, each tab's type, title, controller state and renderer state, and the layout-level state in `HubState`. It stores fields by key. If a saved key is missing or has the wrong type, `hub/SourceList.ts` looks for fields with the saved DBC signal name. It remaps when exactly one candidate matches the saved type. A sole candidate may also switch between Boolean and Number if the slot accepts its type.
 
 ## Live sources
 
@@ -70,17 +70,17 @@ Bundled DBCs are in `hub/dataSources/can/dbc/`. `SOURCE.txt` there records the m
 
 ## Car constants, limits and laps
 
-Tabs and lap analysis own their settings today. #58 will move shared settings into layout state.
+`hub/LayoutStore.ts`, owned by `Tabs`, holds what every tab of a layout shares. `shared/LayoutState.ts` defines it and lifts the per-tab values of older layouts on restore.
 
-| Value                             | Where it lives                                                     |
-| --------------------------------- | ------------------------------------------------------------------ |
-| Wheel radius 0.203 m              | `hub/LapService.ts` and `hub/controllers/CarDynamicsController.ts` |
-| Final drive 39/9                  | `hub/LapService.ts`                                                |
-| Steering ratio 3.827              | `hub/controllers/CarDynamicsController.ts`                         |
-| Brake full scale 1000 psi         | `hub/controllers/DriverInputsController.ts`                        |
-| Cells per segment 18              | `hub/controllers/CellsController.ts`                               |
-| Critical limits                   | Per Trackside tab and per Cells tab                                |
-| Lap settings, reference, overlays | The `lapService` singleton, saved into each lap tab's state        |
+| Value                             | In the layout state                  |
+| --------------------------------- | ------------------------------------ |
+| Wheel radius 0.203 m              | `car.wheelRadius`                    |
+| Final drive 39/9                  | `car.finalDrive`                     |
+| Steering ratio 3.827              | `car.steeringRatio`                  |
+| Brake full scale 1000 psi         | `car.brakeScale`                     |
+| Cells per segment 18              | `car.cellSegmentSize`                |
+| Critical limits                   | `channels`, by field key, with units |
+| Lap settings, reference, overlays | `laps`                               |
 
 Lap analysis is in `shared/laps/`. DBC fault decoding is in `shared/DBCFault.ts`. Trackside values and alarms are in `shared/Trackside.ts` and `hub/TracksideAlerts.ts`.
 

@@ -137,7 +137,7 @@ export default class SourceList {
   private supplementalStateSuppliers: (() => SourceListState)[];
   /** Called when the DBC fallback re-points a field at the same signal under another key. */
   onFieldRemapped?: (from: string, to: string) => void;
-  getCriticalLimits?: (key: string) => { uuid: string; unit: string; limits: { low?: number; high?: number } };
+  getCriticalLimits?: (key: string) => { unit: string; limitUnitId: string; limits: { low?: number; high?: number } };
   private getNumberPreview: ((key: string, time: number) => string | null) | undefined;
   private mouseDownInfo: [number, number] | null = null;
 
@@ -547,7 +547,7 @@ export default class SourceList {
         const previousKey = item.logKey;
         item.logKey = matches[0];
         this.onFieldRemapped?.(previousKey, item.logKey);
-        window.requestStateSave?.();
+        window.session?.requestSave();
         let element = this.LIST.children[index] as HTMLElement;
         this.updateItem(element, item);
         this.updatePreview(element, item);

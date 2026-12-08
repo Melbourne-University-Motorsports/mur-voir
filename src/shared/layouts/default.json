@@ -1,5 +1,5 @@
 {
-  "version": "0.4.0",
+  "version": "0.7.0",
   "hubs": [
     {
       "sidebar": {
@@ -206,22 +206,7 @@
                   "visible": true,
                   "options": {}
                 }
-              ],
-              "limits": {
-                "/vehicles/mur27/can1/ecu_dashdata/ecu_accutempmax": {
-                  "high": 60
-                },
-                "/vehicles/mur27/can0/ennoid_summary/ennoid_cellvoltagemin": {
-                  "low": 2.5
-                },
-                "/vehicles/mur27/can0/ennoid_summary/ennoid_cellvoltagemax": {
-                  "high": 4.2
-                },
-                "/vehicles/mur27/can0/ennoid_vtot/ennoid_packvoltage": {
-                  "low": 270,
-                  "high": 453.6
-                }
-              }
+              ]
             },
             "controllerUUID": "defaultview1",
             "renderer": null,
@@ -1098,15 +1083,11 @@
                     "options": {}
                   }
                 ],
-                "options": {
-                  "segmentSize": 18
-                }
+                "options": {}
               },
               "temperatures": {
                 "sources": [],
-                "options": {
-                  "segmentSize": 18
-                }
+                "options": {}
               }
             },
             "controllerUUID": "defaultview-cells",
@@ -1246,8 +1227,7 @@
                   "visible": true,
                   "options": {}
                 }
-              ],
-              "limits": {}
+              ]
             },
             "controllerUUID": "defaultview2",
             "renderer": null,
@@ -1999,6 +1979,28 @@
             "controlsHeight": 260
           }
         ]
+      },
+      "layout": {
+        "channels": {
+          "/vehicles/mur27/can1/ecu_dashdata/ecu_accutempmax": {
+            "high": 60,
+            "highUnit": "celsius"
+          },
+          "/vehicles/mur27/can0/ennoid_summary/ennoid_cellvoltagemin": {
+            "low": 2.5,
+            "lowUnit": "volts"
+          },
+          "/vehicles/mur27/can0/ennoid_summary/ennoid_cellvoltagemax": {
+            "high": 4.2,
+            "highUnit": "volts"
+          },
+          "/vehicles/mur27/can0/ennoid_vtot/ennoid_packvoltage": {
+            "low": 270,
+            "lowUnit": "volts",
+            "high": 453.6,
+            "highUnit": "volts"
+          }
+        }
       }
     }
   ],

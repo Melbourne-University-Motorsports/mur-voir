@@ -7,7 +7,7 @@
 
 // Draws the Track and laps tab: a shared Event header above a track map, a lap table, or both side by side.
 
-import type { LapSettings } from "../../hub/LapService";
+import type { LapSettings, LapSetup } from "../../hub/LapService";
 import { attachResizeHandle } from "../../hub/ResizeHandle";
 import ScrollSensor, { ScrollSensorMouseControl } from "../../hub/ScrollSensor";
 import { colorSchemeKey, themeColor } from "../ColorScheme";
@@ -52,7 +52,7 @@ export type LapCommand = {
   display?: { colorMode: string; scope: MapScope };
   origin?: Coordinate;
   result: LapResult;
-  settings: LapSettings;
+  settings: LapSetup;
   /** The map's colour field, with its unit and a value per sample. */
   field: string;
   unit: string;

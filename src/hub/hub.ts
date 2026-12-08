@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { CONNECT_GRACE_MS, LiveLink, liveLink } from "../shared/ConnectionStatus";
+import { CONNECT_GRACE_MS } from "../shared/ConnectionStatus";
 import { getDefaultLayout, isLayoutOpen } from "../shared/DefaultLayouts";
 import { HubState } from "../shared/HubState";
 import { MainToHub } from "../shared/MainMessages";
@@ -18,7 +18,7 @@ import { IS_LITE } from "../shared/buildConstants";
 import { setHidden, setText } from "../shared/domWrite";
 import Log from "../shared/log/Log";
 import { MERGE_PREFIX } from "../shared/log/LogKeyUtils";
-import { isRunName, isVehicleId, RunRef } from "../shared/mur/archive";
+import { isRunName, isVehicleId } from "../shared/mur/archive";
 import { calcMockProgress, clampValue, htmlEncode, scaleValue } from "../shared/util";
 import {
   invalidateFrames,
@@ -28,12 +28,12 @@ import {
   setFramePaceSupplier,
   wakeFrames
 } from "./FrameScheduler";
-import { lapService } from "./LapService";
 import { ConnectDialog } from "./LiveConnectionUI";
 import LiveControl from "./LiveControl";
 import { handleMobileNewTab } from "./MobileAddField";
 import { closeMobileDrawers, initMobileLayout, isMobileLayout, toggleMobileSidebar } from "./MobileLayout";
 import SelectionImpl from "./SelectionImpl";
+import Session, { ARCHIVE_SOURCE_ID } from "./Session";
 import Sidebar from "./Sidebar";
 import SourceList from "./SourceList";
 import Tabs from "./Tabs";
@@ -41,9 +41,8 @@ import WorkerManager from "./WorkerManager";
 import { HistoricalDataSource, HistoricalDataSourceStatus } from "./dataSources/HistoricalDataSource";
 import { sessionAddresses } from "./dataSources/LiveAddress";
 import { LiveConnection } from "./dataSources/LiveConnection";
-import { LiveDataSource, LiveDataSourceStatus } from "./dataSources/LiveDataSource";
+import { LiveDataSourceStatus } from "./dataSources/LiveDataSource";
 import { getLiveSource, getLiveSourceInfo } from "./dataSources/LiveSourceRegistry";
-import { LiveStatusProvider } from "./dataSources/LiveStatus";
 import { migrateSignalKeys } from "./dataSources/can/LegacyKeys";
 
 // Constants
@@ -71,10 +70,8 @@ declare global {
     selection: Selection;
     sidebar: Sidebar;
     tabs: Tabs;
-    liveStatus: LiveStatusProvider | null;
-    getLiveLink(): LiveLink;
-    getLoadingFields(): Set<string>;
-    requestStateSave(): void;
+    /** The live connection, open run and save gating. Sidebar and Tabs receive it; tab controllers read it here. */
+    session: Session;
 
     messagePort: MessagePort | null;
     startDrag: (x: number, y: number, offsetX: number, offsetY: number, data: any) => void;
@@ -97,15 +94,24 @@ window.isBattery = false;
 window.fps = false;
 
 window.selection = new SelectionImpl();
-window.sidebar = new Sidebar(() =>
+const session = new Session({
+  canSave: !IS_LITE,
+  loadingFields: () => {
+    const output = new Set<string>();
+    historicalSources.forEach((entry) => entry.source.getLoadingFields().forEach((field) => output.add(field)));
+    return output;
+  },
+  requestSave: () => requestStateSave()
+});
+window.session = session;
+window.sidebar = new Sidebar(session, () =>
   historicalSources.map((entry) => {
     let components = entry.path.split(window.platform === "win32" ? "\\" : "/");
     return components[components.length - 1];
   })
 );
 initMobileLayout();
-window.tabs = new Tabs(() => lapService.update());
-window.liveStatus = null;
+window.tabs = new Tabs(session);
 window.messagePort = null;
 
 let historicalSources: {
@@ -114,34 +120,14 @@ let historicalSources: {
   progress: number | null;
   progressIncluded: boolean;
 }[] = [];
-let liveSource: LiveDataSource | null = null;
-let liveConnection: LiveConnection | null = null;
 let isExporting = false;
 let logFriendlyName: string | null = null;
-let liveActive = false;
-let liveConnected = false;
-/**
- * Set from connecting until a log replaces the session or the user cancels it, so a lost or failed
- * connection still shows.
- */
-let liveSession = false;
-/** When the current attempt began or the link was lost, or null while connected. */
-let liveLostAt: number | null = null;
-let liveAutoStartComplete = false;
-/** Lite holds the live auto-start while a ?run= link opens, so live data can't replace the run. */
-let liveAutoStartHeld = false;
-let liveAddress = "";
-let liveStatus: LiveDataSourceStatus = LiveDataSourceStatus.Stopped;
-/** The archive run open in this window (File > Download runs…), or null for anything else. */
-let openRun: RunRef | null = null;
-/** The address of the last MUR live connection in this window, whichever way it was started. */
-let murConnectionAddress: string | null = null;
 
 // Frames run at display rate during playback, at the live pace while live data streams, and slowly otherwise
 setFramePaceSupplier(() =>
   window.selection.getMode() === SelectionMode.Playback
     ? "display"
-    : liveActive && liveStatus === LiveDataSourceStatus.Active
+    : session.isStreaming()
     ? window.tabs.followsLiveTime()
       ? "scroll"
       : "live"
@@ -189,27 +175,17 @@ function afterFrames(action: () => void, period: number, quietPeriod = period) {
 }
 
 afterFrames(() => {
-  if (!liveActive || liveStatus !== LiveDataSourceStatus.Active) return;
-  const status = window.liveStatus?.getLiveStatus();
-  setWindowTitle(liveAddress, status?.backend === "connected" && !status.hasFreshData ? "No car data" : undefined);
+  if (!session.isStreaming()) return;
+  const status = session.liveStatus?.getLiveStatus();
+  setWindowTitle(session.address, status?.backend === "connected" && !status.hasFreshData ? "No car data" : undefined);
 }, 500);
-
-window.getLiveLink = () => {
-  if (!liveSession) return null;
-  const backend = window.liveStatus?.getLiveStatus().backend;
-  const connected =
-    liveConnection !== null &&
-    liveStatus === LiveDataSourceStatus.Active &&
-    (backend === undefined || backend === "connected");
-  return liveLink(connected, liveConnection !== null, performance.now() - (liveLostAt ?? performance.now()));
-};
 
 /** Starts the grace period of an attempt, with a frame at its end to show the outcome. */
 function awaitLiveLink() {
-  liveLostAt = performance.now();
+  session.lostAt = performance.now();
   setTimeout(invalidateFrames, CONNECT_GRACE_MS + 50);
 }
-const liveControl = new LiveControl(() => liveAddress);
+const liveControl = new LiveControl(session);
 const playbackButtons = ["Play", "Pause"].map(
   (label) => [document.querySelector<HTMLElement>("button." + label.toLowerCase())!, label] as const
 );
@@ -229,7 +205,7 @@ afterFrames(() => {
 
 window.addEventListener("cancel-live-connect", () => {
   stopLive();
-  liveSession = false; // The user gave up on it, so there is no connection to report
+  session.open = false; // The user gave up on it, so there is no connection to report
   invalidateFrames();
 });
 
@@ -320,7 +296,8 @@ function setExporting(exporting: boolean) {
 function saveState(): HubState {
   return {
     sidebar: window.sidebar.saveState(),
-    tabs: window.tabs.saveState()
+    tabs: window.tabs.saveState(),
+    layout: window.tabs.layout.save()
   };
 }
 
@@ -328,29 +305,23 @@ function saveState(): HubState {
 function restoreState(state: HubState) {
   const current = migrateSignalKeys(state);
   window.sidebar.restoreState(current.sidebar);
-  window.tabs.restoreState(current.tabs);
+  window.tabs.restoreState(current.tabs, current.layout);
 }
 
 // Input and catalogue remaps can both change the saved layout.
-let lastSavedState = "";
-// Lite draws frames before it restores the saved layout.
-let canSaveState = !IS_LITE;
 const saveChangedState = () => {
-  if (!canSaveState) return;
+  if (!session.canSave) return;
   const state = saveState();
-  const serialized = JSON.stringify(state);
-  if (serialized === lastSavedState) return;
-  lastSavedState = serialized;
-  window.sendHubMessage("save-state", state);
+  if (session.takeSave(JSON.stringify(state))) window.sendHubMessage("save-state", state);
 };
 afterFrames(saveChangedState, STATE_SAVE_PERIOD_MS, QUIET_SAVE_PERIOD_MS);
 let pendingStateSave: ReturnType<typeof setTimeout> | null = null;
-window.requestStateSave = () => {
+function requestStateSave() {
   pendingStateSave ??= setTimeout(() => {
     pendingStateSave = null;
     saveChangedState();
   }, STATE_SAVE_PERIOD_MS);
-};
+}
 
 // Main reads and merges the type memory file for each message, so only send changes
 let lastSavedTypeMemory = "";
@@ -446,25 +417,17 @@ requestFrame(periodic);
 // DATA SOURCE HANDLING
 
 function checkLiveAutoStart() {
-  if (IS_LITE && window.preferences !== null && !liveAutoStartComplete && !liveAutoStartHeld) {
-    liveAutoStartComplete = true;
+  if (IS_LITE && window.preferences !== null && !session.autoStartComplete && !session.autoStartHeld) {
+    session.autoStartComplete = true;
     // Anything opened before the auto-start (a ?run= link, a file) wins over live data
-    if (openRun !== null || historicalSources.length > 0) return;
+    if (session.openRun !== null || historicalSources.length > 0) return;
     startLive();
   }
 }
 
-window.getLoadingFields = () => {
-  let output: Set<string> = new Set();
-  historicalSources.forEach((entry) => {
-    entry.source.getLoadingFields().forEach((field) => output.add(field));
-  });
-  return output;
-};
-
 /** Connects to a historical data source. */
 function startHistorical(path: string, clear = true, merge = false) {
-  if (liveConnection !== null) {
+  if (session.connection !== null) {
     window.selection.setLiveDisconnected();
     window.selection.resetLiveSegment();
   }
@@ -482,13 +445,13 @@ function startHistorical(path: string, clear = true, merge = false) {
     invalidateFrames();
   }
 
-  liveConnection?.stop();
-  liveConnection = null;
-  liveSource = null;
-  liveSession = false;
-  window.liveStatus = null;
-  liveActive = false;
-  liveConnected = false;
+  session.connection?.stop();
+  session.connection = null;
+  session.source = null;
+  session.open = false;
+  session.liveStatus = null;
+  session.active = false;
+  session.received = false;
   setLoading(null);
 
   let updateLoading = () => {
@@ -616,40 +579,35 @@ function connectLive(sourceId: string, address: string) {
 
 /** Disconnects the live source, keeping the received data visible. */
 function stopLive() {
-  liveConnection?.stop();
-  liveSource = null;
-  liveConnection = null;
-  window.liveStatus = null;
-  liveActive = false;
-  liveConnected = false;
-  liveStatus = LiveDataSourceStatus.Stopped;
+  session.connection?.stop();
+  session.source = null;
+  session.connection = null;
+  session.liveStatus = null;
+  session.active = false;
+  session.received = false;
+  session.status = LiveDataSourceStatus.Stopped;
   window.selection.setLiveDisconnected();
-  setWindowTitle(liveAddress, "Disconnected");
+  setWindowTitle(session.address, "Disconnected");
 }
 
 /** Connects to a live data source. */
 function startLive(target?: { sourceId: string; address: string }) {
-  openRun = null;
+  session.openRun = null;
   historicalSources.forEach((entry) => entry.source.stop());
   historicalSources = [];
-  liveConnection?.stop();
-  liveActive = false;
-  liveConnected = false;
-  liveSource = null;
+  session.connection?.stop();
+  session.active = false;
+  session.received = false;
+  session.source = null;
   setLoading(null);
 
   if (!window.preferences) return;
   const sourceDefinition = getLiveSource(target?.sourceId ?? window.preferences.liveMode, IS_LITE);
   const source = sourceDefinition.create();
   const connection = new LiveConnection(source);
-  liveConnection = connection;
-  liveSession = true;
 
   const address = target?.address ?? sessionAddresses.get(sourceDefinition.id) ?? sourceDefinition.defaultAddress;
-  liveAddress = address;
-  if (sourceDefinition.id === "mur") murConnectionAddress = address;
-  liveStatus = LiveDataSourceStatus.Connecting;
-  window.liveStatus = null;
+  session.startAttempt(connection, sourceDefinition.id, address);
   awaitLiveLink();
   source.newSegmentCallback = () => {
     // Time jumped backwards: restart the timeline at the new live edge
@@ -661,8 +619,8 @@ function startLive(target?: { sourceId: string; address: string }) {
   connection.connect(
     address,
     (status: LiveDataSourceStatus) => {
-      if (liveConnection !== connection) return;
-      liveStatus = status;
+      if (session.connection !== connection) return;
+      session.status = status;
       invalidateFrames();
       connectDialog.updateStatus(status);
       switch (status) {
@@ -670,10 +628,10 @@ function startLive(target?: { sourceId: string; address: string }) {
           setWindowTitle(address, "Searching");
           break;
         case LiveDataSourceStatus.Active:
-          liveSource = source;
-          liveActive = true;
-          liveLostAt = null;
-          window.liveStatus = source.getStatusProvider();
+          session.source = source;
+          session.active = true;
+          session.lostAt = null;
+          session.liveStatus = source.getStatusProvider();
           setWindowTitle(address);
           break;
         case LiveDataSourceStatus.Error:
@@ -682,12 +640,12 @@ function startLive(target?: { sourceId: string; address: string }) {
       }
 
       if (status !== LiveDataSourceStatus.Active) {
-        if (liveLostAt === null) awaitLiveLink();
+        if (session.lostAt === null) awaitLiveLink();
         window.selection.setLiveDisconnected();
       }
     },
     (log: Log, timeSupplier: () => number) => {
-      liveConnected = true;
+      session.received = true;
       window.log = log;
       window.selection.setLiveConnected(timeSupplier);
       const changed = source.takeChangedFields();
@@ -699,7 +657,7 @@ function startLive(target?: { sourceId: string; address: string }) {
       if (showsAnyField(changed)) invalidateFrames();
     },
     (detail) => {
-      if (liveConnection !== connection) return;
+      if (session.connection !== connection) return;
       stopLive();
       setWindowTitle(address, "Error");
       connectDialog.show(address, sourceDefinition.id);
@@ -757,29 +715,23 @@ window.addEventListener("message", (event) => {
 const COPY_RUN_LINK = document.querySelector(".copy-run-link") as HTMLButtonElement;
 let reportedViewSource = "";
 let copyRunLinkTimer: number | null = null;
-/** Live telemetry is arriving: an active source and, where the source reports it, fresh data. */
-function receivingLive(): boolean {
-  if (liveConnection === null || !liveActive || liveStatus !== LiveDataSourceStatus.Active) return false;
-  const status = window.liveStatus?.getLiveStatus();
-  return status === undefined || (status.backend === "connected" && status.hasFreshData);
-}
 function reportViewSource() {
   // Desktop lists the archive on the MUR server connected to this session, and has none before that.
   const murAddress =
-    murConnectionAddress ??
-    sessionAddresses.get("mur") ??
-    (IS_LITE ? getLiveSource("mur", IS_LITE).defaultAddress : null);
-  const viewSource = { live: receivingLive(), run: openRun, archiveAddress: murAddress };
+    session.archiveAddress ??
+    sessionAddresses.get(ARCHIVE_SOURCE_ID) ??
+    (IS_LITE ? getLiveSource(ARCHIVE_SOURCE_ID, IS_LITE).defaultAddress : null);
+  const viewSource = { live: session.receivingLive(), run: session.openRun, archiveAddress: murAddress };
   const key = JSON.stringify(viewSource);
   if (key === reportedViewSource || window.messagePort === null) return;
   reportedViewSource = key;
   window.sendHubMessage("set-view-source", viewSource);
-  COPY_RUN_LINK.hidden = openRun === null;
+  COPY_RUN_LINK.hidden = session.openRun === null;
 }
 // Most changes report straight away; the interval catches the rest (e.g. a live connection dropping).
 afterFrames(reportViewSource, 250, 1000);
 COPY_RUN_LINK.addEventListener("click", () => {
-  if (openRun !== null) window.sendHubMessage("copy-run-link", openRun);
+  if (session.openRun !== null) window.sendHubMessage("copy-run-link", session.openRun);
 });
 
 // Update touch bar slider position, only when it moves
@@ -806,7 +758,7 @@ afterFrames(() => {
 async function handleMainMessage(message: NamedMessage<MainToHub>) {
   switch (message.name) {
     case "show-when-ready":
-      canSaveState = true;
+      session.canSave = true;
       // Wait for DOM updates to finish
       window.requestAnimationFrame(() => {
         window.sendHubMessage("show");
@@ -829,7 +781,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
       const layout = getDefaultLayout(request.id);
       if (layout === undefined) break;
       if (request.ifMissing && isLayoutOpen(layout, window.tabs.saveState().tabs)) break;
-      window.tabs.appendState(layout.state.tabs);
+      window.tabs.appendState(layout.state.tabs, layout.state.layout);
       break;
     }
 
@@ -872,7 +824,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
 
     case "hold-live-auto-start":
       // Lite: true while a ?run= link opens; false once it has opened or was abandoned
-      liveAutoStartHeld = message.data;
+      session.autoStartHeld = message.data;
       checkLiveAutoStart();
       break;
 
@@ -947,7 +899,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
           title: "Cannot open file" + (files.length !== 1 ? "s" : ""),
           content: "Please wait for the export to finish, then try again."
         });
-      } else if (merge && (liveActive || historicalSources.length === 0)) {
+      } else if (merge && (session.active || historicalSources.length === 0)) {
         window.sendHubMessage("error", {
           title: "Cannot insert file" + (files.length !== 1 ? "s" : ""),
           content: 'No log files are currently loaded. Choose "Open Log(s)" to load new files.'
@@ -961,7 +913,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
           }
         });
         const run = message.data.run;
-        openRun =
+        session.openRun =
           !merge && files.length === 1 && isRunName(run?.name) && isVehicleId(run?.vehicle)
             ? { vehicle: run.vehicle, name: run.name }
             : null;
@@ -1075,7 +1027,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
       break;
 
     case "edit-trackside-limits":
-      window.tabs.editTracksideLimits(message.data.uuid, message.data.key, message.data.limits);
+      window.tabs.editChannelLimit(message.data.key, message.data.side, message.data.value, message.data.unit);
       break;
 
     case "edit-axis":
@@ -1106,7 +1058,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
           title: "Cannot export data",
           content: "Please wait for the previous export to finish, then try again."
         });
-      } else if (logPath === null && !liveConnected) {
+      } else if (logPath === null && !session.received) {
         window.sendHubMessage("error", {
           title: "Cannot export data",
           content: "Please open a log file or connect to a live source, then try again."
@@ -1115,7 +1067,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
         setExporting(true);
         window.sendHubMessage("prompt-export", {
           path: logPath,
-          incompleteWarning: liveConnected
+          incompleteWarning: session.received
         });
       }
       break;

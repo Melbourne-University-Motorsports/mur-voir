@@ -8,9 +8,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import TracksideController, { reorderTiles, tracksideGraphSources } from "../src/hub/controllers/TracksideController";
+import LayoutStore from "../src/hub/LayoutStore";
 import SourceList from "../src/hub/SourceList";
 import { updateTracksideAlerts } from "../src/hub/TracksideAlerts";
 import { channelProfile } from "../src/shared/display/ChannelProfile";
+import { limitsInUnit } from "../src/shared/LayoutState";
 import Log from "../src/shared/log/Log";
 import {
   alertLine,
@@ -26,6 +28,12 @@ import {
 
 const profile = channelProfile({ name: "Motor temp", unit: "degC" });
 const definition = { name: "IMD_State", values: { 0: "Normal", 4: "Earth Fault", 5: "Ground Fault Warning" } };
+
+function layoutWith(limits: Record<string, { low?: number; high?: number }>) {
+  const layout = new LayoutStore();
+  for (const [key, value] of Object.entries(limits)) layout.setLimits(key, value);
+  return layout;
+}
 
 test("Trackside reads the live edge and latest disconnected sample independently of the analysis cursor", () => {
   const globals = globalThis as any;
@@ -52,10 +60,13 @@ test("Trackside reads the live edge and latest disconnected sample independently
       }
     },
     log,
-    liveStatus: {
-      getLiveStatus: () => summary,
-      getFieldFreshness: () => "online",
-      getFieldAge: () => 0.1
+    session: {
+      getLiveLink: () => null,
+      liveStatus: {
+        getLiveStatus: () => summary,
+        getFieldFreshness: () => "online",
+        getFieldAge: () => 0.1
+      }
     }
   };
   const sources = [
@@ -70,7 +81,7 @@ test("Trackside reads the live edge and latest disconnected sample independently
         return null;
       }
     },
-    limits: { "/temp": { high: 110 } },
+    layout: layoutWith({ "/temp": { high: 110 } }),
     tiles: new WeakMap()
   });
   try {
@@ -98,6 +109,20 @@ test("tiles use display units for limits and do not ship numeric alarms", () => 
   assert.equal(tileState("/Motor temp", -1, profile, { low: 0 }).severity, "critical");
   assert.equal(tileState("/missing", undefined, profile).text, "—");
   assert.equal(tileState("/bool", false, profile).text, "false");
+});
+
+test("Trackside keeps a numeric limit when the channel unit is missing or unknown", () => {
+  for (const unit of [undefined, "unknown unit"]) {
+    const profile = channelProfile({ name: "ECU_AccuTempMax", unit });
+    const limits = limitsInUnit({ high: 60, highUnit: "celsius" }, profile.to ?? profile.unit);
+    assert.equal(tileState("/ECU_AccuTempMax", 70, profile, limits).severity, "critical");
+  }
+  assert.deepEqual(limitsInUnit({ high: 60, highUnit: "unknown unit" }, "celsius"), { high: 60 });
+  assert.deepEqual(limitsInUnit({ high: 60, highUnit: "volts" }, "celsius"), {});
+});
+
+test("limits saved with DBC unit spellings convert to the display unit", () => {
+  assert.deepEqual(limitsInUnit({ high: 50, highUnit: "degC" }, "deg F"), { high: 122 });
 });
 
 test("limit prompt units match the tile's display unit, even before data arrives", () => {
@@ -183,7 +208,7 @@ test("removed tiles stop contributing limits and active subscriptions", () => {
   const controller: TracksideController = Object.assign(Object.create(TracksideController.prototype), {
     sourceList,
     alertConfig: [],
-    limits: { "/Motor temp": { high: 110 }, "/removed": { high: 0 } }
+    layout: layoutWith({ "/Motor temp": { high: 110 }, "/removed": { high: 0 } })
   });
   const [configured] = controller.getAlertConfiguration();
   assert.equal(configured.key, "/Motor temp");
@@ -415,6 +440,7 @@ test("standing alerts reuse their value and label until the sample, freshness or
   const before = { window: globalThis.window, document: globalThis.document };
   const log = new Log();
   log.putNumber("/temp", 0, 112);
+  log.setMetadataString("/temp", JSON.stringify({ unit: "celsius" }));
   const element = { hidden: true, textContent: "", title: "", dataset: {} } as any;
   const classes = new Set<string>();
   let reads = 0;
@@ -429,9 +455,12 @@ test("standing alerts reuse their value and label until the sample, freshness or
   globalThis.window = {
     log,
     selection: { getCurrentLiveTime: () => time },
-    liveStatus: {
-      getLiveStatus: () => ({ backend: "connected", hasFreshData: true, viewedRun: 0, runCount: 1 }),
-      getFieldFreshness: () => freshness
+    session: {
+      getLiveLink: () => null,
+      liveStatus: {
+        getLiveStatus: () => ({ backend: "connected", hasFreshData: true, viewedRun: 0, runCount: 1 }),
+        getFieldFreshness: () => freshness
+      }
     }
   } as any;
   globalThis.document = {
@@ -443,24 +472,28 @@ test("standing alerts reuse their value and label until the sample, freshness or
     }
   } as any;
   try {
-    const config = [[{ key: "/temp", dbcSignal: "Inverter temp", high: 100 }]];
-    updateTracksideAlerts(element, config);
+    const config = [[{ key: "/temp", dbcSignal: "Inverter temp", high: 212, highUnit: "fahrenheit" }]];
+    updateTracksideAlerts(element, config, (globalThis as any).window.session);
     assert.match(element.textContent, /Inverter temp .*above 100/);
     time = 2;
-    updateTracksideAlerts(element, config);
+    updateTracksideAlerts(element, config, (globalThis as any).window.session);
     assert.equal(reads, 1);
     freshness = "offline";
-    updateTracksideAlerts(element, config);
+    updateTracksideAlerts(element, config, (globalThis as any).window.session);
     assert.equal(element.hidden, true);
     freshness = "online";
-    updateTracksideAlerts(element, config);
+    updateTracksideAlerts(element, config, (globalThis as any).window.session);
     assert.equal(element.hidden, false);
     assert.equal(reads, 1);
     log.putNumber("/temp", 2.1, 50);
     time = 3;
-    updateTracksideAlerts(element, config);
+    updateTracksideAlerts(element, config, (globalThis as any).window.session);
     assert.equal(element.hidden, true);
-    updateTracksideAlerts(element, [[{ key: "/temp", dbcSignal: "Renamed temp", high: 40 }]]);
+    updateTracksideAlerts(
+      element,
+      [[{ key: "/temp", dbcSignal: "Renamed temp", high: 40 }]],
+      (globalThis as any).window.session
+    );
     assert.match(element.textContent, /Renamed temp .*above 40/);
   } finally {
     Object.assign(globalThis, before);
@@ -475,15 +508,18 @@ test("a field shown in two tiles of one tab raises its limit alert once", () => 
   globalThis.window = {
     log,
     selection: { getCurrentLiveTime: () => 1 },
-    liveStatus: {
-      getLiveStatus: () => ({ backend: "connected", hasFreshData: true, viewedRun: 0, runCount: 1 }),
-      getFieldFreshness: () => "online"
+    session: {
+      getLiveLink: () => null,
+      liveStatus: {
+        getLiveStatus: () => ({ backend: "connected", hasFreshData: true, viewedRun: 0, runCount: 1 }),
+        getFieldFreshness: () => "online"
+      }
     }
   } as any;
   globalThis.document = { body: { classList: { contains: () => false, toggle: () => {} } } } as any;
   try {
     const tile = { key: "/temp", dbcSignal: "Inverter temp", high: 5 };
-    updateTracksideAlerts(element, [[tile, { ...tile }]]);
+    updateTracksideAlerts(element, [[tile, { ...tile }]], (globalThis as any).window.session);
     assert.equal(element.hidden, false);
     assert.equal(element.textContent.match(/above 5/g)?.length, 1, element.textContent);
   } finally {
@@ -499,17 +535,20 @@ test("tabs sharing a field's limits raise its alert once, and different limits e
   globalThis.window = {
     log,
     selection: { getCurrentLiveTime: () => 1 },
-    liveStatus: {
-      getLiveStatus: () => ({ backend: "connected", hasFreshData: true, viewedRun: 0, runCount: 1 }),
-      getFieldFreshness: () => "online"
+    session: {
+      getLiveLink: () => null,
+      liveStatus: {
+        getLiveStatus: () => ({ backend: "connected", hasFreshData: true, viewedRun: 0, runCount: 1 }),
+        getFieldFreshness: () => "online"
+      }
     }
   } as any;
   globalThis.document = { body: { classList: { contains: () => false, toggle: () => {} } } } as any;
   try {
     const tile = { key: "/temp", dbcSignal: "Inverter temp", high: 5 };
-    updateTracksideAlerts(element, [[tile], [{ ...tile }]]);
+    updateTracksideAlerts(element, [[tile], [{ ...tile }]], (globalThis as any).window.session);
     assert.equal(element.textContent.match(/above/g)?.length, 1, element.textContent);
-    updateTracksideAlerts(element, [[tile], [{ ...tile, high: 8 }]]);
+    updateTracksideAlerts(element, [[tile], [{ ...tile, high: 8 }]], (globalThis as any).window.session);
     assert.match(element.textContent, /above 5.*above 8/);
   } finally {
     Object.assign(globalThis, before);

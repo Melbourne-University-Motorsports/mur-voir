@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { lapService } from "../src/hub/LapService";
+import { LapService } from "../src/hub/LapService";
 import Tabs from "../src/hub/Tabs";
 import LapController from "../src/hub/controllers/LapController";
 import LineGraphController from "../src/hub/controllers/LineGraphController";
@@ -16,7 +16,6 @@ import Log from "../src/shared/log/Log";
 
 test("lap inputs follow open lap views, including unselected satellite tabs", () => {
   const previousWindow = globalThis.window;
-  const fields = lapService.fields;
   let calls = 0;
   const log = new Log();
   log.putNumber("imd", 0, 0);
@@ -25,12 +24,13 @@ test("lap inputs follow open lap views, including unselected satellite tabs", ()
     JSON.stringify({ dbcSignal: "TTCS_IMDState", enumLabels: { "0": "Normal", "4": "Earth Fault" } })
   );
   (globalThis as any).window = { log };
-  lapService.fields = () => {
+  const fields = () => {
     calls++;
     return ["latitude", "longitude", "lap_count"];
   };
   try {
     const tabs = Object.create(Tabs.prototype) as any;
+    const laps = { fields, inputFields: fields };
     const plain = { type: TabType.Table, controller: { getActiveFields: () => ["table"] } };
     tabs.tabList = [plain];
     tabs.selectedTab = 0;
@@ -47,6 +47,7 @@ test("lap inputs follow open lap views, including unselected satellite tabs", ()
       // A lap view open only in a satellite still keeps the lap inputs
       const controller = Object.create(LapController.prototype);
       controller.UUID = "satellite";
+      controller.laps = laps;
       controller.getActiveFields = () => [];
       tabs.tabList.push({ type, controller });
       tabs.activeSatellites = ["satellite"];
@@ -56,6 +57,7 @@ test("lap inputs follow open lap views, including unselected satellite tabs", ()
     }
     const graph = Object.create(LineGraphController.prototype) as any;
     graph.getActiveFields = () => [];
+    graph.laps = laps;
     graph.lapMode = "time";
     tabs.tabList.push({ type: TabType.LineGraph, controller: graph });
     check(false);
@@ -69,6 +71,7 @@ test("lap inputs follow open lap views, including unselected satellite tabs", ()
     for (let i = 0; i < 5; i++) {
       const controller = Object.assign(Object.create(LineGraphController.prototype), {
         getActiveFields: () => [],
+        laps,
         lapMode: "lapTime"
       });
       tabs.tabList.push({ type: TabType.LineGraph, controller });
@@ -81,7 +84,6 @@ test("lap inputs follow open lap views, including unselected satellite tabs", ()
     tabs.tabList.splice(1);
     check(false);
   } finally {
-    lapService.fields = fields;
     globalThis.window = previousWindow;
   }
 });
@@ -94,6 +96,7 @@ test("changing graph lap mode immediately refreshes the visible fields", () => {
   try {
     const tabs = Object.create(Tabs.prototype);
     const controller = Object.assign(Object.create(LineGraphController.prototype), {
+      laps: new LapService(),
       lapMode: "time",
       lapSelect: { value: "time" },
       getActiveFields: () => [],

@@ -49,6 +49,15 @@ test("a DBC field sent as 1 never takes a percentage from its name", () => {
   );
   assert.equal(fmt(0.37, "1", "ecu/soc"), "37.0 %", "a field with no DBC origin keeps the name rule");
 });
+test("DBC unit spellings resolve for raw and display metadata", () => {
+  for (const unit of ["degC", "deg C", "°C", "C"]) {
+    assert.equal(fmt(70, unit), "70.0 °C");
+  }
+  assert.equal(fmt(70, "deg F"), "70.0 °F");
+  assert.equal(fmt(70, "celsius", "x", { dbcUnit: "degF" }), "158.0 °F");
+  assert.equal(fmt(70, "kPa"), "70.0 kPa");
+});
+
 test("booleans, enums and raw tooltips", () => {
   const profile = channelProfile({ name: "state", enumLabels: { 1: "Driving" } });
   assert.equal(formatChannelValue(1, profile), "Driving");

@@ -94,7 +94,7 @@ test("a fixed, locked graph clips reduced data and redraws after same-length bac
       getHoveredTime: () => null,
       getGrabZoomRange: () => null
     },
-    getLoadingFields: () => new Set(),
+    session: { liveStatus: null, getLoadingFields: () => new Set() },
     matchMedia: () => ({ matches: false }),
     devicePixelRatio: 1
   } as any;
@@ -158,7 +158,7 @@ test("a hidden source still loading does not suppress the visible source's empty
       getHoveredTime: () => null,
       getGrabZoomRange: () => null
     },
-    getLoadingFields: () => loading,
+    session: { liveStatus: null, getLoadingFields: () => loading },
     matchMedia: () => ({ matches: false })
   } as any;
   try {
@@ -196,7 +196,7 @@ for (const filter of [LineGraphFilter.Integrate, LineGraphFilter.Differentiate])
         getHoveredTime: () => null,
         getGrabZoomRange: () => null
       },
-      getLoadingFields: () => new Set(),
+      session: { liveStatus: null, getLoadingFields: () => new Set() },
       matchMedia: () => ({ matches: false })
     } as any;
     try {

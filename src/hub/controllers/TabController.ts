@@ -6,7 +6,6 @@
 // at the root directory of this project.
 
 import type LineGraphFilter from "../../shared/LineGraphFilter";
-import type { Limits } from "../../shared/Trackside";
 import type { Units } from "../../shared/units";
 import { createUUID } from "../../shared/util";
 import type { TimelineBand } from "../Timeline";
@@ -57,9 +56,6 @@ export default interface TabController {
 
   /** Limits and labels for the window-wide alert banner. */
   getAlertConfiguration?(): TracksideAlertSource[];
-
-  /** Sets a field's critical limits, from the limit editor popup. */
-  editLimits?(key: string, limits: Limits): void;
 
   /** Sets an axis's locked range, units and filter, from the axis editor popup. */
   editAxis?(

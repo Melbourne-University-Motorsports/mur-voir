@@ -11,7 +11,8 @@ import { convertChannelValue } from "../../shared/display/ChannelProfile";
 import { indexAt, interpolate } from "../../shared/laps/LapEngine";
 import { LapCommand, LapView } from "../../shared/renderers/LapRenderer";
 import { createUUID } from "../../shared/util";
-import { getLapInputFields, lapService, LapSettings } from "../LapService";
+import type { LapService } from "../LapService";
+import LayoutStore from "../LayoutStore";
 import SourceList from "../SourceList";
 import { LapSourceConfigs, LapSourceGroups } from "./LapController_Config";
 import TabController from "./TabController";
@@ -37,12 +38,16 @@ export default class LapController implements TabController {
   private cached?: LapCommand;
   private cacheKey = "";
   /** A map made after a sector was double-clicked keeps its own view until the next double-click. */
-  private focusAtStart = lapService.focus?.id;
+  private focusAtStart: number | undefined;
+  private laps: LapService;
   constructor(
     root: HTMLElement,
     private legacyMap: boolean,
-    controls: HTMLElement
+    controls: HTMLElement,
+    private layout = new LayoutStore()
   ) {
+    this.laps = layout.laps;
+    this.focusAtStart = this.laps.focus?.id;
     this.view = legacyMap ? "map" : "laps";
     this.sources = LapSourceConfigs.map(
       (config, i) => new SourceList(controls.querySelectorAll<HTMLElement>(".lap-sources")[i], config, [])
@@ -78,42 +83,40 @@ export default class LapController implements TabController {
       };
       if (a.type === "seek") seek(a.time);
       if (a.type === "lap") {
-        lapService.selected = a.index;
-        const lap = lapService.result.laps.find((l) => l.index === a.index);
+        this.laps.selected = a.index;
+        const lap = this.laps.result.laps.find((l) => l.index === a.index);
         if (lap) seek(lap.start);
       }
       if (a.type === "reference") {
-        lapService.reference = a.index;
-        lapService.invalidate();
+        this.laps.reference = a.index;
+        this.laps.invalidate();
       }
-      if (a.type === "overlay") lapService.setOverlays(a.indices);
+      if (a.type === "overlay") this.laps.setOverlays(a.indices);
       if (a.type === "gate") {
-        if (a.index === -1) lapService.setStartLine(a.gate);
-        else lapService.setGate(a.index, a.gate);
-        lapService.invalidate();
+        if (a.index === -1) this.laps.setStartLine(a.gate);
+        else this.laps.setGate(a.index, a.gate);
+        this.laps.invalidate();
       }
       if (a.type === "setting") {
-        if (a.key === "mode") lapService.settings.config.mode = a.value;
+        if (a.key === "mode") this.laps.settings.config.mode = a.value;
         else if (a.key === "minTime" || a.key === "length")
-          lapService.settings.config[a.key as "minTime" | "length"] = Number(a.value) || undefined;
-        else if (a.key === "fractions") lapService.settings.config.fractions = a.value.split(",").map(Number);
+          this.laps.settings.config[a.key as "minTime" | "length"] = Number(a.value) || undefined;
+        else if (a.key === "fractions") this.laps.settings.config.fractions = a.value.split(",").map(Number);
         else if (a.key === "manual")
-          lapService.settings.config.manual = a.value.split(",").map(Number).filter(Number.isFinite);
-        else
-          (lapService.settings as unknown as Record<string, unknown>)[a.key] = ["radius", "ratio"].includes(a.key)
-            ? Number(a.value)
-            : a.value;
-        lapService.invalidate();
+          this.laps.settings.config.manual = a.value.split(",").map(Number).filter(Number.isFinite);
+        else if (a.key === "radius") this.layout.setCar({ wheelRadius: Number(a.value) });
+        else if (a.key === "ratio") this.layout.setCar({ finalDrive: Number(a.value) });
+        this.laps.invalidate();
       }
       if (a.type === "marker") {
         const time = window.selection.getSelectedTime();
         if (time !== null) {
-          (lapService.settings.config.manual ??= []).push(time);
-          lapService.invalidate();
+          (this.laps.settings.config.manual ??= []).push(time);
+          this.laps.invalidate();
         }
       }
-      if (a.type === "auto" && (lapService.settings.config.gate || lapService.settings.config.geographic?.gate))
-        lapService.setStartLine();
+      if (a.type === "auto" && (this.laps.settings.config.gate || this.laps.settings.config.geographic?.gate))
+        this.laps.setStartLine();
       if (a.type === "display") this.display = { colorMode: a.colorMode, scope: a.scope };
       if (a.type === "field") {
         if (a.target === "table") this.tableField = a.field;
@@ -153,20 +156,20 @@ export default class LapController implements TabController {
     }
   }
   private syncSources(readEdits = true) {
-    lapService.fields();
+    this.laps.fields();
     this.sources.forEach((source, i) => {
       const state = source.getState();
       if (readEdits && this.sourceStates[i] !== undefined && JSON.stringify(state) !== this.sourceStates[i]) {
         const previous = JSON.parse(this.sourceStates[i]) as ReturnType<SourceList["getState"]>;
         for (const [role] of LapSourceGroups[i].roles) {
           const key = state.find((item) => item.type === role)?.logKey ?? "";
-          if (key !== (previous.find((item) => item.type === role)?.logKey ?? "")) lapService.setSource(role, key);
+          if (key !== (previous.find((item) => item.type === role)?.logKey ?? "")) this.laps.setSource(role, key);
         }
       }
     });
     this.sources.forEach((source, i) => {
       const state = LapSourceGroups[i].roles.flatMap(([role]) => {
-        const key = lapService.settings[role];
+        const key = this.laps.settings[role];
         return key ? [{ type: role, logKey: key, logType: "Number", visible: true, options: {} }] : [];
       });
       const serialized = JSON.stringify(state);
@@ -183,10 +186,7 @@ export default class LapController implements TabController {
       mapField: this.mapField,
       tableField: this.tableField,
       // Older versions read one field, which meant the map colour on type 13 and the metric on type 14.
-      field: this.legacyMap ? this.mapField : this.tableField,
-      settings: lapService.settings,
-      reference: lapService.reference,
-      overlays: lapService.overlays
+      field: this.legacyMap ? this.mapField : this.tableField
     };
   }
   restoreState(state: unknown) {
@@ -197,9 +197,6 @@ export default class LapController implements TabController {
       field?: string;
       mapField?: unknown;
       tableField?: unknown;
-      settings?: LapSettings;
-      reference?: number;
-      overlays?: number[];
     };
     if (s.view === "map" || s.view === "laps" || s.view === "split") this.view = s.view;
     if (typeof s.split === "number" && Number.isFinite(s.split)) this.split = Math.max(0.1, Math.min(0.9, s.split));
@@ -208,20 +205,8 @@ export default class LapController implements TabController {
     else if (this.legacyMap && s.field) this.mapField = s.field;
     if (typeof s.tableField === "string") this.tableField = s.tableField;
     else if (!this.legacyMap && s.field) this.tableField = s.field;
-    if (s.settings) {
-      // Roles saved empty, as an old layout with no log has them, are left to auto-detection.
-      const settings = { ...s.settings };
-      for (const { roles } of LapSourceGroups)
-        for (const [role] of roles) if (typeof settings[role] !== "string") delete settings[role];
-      lapService.settings = { ...lapService.settings, ...settings };
-      for (const { roles } of LapSourceGroups)
-        for (const [role] of roles) if (settings[role]) lapService.setSource(role, settings[role]);
-      lapService.recheckSources();
-    }
+    // The lap setup, reference and overlays belong to the layout, which restores them before the tabs.
     this.syncSources(false);
-    if (s.reference !== undefined) lapService.reference = s.reference;
-    if (s.overlays) lapService.setOverlays(s.overlays);
-    lapService.invalidate();
   }
   refresh() {
     // Live refreshes every frame. LapService picks up new data on its own 500 ms cycle.
@@ -233,17 +218,17 @@ export default class LapController implements TabController {
     return [this.mapField, this.tableField].filter((field) => field);
   }
   getBackgroundFieldSupplier() {
-    return getLapInputFields;
+    return this.laps.inputFields;
   }
   getTimelineBands() {
-    return lapService.bands();
+    return this.laps.bands();
   }
   showTimeline() {
     return true;
   }
   getCommand(): LapCommand {
     this.syncSources();
-    lapService.update();
+    this.laps.update();
     const keys = window.log.getFieldKeys();
     if (this.mapField && !keys.includes(this.mapField)) this.mapField = "";
     if (this.tableField && !keys.includes(this.tableField)) this.tableField = "";
@@ -251,7 +236,7 @@ export default class LapController implements TabController {
     const showsMap = this.view !== "laps",
       showsTable = this.view !== "map";
     // The map colours each lap until a field is dropped on it. The table shows speed until then.
-    if (showsTable) this.tableField ||= lapService.settings.speed || lapService.settings.frontLeft;
+    if (showsTable) this.tableField ||= this.laps.settings.speed || this.laps.settings.frontLeft;
     const mapData = showsMap ? window.log.getNumber(this.mapField, Infinity, Infinity) : undefined,
       tableData = showsTable ? window.log.getNumber(this.tableField, Infinity, Infinity) : undefined;
     // Show each field in its display unit, as Trackside and Table do: km/h for a speed logged in m/s.
@@ -274,19 +259,19 @@ export default class LapController implements TabController {
         data?.timestamps.at(-1),
         data?.values.at(-1)
       ]),
-      lapService.version,
+      this.laps.version,
       this.mapField,
       this.tableField,
-      lapService.reference,
-      lapService.overlays,
-      lapService.selected,
-      lapService.focus?.id
+      this.laps.reference,
+      this.laps.overlays,
+      this.laps.selected,
+      this.laps.focus?.id
     ]);
     // Dragging the split moves no data, so it doesn't recalculate the colours or metrics.
     if (this.cached && cacheKey === this.cacheKey)
       return { ...this.cached, split: this.split, setupVisible, time: window.selection.getRenderTime() };
     this.cacheKey = cacheKey;
-    const samples = lapService.result.samples;
+    const samples = this.laps.result.samples;
     const valuesOf = (data: typeof mapData, profile: typeof mapProfile) =>
       samples.map((p) => {
         const value = data ? interpolate(data.timestamps, data.values, p.t) : NaN;
@@ -304,23 +289,23 @@ export default class LapController implements TabController {
       split: this.split,
       display: this.display,
       setupVisible,
-      origin: lapService.origin,
-      result: lapService.result,
-      settings: { ...lapService.settings, config: lapService.localConfig() },
+      origin: this.laps.origin,
+      result: this.laps.result,
+      settings: { ...this.laps.setup(), config: this.laps.localConfig() },
       field: this.mapField,
       unit: unitOf(mapProfile),
       values,
       tableField: this.tableField,
       tableUnit: unitOf(tableProfile),
-      selected: lapService.selected,
-      reference: lapService.reference,
-      overlays: lapService.overlays,
+      selected: this.laps.selected,
+      reference: this.laps.reference,
+      overlays: this.laps.overlays,
       time: window.selection.getRenderTime(),
-      version: lapService.version,
-      focus: lapService.focus?.id !== this.focusAtStart ? lapService.focus : undefined,
+      version: this.laps.version,
+      focus: this.laps.focus?.id !== this.focusAtStart ? this.laps.focus : undefined,
       metrics: !showsTable
         ? []
-        : lapService.result.laps.map((l) => {
+        : this.laps.result.laps.map((l) => {
             const vs = tableValues.slice(indexAt(samples, l.start), indexAt(samples, l.end)).filter(Number.isFinite);
             return vs.length
               ? [Math.min(...vs), Math.max(...vs), vs.reduce((a, b) => a + b, 0) / vs.length]

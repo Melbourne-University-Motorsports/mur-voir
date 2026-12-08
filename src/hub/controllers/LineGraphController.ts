@@ -31,7 +31,7 @@ import { clipGaps, TraceGapCache } from "../../shared/TraceGaps";
 import { tileLabel } from "../../shared/Trackside";
 import { Units } from "../../shared/units";
 import { clampValue, createUUID, scaleValueClamped } from "../../shared/util";
-import { getLapInputFields, LAP_COLORS, lapService } from "../LapService";
+import { LAP_COLORS, LapService } from "../LapService";
 import { isMobileLayout } from "../MobileLayout";
 import SourceList from "../SourceList";
 import { LineGraphController_DiscreteConfig, LineGraphController_NumericConfig } from "./LineGraphController_Config";
@@ -133,8 +133,10 @@ export default class LineGraphController implements TabController {
   private lapMode = "time";
   private lapSelect: HTMLSelectElement;
 
+  /** The layout's laps, which the lap and distance axes read. */
   constructor(
     root: HTMLElement,
+    private laps = new LapService(),
     private readonly invalidateVisibleFields?: () => void
   ) {
     const mode = document.createElement("select");
@@ -162,7 +164,7 @@ export default class LineGraphController implements TabController {
       "sector-zoom",
       (event) => {
         const { lap, range } = (event as CustomEvent).detail;
-        lapService.focus = { lap, range, id: event.timeStamp };
+        this.laps.focus = { lap, range, id: event.timeStamp };
       },
       { signal: this.events.signal }
     );
@@ -171,7 +173,7 @@ export default class LineGraphController implements TabController {
       (event) => {
         const message = event.data;
         if (message.name === "sector-zoom" && message.data.uuid === this.UUID) {
-          lapService.focus = { ...message.data.focus, id: performance.now() };
+          this.laps.focus = { ...message.data.focus, id: performance.now() };
         }
       },
       { signal: this.events.signal }
@@ -469,11 +471,11 @@ export default class LineGraphController implements TabController {
 
   /** The lap axes need the lap detection inputs. */
   getBackgroundFieldSupplier() {
-    return this.lapMode === "time" ? undefined : getLapInputFields;
+    return this.lapMode === "time" ? undefined : this.laps.inputFields;
   }
 
   getTimelineBands() {
-    return this.lapMode === "time" ? undefined : lapService.bands();
+    return this.lapMode === "time" ? undefined : this.laps.bands();
   }
 
   showTimeline(): boolean {
@@ -674,18 +676,18 @@ export default class LineGraphController implements TabController {
         if (type === "points" || field === null) return undefined;
         let stats = this.periodStats.get(field);
         if (!stats) this.periodStats.set(field, (stats = new TraceGapCache()));
-        const freshness = window.liveStatus?.getFieldFreshness(logKey);
+        const freshness = window.session.liveStatus?.getFieldFreshness(logKey);
         const gaps = stats.update(
           log,
           logKey,
           edge,
           freshness === "stale" || freshness === "offline",
-          window.liveStatus?.getTraceCoverage?.(logKey) ?? null
+          window.session.liveStatus?.getTraceCoverage?.(logKey) ?? null
         );
         gapsByKey.set(logKey, gaps);
         return gaps;
       });
-    const loadingFields = window.getLoadingFields();
+    const loadingFields = window.session.getLoadingFields();
     const visibleNumericSources = numericSources.filter((source) => source.visible);
     const stillLoading = visibleNumericSources.some(({ logKey }) => loadingFields.has(logKey));
     // A recorded viewport does not need a redraw when a live batch only appends outside it.
@@ -695,7 +697,7 @@ export default class LineGraphController implements TabController {
       this.rightFilter === LineGraphFilter.None &&
       selectionMode !== SelectionMode.Locked &&
       timeRange[1] < logRange[1] - 2 &&
-      visibleNumericSources.some(({ logKey }) => window.liveStatus?.getTraceCoverage?.(logKey) != null);
+      visibleNumericSources.some(({ logKey }) => window.session.liveStatus?.getTraceCoverage?.(logKey) != null);
     const gapState = recordedViewport ? null : getGaps();
     // Lap overlays also depend on their own timeline inputs.
     let cacheKey: string | undefined;
@@ -720,7 +722,7 @@ export default class LineGraphController implements TabController {
         if (!recordedViewport || last <= timeRange[1]) {
           return [id, field.getDataVersion(), field.getDiscardVersion()];
         }
-        const coverage = window.liveStatus?.getTraceCoverage?.(key);
+        const coverage = window.session.liveStatus?.getTraceCoverage?.(key);
         const visibleCoverage = coverage
           ?.filter(({ start, end }) => start <= timeRange[1] && end >= timeRange[0])
           .map(({ start, end, resolution }) => [
@@ -1262,10 +1264,10 @@ export default class LineGraphController implements TabController {
       if (!hasNumericSamples) result.message = "The selected fields have no numeric samples in this log.";
     }
     if (this.lapMode !== "time") {
-      lapService.update();
-      const reference = lapService.result.laps.find((l) => l.index === lapService.reference);
-      const laps = lapService.result.laps.filter(
-        (l) => l.valid && (lapService.overlays.includes(l.index) || l.index === lapService.reference)
+      this.laps.update();
+      const reference = this.laps.result.laps.find((l) => l.index === this.laps.reference);
+      const laps = this.laps.result.laps.filter(
+        (l) => l.valid && (this.laps.overlays.includes(l.index) || l.index === this.laps.reference)
       );
       if (!laps.length)
         result.message =
@@ -1307,7 +1309,7 @@ export default class LineGraphController implements TabController {
             .filter((lap) => lap.index !== reference.index)
             .map((lap) => ({
               timestamps: lap.grid.map((p) => (distance ? p.distance : p.time)),
-              values: lap.grid.map((p) => lapService.delta(lap.index, p.distance)),
+              values: lap.grid.map((p) => this.laps.delta(lap.index, p.distance)),
               color: LAP_COLORS[laps.indexOf(lap) % LAP_COLORS.length],
               type: "smooth" as const,
               size: "normal" as const
@@ -1334,7 +1336,7 @@ export default class LineGraphController implements TabController {
           ? sectorDeltaText(lap.sectors, reference.sectors)
           : lap.sectors.map((t, j) => `S${j + 1} ${Number.isFinite(t) ? t.toFixed(2) + " s" : "—"}`).join(" · ");
       result.lapLabels = laps.map((lap, i) => ({
-        text: `Lap ${lap.index}${lap.index === lapService.reference ? " (ref)" : ""}  ${(lap.end - lap.start).toFixed(
+        text: `Lap ${lap.index}${lap.index === this.laps.reference ? " (ref)" : ""}  ${(lap.end - lap.start).toFixed(
           2
         )} s  ${split(lap)}`,
         color: LAP_COLORS[i % LAP_COLORS.length]
@@ -1359,7 +1361,7 @@ export default class LineGraphController implements TabController {
       const blocks = distance && reference ? sectorBlocks(reference) : [];
       if (reference && blocks.length) result.sectorBar = { lap: reference.index, blocks };
       const cursorLap =
-        lapService.result.laps.find(
+        this.laps.result.laps.find(
           (l) => result.selectedTime !== null && result.selectedTime >= l.start && result.selectedTime <= l.end
         ) ?? reference;
       const transform = (t: number | null) =>
@@ -1393,7 +1395,7 @@ export default class LineGraphController implements TabController {
         }
       }
       result.grabZoomRange = null;
-      const seekLap = lapService.result.laps.find((l) => l.index === lapService.selected) ?? reference;
+      const seekLap = this.laps.result.laps.find((l) => l.index === this.laps.selected) ?? reference;
       if (seekLap)
         result.lapTimeline = {
           x: seekLap.grid.map((p) => (distance ? p.distance : p.time)),

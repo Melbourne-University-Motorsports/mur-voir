@@ -5,11 +5,14 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import type { LayoutState } from "./LayoutState";
 import TabType from "./TabType";
 
 export interface HubState {
   sidebar: SidebarState;
   tabs: TabsState;
+  /** Missing from layouts saved before layout-level state, which kept these values in each tab. */
+  layout?: Partial<LayoutState>;
 }
 
 export interface SidebarState {

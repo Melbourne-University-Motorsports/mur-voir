@@ -86,12 +86,13 @@ export function showSourceListClearMenu(host: MainHost, data: HubToMain["source-
 
 /** Asks for one critical limit of a Trackside field and sends it to the hub. */
 export function editCriticalLimit(host: MainHost, prompt: CriticalLimitsPrompt, key: string, side: "low" | "high") {
-  const { uuid, unit, limits } = prompt;
+  const { unit, limitUnitId, limits } = prompt;
   host.editRange({ kind: "limit", range: [limits.low ?? null, limits.high ?? null], field: key, unit, side }, (range) =>
     host.send("edit-trackside-limits", {
-      uuid,
       key,
-      limits: { low: range[0] ?? undefined, high: range[1] ?? undefined }
+      side,
+      value: range[side === "low" ? 0 : 1] ?? undefined,
+      unit: limitUnitId || undefined
     })
   );
 }
