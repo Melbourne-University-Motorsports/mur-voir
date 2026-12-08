@@ -215,7 +215,7 @@ const stateSave = frameTask(
     lastSavedState = serialized;
     window.sendSatelliteMessage("save-state", state);
   },
-  { period: SAVE_PERIOD_MS, trigger: "requests" }
+  { period: SAVE_PERIOD_MS, trigger: "requests", deadline: "first" }
 );
 function scheduleSaveState() {
   stateSave.request(SAVE_PERIOD_MS);

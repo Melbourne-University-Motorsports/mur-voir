@@ -202,6 +202,26 @@ test("requested runs wait for their delay and the latest request wins", () => {
   settle();
 });
 
+test("a task that keeps its first deadline saves during a long stream of requests", () => {
+  const { calls, action } = counter();
+  // The satellite's state save, which every input event requests
+  const save = frameTask("satellite state save", action, { period: 250, trigger: "requests", deadline: "first" });
+  const start = now;
+  for (let i = 0; i < 125; i++) {
+    save.request(250);
+    advance(16);
+  }
+  assert.ok(calls.length >= 6, `saved ${calls.length} times in two seconds of input`);
+  assert.equal(calls[0].time - start, 250);
+  for (let i = 1; i < calls.length; i++) {
+    const gap = calls[i].time - calls[i - 1].time;
+    assert.ok(gap >= 250 && gap <= 270, `saved again after ${gap} ms`);
+  }
+  advance(500);
+  assert.ok(calls.at(-1)!.time >= now - 500 - 16, "the last input was saved");
+  settle();
+});
+
 test("requests coalesce at the task's pace and a request made in a frame runs after that frame", () => {
   const { calls, action } = counter();
   const sends = frameTask("satellite sends", action, {

@@ -180,13 +180,19 @@ export interface FrameTaskPace {
    * for work that sends what the frame computed (satellite commands), so the trailing run sends fresh output.
    */
   trailing?: "run" | "frame";
+  /**
+   * What a request does while one is already waiting. "latest" (default) moves the deadline to the new one, so a
+   * grace period restarts. "first" keeps it, so a stream of requests (input events) cannot hold the run back.
+   */
+  deadline?: "latest" | "first";
 }
 
 export interface FrameTask {
   readonly name: string;
   /**
-   * Asks for a run at the task's pace, even if no frame follows, and no sooner than `delayMs` from now. A request
-   * made during a frame runs after that frame, so it sees everything the frame changed.
+   * Asks for a run at the task's pace, even if no frame follows, and no sooner than `delayMs` from now (or than
+   * the waiting request's delay, with a "first" deadline). A request made during a frame runs after that frame, so
+   * it sees everything the frame changed.
    */
   request(delayMs?: number): void;
 }
@@ -209,6 +215,7 @@ class ScheduledTask implements FrameTask {
   private readonly quietPeriod: number;
   private readonly fromFrames: boolean;
   private readonly trailingFrame: boolean;
+  private readonly firstDeadline: boolean;
   private last = -Infinity;
   /** The earliest time a requested run may happen, or null without a request. */
   private requestedAt: number | null = null;
@@ -225,9 +232,11 @@ class ScheduledTask implements FrameTask {
     this.quietPeriod = pace.quietPeriod ?? pace.period;
     this.fromFrames = (pace.trigger ?? "frames") === "frames";
     this.trailingFrame = pace.trailing === "frame";
+    this.firstDeadline = pace.deadline === "first";
   }
 
   request(delayMs = 0) {
+    if (this.firstDeadline && this.requestedAt !== null) return;
     const now = performance.now();
     this.requestedAt = Math.max(this.requestedAt ?? -Infinity, now + delayMs);
     this.arm(Math.max(this.wait(now, isInteractive()), 0));
