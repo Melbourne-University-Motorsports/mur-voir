@@ -43,6 +43,7 @@ import { LiveConnection } from "./dataSources/LiveConnection";
 import { LiveDataSourceStatus } from "./dataSources/LiveDataSource";
 import { getLiveSource, getLiveSourceInfo } from "./dataSources/LiveSourceRegistry";
 import { migrateSignalKeys } from "./dataSources/can/LegacyKeys";
+import { carVideoLatencyText } from "./video/CarVideoStream";
 
 // Constants
 const STATE_SAVE_PERIOD_MS = 250;
@@ -72,6 +73,8 @@ declare global {
     tabs: Tabs;
     /** The live connection, open run and save gating. Sidebar and Tabs receive it; tab controllers read it here. */
     session: Session;
+    /** The MUR Telemetry address of this window's live session, or the default one. */
+    getMurAddress(): string;
 
     messagePort: MessagePort | null;
     startDrag: (x: number, y: number, offsetX: number, offsetY: number, data: any) => void;
@@ -145,11 +148,16 @@ frameTask(
     const status = session.liveStatus?.getLiveStatus();
     setWindowTitle(
       session.address,
-      status?.backend === "connected" && !status.hasFreshData ? "No car data" : undefined
+      status?.backend === "connected" && !status.hasFreshData ? "No car data" : carVideoLatencyText() ?? undefined
     );
   },
   { period: 500 }
 );
+
+window.getMurAddress = () =>
+  session.archiveAddress ??
+  sessionAddresses.get(ARCHIVE_SOURCE_ID) ??
+  getLiveSource(ARCHIVE_SOURCE_ID, IS_LITE).defaultAddress;
 
 const connectGraceEnd = frameTask("connect grace end", invalidateFrames, { period: 0, trigger: "requests" });
 /** Starts the grace period of an attempt, with a frame at its end to show the outcome. */
@@ -1038,10 +1046,6 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
 
     case "add-table-range":
       window.tabs.addTableRange(message.data.controllerUUID, message.data.rendererUUID, message.data.range);
-      break;
-
-    case "video-data":
-      window.tabs.processVideoData(message.data);
       break;
 
     case "start-export": {

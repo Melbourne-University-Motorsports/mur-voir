@@ -30,7 +30,9 @@ These words have one meaning in code review, issues and docs. See [ARCHITECTURE.
 
 **Segment.** A stretch of a live session with a continuous clock. If the backend's time rewinds, a new segment starts with a new log. The live status calls these runs (`runCount`, `viewedRun`). In docs, say segment.
 
-**Live edge.** The current time at the right end of the live timeline. It can advance between samples. A view **locked** to it follows new data. Scrubbing back leaves it, and "Go live" returns.
+**Live edge.** The current time at the right end of the live timeline. It can advance between samples. A view **locked** to it follows new data. Scrubbing back leaves it, and "Go live" returns. While the car video plays and its lock is on, the live edge is the capture time of the frame on screen, so data runs about a second behind the newest samples.
+
+**Capture time.** When the car camera took a frame, in Unix nanoseconds on the car Pi's clock (the clock that stamps CAN samples). The video relay writes it into every frame as an SEI message.
 
 **Replay.** Connected, but looking at a time behind the live edge.
 

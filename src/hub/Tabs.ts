@@ -9,7 +9,7 @@ import { DEFAULT_LAYOUTS } from "../shared/DefaultLayouts";
 import { TabState, TabsState } from "../shared/HubState";
 import { LayoutState, LimitSide, migrateLayoutState } from "../shared/LayoutState";
 import LineGraphFilter from "../shared/LineGraphFilter";
-import { SatelliteRenderPayload, VideoData } from "../shared/MainMessages";
+import { SatelliteRenderPayload } from "../shared/MainMessages";
 import { RenderGuard, inlineStatus } from "../shared/RenderGuard";
 import { SATELLITE_TABS, SatelliteEncoding } from "../shared/SatelliteTabs";
 import TabType, {
@@ -1182,16 +1182,6 @@ export default class Tabs {
     this.tabList
       .find((tab) => tab.controller.UUID === controllerUUID)
       ?.controller.addRendererRange?.(rendererUUID, range);
-  }
-
-  /** Whether the selected tab uses the left and right arrow keys itself (an unlocked video). */
-  selectedTabCapturesArrowKeys(): boolean {
-    return this.tabList[this.selectedTab].controller.capturesArrowKeys?.() ?? false;
-  }
-
-  /** Sends video data to all tabs that take it. */
-  processVideoData(data: VideoData) {
-    this.tabList.forEach((tab) => tab.controller.processVideoData?.(data));
   }
 
   private tabDisplayName(tab: Tabs["tabList"][number]): string {

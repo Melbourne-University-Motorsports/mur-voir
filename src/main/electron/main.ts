@@ -86,7 +86,6 @@ import {
   WINDOW_ICON
 } from "./ElectronConstants";
 import StateTracker, { SatelliteWindowState, WindowState } from "./StateTracker";
-import { VideoProcessor } from "./VideoProcessor";
 import { DownloadRuns } from "./downloadRuns";
 import { electronMenuTemplate, popupElectronMenu } from "./electronMenus";
 import { electronStore } from "./electronStore";
@@ -776,10 +775,6 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage<Hub
       } else {
         hubExportingIds.delete(window.id);
       }
-      break;
-
-    case "select-video":
-      VideoProcessor.prepare(window, message.data.uuid, (data) => sendMessage(window, "video-data", data));
       break;
 
     case "update-touch-bar-slider":
@@ -1948,8 +1943,3 @@ app.on("open-file", (_, path) => {
 
 // Keep state changes from the last save period
 app.on("before-quit", () => stateTracker.save());
-
-// Clean up files on quit
-app.on("quit", () => {
-  VideoProcessor.cleanup();
-});

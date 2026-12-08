@@ -57,7 +57,14 @@ export default interface Selection {
    */
   resetLiveSegment(): void;
 
-  /** Returns the latest live timestamp if available. */
+  /**
+   * Lets a live video set the live edge: while `supplier` returns a time, the live edge is that time (the
+   * capture time of the frame on screen), so tabs show data up to the video. Null releases it. Only the owner
+   * that set the supplier can release it.
+   */
+  setVideoTime(owner: string, supplier: (() => number | null) | null): void;
+
+  /** Returns the live edge if live: the latest live timestamp, or the live video's time while it drives time. */
   getCurrentLiveTime(): number | null;
 
   /** Returns the time that should be displayed, for views that can only display a single sample. */

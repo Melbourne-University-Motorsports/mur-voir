@@ -41,7 +41,7 @@ The Lite archive needs Node.js 22.18 or newer. Unzip it and run this command fro
 node tools/lite-serve/main.mjs --port 5808 --backend http://mur-base:8080
 ```
 
-Open `http://localhost:5808`. Select MUR Telemetry and use `http://localhost:5808` as the connection address. The local server forwards HTTP and WebSocket requests to the backend. Lite offers Trackside with readouts, alerts and critical limits. Video and pop-out windows are desktop-only.
+Open `http://localhost:5808`. Select MUR Telemetry and use `http://localhost:5808` as the connection address. The local server forwards HTTP and WebSocket requests to the backend, and `/video/` to mediamtx on port 8889 of the backend's host (`--video` to change). Lite offers Trackside with readouts, alerts and critical limits, and Video. Pop-out windows are desktop-only.
 
 ## Verify without a car
 

@@ -13,9 +13,10 @@ import net from "node:net";
 import test from "node:test";
 import { freePort } from "../tools/lib/free-port.mjs";
 
-async function startLiteServe(backendUrl: string): Promise<{ child: ChildProcess; port: number }> {
+async function startLiteServe(backendUrl: string, videoUrl?: string): Promise<{ child: ChildProcess; port: number }> {
   const port = await freePort();
   const args = ["tools/lite-serve/main.mjs", "--port", String(port), "--backend", backendUrl];
+  if (videoUrl !== undefined) args.push("--video", videoUrl);
   const child = spawn(process.execPath, args, {
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -209,5 +210,31 @@ test("lite-serve aborts upstream HTTP proxy requests and handles mid-stream back
     await stopChild(child);
     backend.closeAllConnections();
     await new Promise<void>((resolve) => backend.close(() => resolve()));
+  }
+});
+
+test("lite-serve sends /video/ to the video server and /api/ to the backend", async () => {
+  const listen = async (name: string) => {
+    const server = http.createServer((req, res) => {
+      res.writeHead(201, { Location: "/video/car/whep/session" });
+      res.end(`${name} ${req.method} ${req.url}`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    return { server, url: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}` };
+  };
+  const backend = await listen("backend");
+  const video = await listen("video");
+  const { child, port } = await startLiteServe(backend.url, video.url);
+  try {
+    const whep = await fetch(`http://127.0.0.1:${port}/video/car/whep`, { method: "POST", body: "v=0" });
+    assert.equal(whep.status, 201);
+    assert.equal(whep.headers.get("location"), "/video/car/whep/session");
+    assert.equal(await whep.text(), "video POST /video/car/whep");
+    const api = await fetch(`http://127.0.0.1:${port}/api/v1/live`);
+    assert.equal(await api.text(), "backend GET /api/v1/live");
+  } finally {
+    await stopChild(child);
+    backend.server.close();
+    video.server.close();
   }
 });

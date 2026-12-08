@@ -27,4 +27,6 @@ export interface LiveStatusProvider {
   isFieldUnsynchronised(key: string): boolean;
   /** Loaded stretches of a field, sorted by start, or null when coverage is unknown. */
   getTraceCoverage?(key: string): readonly TraceCoverage[] | null;
+  /** Log seconds of a Unix time on the car's clock, or null before the session epoch is known. */
+  secondsOfUnixNs?(ns: bigint): number | null;
 }

@@ -1042,7 +1042,6 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
     case "prompt-export":
     case "write-export":
     case "set-exporting":
-    case "select-video":
     case "update-touch-bar-slider":
       console.warn("Unknown message from hub", message);
       break;

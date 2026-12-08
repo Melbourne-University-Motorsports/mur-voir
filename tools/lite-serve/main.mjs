@@ -16,6 +16,10 @@ const option = (name, fallback) => process.argv[process.argv.indexOf(name) + 1] 
 const port = process.argv.includes("--port") ? Number(option("--port", "5808")) : 5808;
 const host = process.argv.includes("--host") ? option("--host", "0.0.0.0") : "0.0.0.0";
 const backend = new URL(process.argv.includes("--backend") ? option("--backend") : "http://127.0.0.1:8090");
+// mediamtx's WHEP server for the car camera, next to the telemetry backend unless --video says otherwise
+const video = new URL(
+  process.argv.includes("--video") ? option("--video") : `${backend.protocol}//${backend.hostname}:8889`
+);
 const types = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -28,10 +32,10 @@ const types = {
 
 const agent = new http.Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 16 });
 
-function proxy(req, res) {
+function proxy(req, res, target) {
   const upstream = http.request(
-    new URL(req.url, backend),
-    { agent, method: req.method, headers: { ...req.headers, host: backend.host } },
+    new URL(req.url, target),
+    { agent, method: req.method, headers: { ...req.headers, host: target.host } },
     (reply) => {
       res.writeHead(reply.statusCode, reply.headers);
       reply.pipe(res);
@@ -56,7 +60,8 @@ function proxy(req, res) {
 const server = http.createServer(async (req, res) => {
   try {
     const pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
-    if (pathname.startsWith("/api/")) return proxy(req, res);
+    if (pathname.startsWith("/api/")) return proxy(req, res, backend);
+    if (pathname.startsWith("/video/")) return proxy(req, res, video);
     // This server never browses the host filesystem.
     if (pathname === "/logs") {
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -136,5 +141,7 @@ server.on("upgrade", (req, socket, head) => {
   upstream.end();
 });
 server.listen(port, host, () =>
-  console.log(`mur-voir Lite: http://${host === "0.0.0.0" ? "localhost" : host}:${port} (MUR backend ${backend})`)
+  console.log(
+    `mur-voir Lite: http://${host === "0.0.0.0" ? "localhost" : host}:${port} (MUR backend ${backend}, video ${video})`
+  )
 );

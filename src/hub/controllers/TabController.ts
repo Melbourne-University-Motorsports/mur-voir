@@ -71,12 +71,6 @@ export default interface TabController {
   /** Receives the time range a renderer shows, or null when it closes, so only that range is loaded. */
   addRendererRange?(uuid: string, range: [number, number] | null): void;
 
-  /** Whether the tab uses the left and right arrow keys itself, so they don't step the selection. */
-  capturesArrowKeys?(): boolean;
-
-  /** Receives video decoding progress from the main process. */
-  processVideoData?(data: unknown): void;
-
   /** The selected time and current values, shown in the phone's section header. */
   getHeaderReadouts?(): TabHeaderReadouts;
 }

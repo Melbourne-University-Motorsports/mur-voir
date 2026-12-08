@@ -111,7 +111,7 @@ export const TAB_DESCRIPTORS: readonly TabDescriptor[] = [
     icon: "🎬",
     accelerator: "V",
     newTab: true,
-    lite: false,
+    lite: true,
     controlsHeight: 85,
     phoneFooter: "timeline"
   },

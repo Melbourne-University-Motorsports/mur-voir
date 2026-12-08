@@ -1715,14 +1715,20 @@ input.video-timeline-slider {
   background-color: #aaa;
 }
 
-/* Video tab is not used with Lite so Firefox support not required */
-
 input.video-timeline-slider::-webkit-slider-thumb {
   appearance: none;
   height: 25px;
   width: 4px;
   background: black;
   cursor: pointer;
+}
+
+input.video-timeline-slider::-moz-range-thumb {
+  height: 25px;
+  width: 4px;
+  border: none;
+  border-radius: 0;
+  background: black;
 }
 
 input.video-timeline-slider:disabled::-webkit-slider-thumb {

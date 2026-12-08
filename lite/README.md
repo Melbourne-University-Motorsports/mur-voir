@@ -8,7 +8,7 @@ The web root. `index.html`, `popups.css`, `icons/` and the `www` link to `../../
 
 ## Serving it
 
-**Use `tools/lite-serve/main.mjs`** (`npm run lite-serve`). It needs Node.js only. It serves `static/` and proxies HTTP and WebSocket requests under `/api/` to the telemetry backend (`--backend`), so MUR Telemetry can use the page's own address. The Lite ZIP that CI builds contains it with `static/`, and CI smoke-tests the unzipped archive.
+**Use `tools/lite-serve/main.mjs`** (`npm run lite-serve`). It needs Node.js only. It serves `static/` and proxies HTTP and WebSocket requests under `/api/` to the telemetry backend (`--backend`), so MUR Telemetry can use the page's own address. It proxies `/video/` to the car camera's WHEP server (`--video`, default port 8889 on the backend's host). The Lite ZIP that CI builds contains it with `static/`, and CI smoke-tests the unzipped archive.
 
 `lite_server.py` is upstream AdvantageScope's Python server. Compared with `lite-serve`:
 
@@ -16,6 +16,7 @@ The web root. `index.html`, `popups.css`, `icons/` and the `www` link to `../../
 | ---------------------------- | ------------------------ | ------------------------------ |
 | Runtime                      | Node.js                  | Python with `requirements.txt` |
 | `/api/` proxy to the backend | Yes                      | No                             |
+| `/video/` proxy to mediamtx  | Yes                      | No                             |
 | Logs from the host's disk    | No, `/logs` is empty     | With file access enabled       |
 | Asset upload                 | No                       | With file access enabled       |
 | Port                         | 5808, `--port` to change | 5808                           |

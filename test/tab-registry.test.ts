@@ -60,10 +60,10 @@ test("one home tab, one phone default, and the New Tab menus keep their order", 
     getNewTabDescriptors().map((descriptor) => descriptor.type),
     [1, 13, 4, 6, 5, 7, 15, 18, 11, 16, 17, 12]
   );
-  // Video stays out of Lite's menu
+  // Every tab type in the menu is in Lite's menu too
   assert.deepEqual(
     getNewTabDescriptors(true).map((descriptor) => descriptor.type),
-    [1, 13, 4, 6, 5, 15, 18, 11, 16, 17, 12]
+    [1, 13, 4, 6, 5, 7, 15, 18, 11, 16, 17, 12]
   );
 });
 
