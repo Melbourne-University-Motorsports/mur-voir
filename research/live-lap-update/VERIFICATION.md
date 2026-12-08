@@ -1,5 +1,7 @@
 # Live lap update verification
 
+Dated record of the checks run for [PR #15](https://github.com/Melbourne-University-Motorsports/mur-voir/pull/15), merged 2026-11-13. It is not current instructions.
+
 The port changes live analysis work and caching. There is no UX change. Sector gates added out of travel order now produce non-negative sector times and labels in crossing order.
 
 ## Correctness checks
