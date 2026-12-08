@@ -7,11 +7,10 @@
 
 // Draws the Track and laps tab: a shared Event header above a track map, a lap table, or both side by side.
 
-import type { LapSettings, LapSetup } from "../laps/LapSettings";
-import { attachResizeHandle } from "../input/ResizeHandle";
-import ScrollSensor, { ScrollSensorMouseControl } from "../input/ScrollSensor";
 import { themeColor } from "../ColorScheme";
 import { prepareCanvas, setStyle } from "../domWrite";
+import { attachResizeHandle } from "../input/ResizeHandle";
+import ScrollSensor, { ScrollSensorMouseControl } from "../input/ScrollSensor";
 import type { LapComparison } from "../laps/LapComparison";
 import {
   Coordinate,
@@ -24,6 +23,7 @@ import {
   sectorAt,
   sectorBounds
 } from "../laps/LapEngine";
+import type { LapSettings, LapSetup } from "../laps/LapSettings";
 import { isDarkMode } from "../ThemeMode";
 import { Units } from "../units";
 import { scrollZoomPan } from "./FieldZoomPan";

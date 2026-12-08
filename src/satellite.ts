@@ -10,7 +10,7 @@ import { currentColorScheme } from "./shared/ColorScheme";
 import { MainToSatellite, SatelliteRender } from "./shared/MainMessages";
 import { NamedMessage } from "./shared/NamedMessage";
 import Preferences from "./shared/Preferences";
-import { RenderGuard, inlineStatus } from "./shared/RenderGuard";
+import { inlineStatus, RenderGuard } from "./shared/RenderGuard";
 import { SATELLITE_TABS } from "./shared/SatelliteTabs";
 import Selection, { SelectionMode } from "./shared/Selection";
 import TabType, { getAllTabTypes, getTabIcon, rendererTemplateId } from "./shared/TabType";

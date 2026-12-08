@@ -22,16 +22,16 @@ import TabType, {
   rendererTemplateId
 } from "../shared/TabType";
 import { dbcDefinition } from "../shared/Trackside";
-import { renderContextForTab } from "../shared/renderers/RenderContext";
-import TabRenderer, { NoopRenderer } from "../shared/renderers/TabRenderer";
-import { Units } from "../shared/units";
-import { clampValue } from "../shared/util";
 import { attachResizeHandle } from "../shared/input/ResizeHandle";
 import ScrollSensor, { ScrollSensorMouseControl } from "../shared/input/ScrollSensor";
+import { renderContextForTab } from "../shared/renderers/RenderContext";
+import { NoopRenderer } from "../shared/renderers/TabRenderer";
+import { Units } from "../shared/units";
+import { clampValue } from "../shared/util";
 import { HUB_TABS, HubTabEntry } from "./TabRegistry";
 import Timeline, { TimelineBand } from "./Timeline";
 import { updateTracksideAlerts } from "./TracksideAlerts";
-import TabController, { NoopController } from "./controllers/TabController";
+import { NoopController } from "./controllers/TabController";
 
 import { setHidden, setRootProperty, setStyle, setText } from "../shared/domWrite";
 import { frameTask, invalidateFrames, requestFrame } from "./FrameScheduler";

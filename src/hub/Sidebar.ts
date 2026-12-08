@@ -10,6 +10,8 @@ import { formatDuration } from "../shared/ConnectionStatus";
 import { formatChannelValue, rawChannelValue } from "../shared/display/ChannelProfile";
 import { setInnerText } from "../shared/domWrite";
 import { SidebarState } from "../shared/HubState";
+import { attachResizeHandle } from "../shared/input/ResizeHandle";
+import { Freshness } from "../shared/LiveStatus";
 import {
   fieldAliases,
   FieldFilter,
@@ -25,11 +27,9 @@ import { RenderGuard } from "../shared/RenderGuard";
 import { SelectionMode } from "../shared/Selection";
 import { isDarkMode } from "../shared/ThemeMode";
 import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
-import { Freshness } from "../shared/LiveStatus";
 import { invalidateFrames, isTextFrame, liveClock, requestFrame } from "./FrameScheduler";
 import { hubRenderContext } from "./MobileLayout";
 import { openPhoneAddField } from "./phone/PhoneAddField";
-import { attachResizeHandle } from "../shared/input/ResizeHandle";
 import type Session from "./Session";
 
 export default class Sidebar {
