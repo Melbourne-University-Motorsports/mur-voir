@@ -9,7 +9,7 @@
     "src/{satellite,editRange,unitConversion,renameTab,sourceListHelp,licenses,export,preferences,download}.ts",
     "src/hub/exportWorker.ts",
     "src/hub/dataSources/**/*Worker.ts",
-    "src/main/lite/xzWorker.ts",
+    "src/main/lite/{xzWorker,archiveCsvWorker}.ts",
     "test/**/*.test.ts",
     "tools/*.mjs",
     "tools/{lite-serve,mqtt-mock,radio-bridge}/*.{mjs,ts}",

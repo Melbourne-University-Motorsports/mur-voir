@@ -23,7 +23,7 @@ live source            log file
 
 - `shared/log/Log.ts` stores timestamped fields and their metadata. Live sources write to a log. Import workers send decoded fields to the hub. Controllers read the hub log.
 - Each tab has a controller (`hub/controllers/`) that owns its settings, source lists and saved state, and a renderer (`shared/renderers/`) that uses the command to draw the view.
-- `getActiveFields()` runs the other direction. `Tabs.getActiveFields` collects keys for tabs, open lap views, DBC faults and timeline state. MUR Telemetry uses active fields for its subscription. NT4 uses them in low-bandwidth mode. Historical sources request fields on demand from workers that support partial loading. MQTT uses its configured broker filter, which defaults to `mur/#`.
+- `getActiveFields()` runs the other direction. `Tabs.getActiveFields` collects keys for tabs, open lap views, DBC faults and timeline state. MUR Telemetry uses active fields for its subscription. Historical sources request fields on demand from workers that support partial loading. MQTT uses its configured broker filter, which defaults to `mur/#`.
 - `hub/SelectionImpl.ts` holds the timeline cursor, zoom, playback and live lock.
 - `hub/FrameScheduler.ts` decides when to draw. Some subsystems still throttle their own work. #62 will change this.
 
@@ -52,13 +52,12 @@ A layout saves the sidebar and each tab's type, title, controller state and rend
 | MUR Telemetry       | `hub/dataSources/mur/`   | The default. HTTP catalogue and history, WebSocket |
 | 900 MHz radio       | `hub/dataSources/radio/` | Base radio over Web Serial                         |
 | MQTT direct (debug) | `hub/dataSources/mqtt/`  | WebSocket broker                                   |
-| NetworkTables 4     | `hub/dataSources/nt4/`   | FRC leftover, hidden from menus (#63)              |
 
 The live API types in `shared/mur/` are generated from a pinned mur-msgs schema. See `shared/mur/api/README.md`. The run archive behind File > Download Runs has its client in `shared/mur/archive.ts`, `shared/mur/archiveJob.ts` and `shared/mur/archiveView.ts`.
 
 ## Importers
 
-`hub/dataSources/HistoricalDataSource.ts` uses the extension to pick a worker for MF4/MDF, CSV, JSONL, WPILOG/WPILOGXZ or RLOG. It also checks the contents of a `.log` file. Candump goes to `candumpWorker` in `hub/dataSources/can/`. Other `.log` files go to `roadRunnerWorker` in `hub/dataSources/roadrunnerlog/`. RLOG and Road Runner are FRC leftovers (#63).
+`hub/dataSources/HistoricalDataSource.ts` uses the extension to pick a worker for MF4/MDF, CSV, JSONL, WPILOG/WPILOGXZ or candump (`.log`, `candumpWorker` in `hub/dataSources/can/`).
 
 Bundled DBCs are in `hub/dataSources/can/dbc/`. `SOURCE.txt` there records the mur-msgs commit. Several modules parse them separately and do not share one key rule (#59 will change this).
 
