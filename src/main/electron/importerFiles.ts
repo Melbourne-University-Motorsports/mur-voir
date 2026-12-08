@@ -15,7 +15,7 @@ import { reportOnce } from "../../shared/report";
  *
  * The DBC pack is UTF-8 JSON `{ "<path relative to the folder>": "<dbc text>" }` built from every
  * `.dbc` under `dbcFolder` (recursively). It is null when no folder is set, so the worker falls
- * back to its bundled DBCs. Road Runner `.log` files get the same extras, which they ignore.
+ * back to its bundled DBCs.
  */
 export function readCandumpExtras(logPath: string, dbcFolder: string): (Buffer | null)[] {
   const stem = logPath.slice(0, -path.extname(logPath).length);

@@ -75,14 +75,6 @@ export function shiftColor(color: string, shift: number): string {
   return "rgb(" + shiftedColorArray.toString() + ")";
 }
 
-/** Pad a number with zeroes up to the specified length. */
-export function zfill(number: string, length: number): string {
-  while (number.length < length) {
-    number = "0" + number;
-  }
-  return number;
-}
-
 /** Cleans up floating point errors. */
 export function cleanFloat(float: number) {
   let output = Math.round(float * 1e6) / 1e6;
@@ -176,85 +168,12 @@ export function createUUID(): string {
   return outString;
 }
 
-/** Combines arrays of raw data. */
-export function concatBuffers(arrays: Uint8Array[]): Uint8Array {
-  let size = 0;
-  arrays.forEach((array) => {
-    size += array.byteLength;
-  });
-  let result = new Uint8Array(size);
-  let position = 0;
-  arrays.forEach((array) => {
-    result.set(array, position);
-    position += array.byteLength;
-  });
-  return result;
-}
-
 export function calcAxisStepSize(dataRange: [number, number], pixelRange: number, stepSizeTarget: number): number {
   let stepCount = pixelRange / stepSizeTarget;
   let stepValueApprox = (dataRange[1] - dataRange[0]) / stepCount;
   let roundBase = 10 ** Math.floor(Math.log10(stepValueApprox));
   let multiplierLookup = [0, 1, 2, 2, 5, 5, 5, 5, 5, 10, 10]; // Use friendly numbers if possible
   return roundBase * multiplierLookup[Math.round(stepValueApprox / roundBase)];
-}
-
-export function getSpiralIndex(x: number, y: number): number {
-  // https://stackoverflow.com/questions/9970134/get-spiral-index-from-location
-
-  type Point = { x: number; y: number };
-
-  const interior = (p: Point): number => {
-    let a = Math.max(Math.abs(p.x), Math.abs(p.y));
-    return (2 * a - 1) * (2 * a - 1);
-  };
-
-  const startPoint = (p: Point): Point => {
-    let a = Math.max(Math.abs(p.x), Math.abs(p.y));
-    return {
-      x: a,
-      y: -(a - 1)
-    };
-  };
-
-  const offsetFirstRow = (pStart: Point, p: Point): number => {
-    return p.y - pStart.y + 1;
-  };
-
-  let current = { x: x, y: y };
-  let a = Math.max(Math.abs(current.x), Math.abs(current.y));
-  let offset = 0;
-  let interiorCount = interior(current);
-  let start = startPoint(current);
-
-  if (current.x === a && current.y >= start.y) {
-    offset = offsetFirstRow(start, current);
-    return offset + interiorCount;
-  } else if (current.y === a) {
-    let start2 = { x: a, y: a };
-    let off1 = offsetFirstRow(start, start2);
-    let off2 = start2.x - current.x;
-    offset = off1 + off2;
-    return offset + interiorCount;
-  } else if (current.x === -a) {
-    let start2 = { x: a, y: a };
-    let off1 = offsetFirstRow(start, start2);
-    let start3 = { x: -a, y: a };
-    let off2 = start2.x - start3.x;
-    let off3 = start3.y - current.y;
-    offset = off1 + off2 + off3;
-    return offset + interiorCount;
-  } else {
-    let start2 = { x: a, y: a };
-    let off1 = offsetFirstRow(start, start2);
-    let start3 = { x: -a, y: a };
-    let off2 = start2.x - start3.x;
-    let off3 = start3.y - current.y;
-    let start4 = { x: -a, y: -a };
-    let off4 = current.x - start4.x;
-    offset = off1 + off2 + off3 + off4;
-    return interiorCount + offset;
-  }
 }
 
 /** Finite fixed-period sampling; rejects corrupt spans before allocating or looping. */

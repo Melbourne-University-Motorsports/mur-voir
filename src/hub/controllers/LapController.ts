@@ -227,7 +227,6 @@ export default class LapController implements TabController {
     this.syncSources();
     this.sources.forEach((source) => source.refresh());
   }
-  newAssets() {}
   getActiveFields() {
     // Both fields stay subscribed, so switching view in live shows a colour scale and metrics with their history.
     return [...lapService.fields(), ...[this.mapField, this.tableField].filter((field) => field)];

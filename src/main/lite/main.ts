@@ -7,13 +7,11 @@
 
 import TinyPopupMenu, { MenuItem, Submenu } from "tiny-popup-menu";
 import WorkerManager from "../../hub/WorkerManager";
-import { AdvantageScopeAssets } from "../../shared/AdvantageScopeAssets";
 import { BUILD_DATE, COPYRIGHT, LITE_VERSION } from "../../shared/buildConstants";
 import ButtonRect from "../../shared/ButtonRect";
 import { ensureThemeContrast } from "../../shared/Colors";
 import { applyColorScheme } from "../../shared/ColorScheme";
 import { DEFAULT_LAYOUTS, getDefaultLayout } from "../../shared/DefaultLayouts";
-import { Field2dCameraMode } from "../../shared/Field2dCameraMode";
 import { HubState } from "../../shared/HubState";
 import LineGraphFilter from "../../shared/LineGraphFilter";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
@@ -44,7 +42,6 @@ import { applyThemeMode, isDarkMode } from "../../shared/ThemeMode";
 import { Units } from "../../shared/units";
 import { htmlEncode } from "../../shared/util";
 import { GITHUB_REPOSITORY } from "../github";
-import { loadAssets } from "./assetLoader";
 import { LocalStorageKeys } from "./localStorageKeys";
 
 let HUB_FRAME: HTMLIFrameElement;
@@ -56,7 +53,6 @@ let MENU_ANCHOR: HTMLElement;
 
 let hubPort: MessagePort | null = null;
 let popupMenu = new TinyPopupMenu();
-let assetsPromise: Promise<AdvantageScopeAssets>;
 let liveSources: LiveSourceInfo[] = []; // From LiveSourceRegistry, reported by the hub
 let popupRequiresForceClose = false;
 let popupCloseCallback: (() => void) | null = null;
@@ -287,7 +283,7 @@ function openSourceListHelp(config: SourceListConfig) {
 /** Opens a popup window for preferences. */
 function openPreferences() {
   const width = 400;
-  const optionRows = 8;
+  const optionRows = 5;
   const titleRows = 2;
   const height = optionRows * 27 + titleRows * 34 + 54;
   openPopupWindow("www/preferences.html", [width, height], "pixels", (message) => {
@@ -316,9 +312,9 @@ function chooseFile(accept: string, multiple: boolean, callback: (files: File[])
 }
 
 function openLocalLog() {
-  chooseFile(".wpilog,.wpilogxz,.rlog,.log,.csv,.jsonl,.dbc,.json", true, (files) => {
+  chooseFile(".wpilog,.wpilogxz,.log,.csv,.jsonl,.dbc,.json", true, (files) => {
     uploadedFiles = new Map(files.map((file) => [file.name, file]));
-    const logs = files.filter((file) => /\.(wpilog|wpilogxz|rlog|log|csv|jsonl)$/i.test(file.name));
+    const logs = files.filter((file) => /\.(wpilog|wpilogxz|log|csv|jsonl)$/i.test(file.name));
     sendMessage(hubPort, "open-files", {
       files: logs.filter((file) => !file.name.endsWith(".markers.csv")).map((file) => file.name),
       merge: false
@@ -600,15 +596,6 @@ function openDownloadRuns(openOnStart: RunRef | null = null) {
   });
 }
 
-/** Opens a popup window for uploading assets. */
-async function openUploadAsset() {
-  let port = await openPopupWindow("www/uploadAsset.html", [360, 120], "pixels", async () => {
-    closePopupWindow();
-    sendMessage(hubPort, "set-assets", await loadAssets());
-  });
-  port.postMessage(null);
-}
-
 async function initHub() {
   // Create message ports
   const channel = new MessageChannel();
@@ -648,7 +635,6 @@ async function initHub() {
   let prefsRaw = localStorage.getItem(LocalStorageKeys.PREFS);
   if (prefsRaw !== null) mergePreferences(prefs, JSON.parse(prefsRaw));
   sendMessage(hubPort, "set-preferences", prefs);
-  sendMessage(hubPort, "set-assets", await assetsPromise);
   let typeMemory = localStorage.getItem(LocalStorageKeys.TYPE_MEMORY);
   if (typeMemory !== null) sendMessage(hubPort, "restore-type-memory", JSON.parse(typeMemory));
   let state: HubState | null = null;
@@ -869,9 +855,6 @@ async function handleHubMessage(message: NamedMessage) {
       // Sidebar context menu is currently not implemented in the Lite version since the only current options require HTTPS APIs (navigator.clipboard APIs).
       break;
 
-    case "ask-open-tuning-context-menu":
-      break;
-
     case "open-app-menu":
       {
         let menuItems: (MenuItem | Submenu | "-")[] = [];
@@ -944,16 +927,10 @@ async function handleHubMessage(message: NamedMessage) {
                       localStorage.setItem(LocalStorageKeys.PREFS, JSON.stringify(prefs));
                       applyLiteLook();
                       sendMessage(hubPort, "set-preferences", prefs);
-                      sendMessage(hubPort, "start-live", "robot");
+                      sendMessage(hubPort, "start-live");
                     }
                   };
                 })
-              },
-              {
-                content: `Upload Asset`,
-                callback() {
-                  openUploadAsset();
-                }
               }
             ];
             break;
@@ -961,13 +938,6 @@ async function handleHubMessage(message: NamedMessage) {
           case 2:
             // View menu
             menuItems = [
-              {
-                content: menuLabel("Zoom to Enabled Range", `${modifier} \\`),
-                callback() {
-                  sendMessage(hubPort, "zoom-enabled");
-                }
-              },
-              "-",
               {
                 content: menuLabel("Toggle Sidebar", `${modifier} .`),
                 callback() {
@@ -1270,16 +1240,7 @@ async function handleHubMessage(message: NamedMessage) {
         let legend: string = message.data.legend;
         const menuItems: (MenuItem | Submenu | "-")[] = [];
 
-        if (legend === "discrete") {
-          let showRobotMode: boolean = message.data.showRobotMode;
-          // Discrete controls
-          menuItems.push({
-            content: (showRobotMode ? "\u2714 " : "") + "Show Robot Mode",
-            callback() {
-              sendMessage(hubPort, "set-robot-mode-visible", { showRobotMode: !showRobotMode });
-            }
-          });
-        } else {
+        if (legend !== "discrete") {
           // Left and right controls
           let lockedRange: [number, number] | null = message.data.lockedRange;
           let autoUnitGroup: string | "none" | "inconsistent" = message.data.autoUnitGroup;
@@ -1525,35 +1486,6 @@ async function handleHubMessage(message: NamedMessage) {
       }
       break;
 
-    case "ask-2d-camera":
-      {
-        let position: [number, number] = message.data.position;
-        let selectedIndex: Field2dCameraMode = message.data.selectedIndex;
-        let menuItems: (MenuItem | Submenu | "-")[] = [
-          {
-            content: (selectedIndex === Field2dCameraMode.Unlocked ? "\u2714 " : "") + "Unlocked",
-            callback() {
-              sendMessage(hubPort, "set-2d-camera", Field2dCameraMode.Unlocked);
-            }
-          },
-          {
-            content: (selectedIndex === Field2dCameraMode.Robot ? "\u2714 " : "") + "Locked to Robot",
-            callback() {
-              sendMessage(hubPort, "set-2d-camera", Field2dCameraMode.Robot);
-            }
-          },
-          {
-            content:
-              (selectedIndex === Field2dCameraMode.RobotAndRotation ? "\u2714 " : "") + "Locked to Robot & Rotation",
-            callback() {
-              sendMessage(hubPort, "set-2d-camera", Field2dCameraMode.RobotAndRotation);
-            }
-          }
-        ];
-        openMenu({ x: position[0], y: position[1], width: 0, height: 0 }, menuItems);
-      }
-      break;
-
     default:
       console.warn("Unknown message from hub", message);
       break;
@@ -1573,8 +1505,6 @@ function processKeydown(event: KeyboardEvent): boolean {
     openLocalLog();
   } else if (!event.shiftKey && modifier && lowerKey === "k") {
     sendMessage(hubPort, "show-connect-dialog");
-  } else if (!event.shiftKey && modifier && lowerKey === "\\") {
-    sendMessage(hubPort, "zoom-enabled");
   } else if (!event.shiftKey && modifier && lowerKey === ".") {
     sendMessage(hubPort, "toggle-sidebar");
   } else if (!event.shiftKey && modifier && lowerKey === "/") {
@@ -1613,9 +1543,6 @@ function processKeydown(event: KeyboardEvent): boolean {
 
 // Get elements on page load
 window.addEventListener("load", () => {
-  // Load assets
-  assetsPromise = loadAssets();
-
   // Get HTML elements
   HUB_FRAME = document.getElementsByClassName("hub-frame")[0] as HTMLIFrameElement;
   POPUP_FRAME = document.getElementsByClassName("popup-frame")[0] as HTMLIFrameElement;

@@ -64,14 +64,6 @@ export function parseCandumpLine(line: string): CandumpFrame | null {
   return { timestamp, iface: match[2], id, extended, kind, fd, fdFlags, data };
 }
 
-/** Returns true if the start of a file looks like a candump -L log. */
-export function isCandump(head: Uint8Array): boolean {
-  const text = new TextDecoder().decode(head.subarray(0, 4096));
-  const lines = text.split("\n").filter((line) => line.trim().length > 0);
-  if (lines.length > 1) lines.pop(); // Last line may be cut off
-  return lines.length > 0 && lines.slice(0, 5).every((line) => parseCandumpLine(line) !== null);
-}
-
 const HEX_VALUES = (() => {
   const table = new Int8Array(256).fill(-1);
   for (let i = 0; i < 10; i++) table[48 + i] = i;

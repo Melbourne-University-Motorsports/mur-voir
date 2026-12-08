@@ -128,8 +128,6 @@ export default class CellsController implements TabController {
     this.lists().forEach((list) => list.refresh());
   }
 
-  newAssets() {}
-
   getActiveFields() {
     return this.lists().flatMap((list) => list.getActiveFields());
   }

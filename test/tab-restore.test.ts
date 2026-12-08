@@ -16,9 +16,9 @@ test("restoring the pre-rollback layout selects the preceding surviving tab", ()
   const restored = filterRestorableTabs(tabs([0, 1, 1, 2, 3, 20, 21, 22, 4, 14, 13, 2, 3]), 5);
   assert.deepEqual(
     restored.tabs.map((tab) => tab.type),
-    [0, 1, 1, 2, 4, 14, 13, 2]
+    [0, 1, 1, 4, 14, 13]
   );
-  assert.equal(restored.selected, 3);
+  assert.equal(restored.selected, 2);
 });
 
 test("restoring keeps the same surviving tab selected after earlier removals", () => {
@@ -32,8 +32,8 @@ test("restoring clamps selection when no predecessor survives", () => {
   assert.equal(filterRestorableTabs(tabs([0, 1]), 99).selected, 1);
 });
 
-test("2D Field stays restorable while new tabs use the core menu order", () => {
-  assert.ok(getAllTabTypes().includes(TabType.Field2d));
+test("removed 2D Field tabs are dropped and new tabs use the core menu order", () => {
+  assert.deepEqual(filterRestorableTabs(tabs([2, 1, 2]), 2), { tabs: tabs([1]), selected: 0 });
   assert.deepEqual(NEW_TAB_TYPES, [1, 13, 4, 6, 5, 7, 15, 18, 11, 16, 17, 12]);
   assert.ok(getAllTabTypes().includes(TabType.Laps), "old Laps tabs stay restorable");
 });

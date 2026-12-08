@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 import { createReadStream } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -57,30 +57,12 @@ const server = http.createServer(async (req, res) => {
   try {
     const pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
     if (pathname.startsWith("/api/")) return proxy(req, res);
-    if (pathname === "/assets" || pathname === "/assets/") {
-      const index = {};
-      async function walk(dir, prefix = "") {
-        for (const entry of await readdir(dir, { withFileTypes: true })) {
-          if (entry.name.startsWith(".")) continue;
-          const name = prefix + entry.name;
-          if (entry.isDirectory()) await walk(path.join(dir, entry.name), name + "/");
-          else
-            index[name] =
-              entry.name === "config.json" ? JSON.parse(await readFile(path.join(dir, entry.name), "utf8")) : null;
-        }
-      }
-      await walk(path.join(root, "bundledAssets"));
-      res.writeHead(200, { "Content-Type": "application/json" });
-      return res.end(JSON.stringify(index));
-    }
-    // Host filesystem browsing and asset writes are intentionally confined to the Python server.
+    // This server never browses the host filesystem.
     if (pathname === "/logs") {
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end("[]");
     }
-    const relative = pathname.startsWith("/assets/")
-      ? "bundledAssets/" + pathname.slice(8)
-      : pathname.slice(1) || "index.html";
+    const relative = pathname.slice(1) || "index.html";
     const filename = path.resolve(root, relative);
     if (!filename.startsWith(root)) {
       res.writeHead(403);

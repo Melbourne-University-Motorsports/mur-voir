@@ -959,14 +959,10 @@ async function main() {
     schemaVersion: 1,
     startedAt: new Date().toISOString(),
     revision: execFileSync("git", ["rev-parse", "HEAD"], { cwd: appRoot, encoding: "utf8" }).trim(),
-    appChanges: execFileSync(
-      "git",
-      ["status", "--porcelain", "--", "src", "www", "bundledAssets", "rolldown.config.mjs"],
-      {
-        cwd: appRoot,
-        encoding: "utf8"
-      }
-    ).trim(),
+    appChanges: execFileSync("git", ["status", "--porcelain", "--", "src", "www", "rolldown.config.mjs"], {
+      cwd: appRoot,
+      encoding: "utf8"
+    }).trim(),
     noBuild: !!options["no-build"],
     machine: {
       cpu: os.cpus()[0]?.model,

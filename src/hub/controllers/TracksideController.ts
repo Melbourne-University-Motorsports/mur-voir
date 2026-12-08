@@ -136,7 +136,6 @@ export default class TracksideController implements TabController {
   refresh() {
     this.sourceList.refresh();
   }
-  newAssets() {}
   private alertConfig: TracksideAlertSource[] = [];
 
   /** Alert labels and limits follow the tiles, including unavailable or hidden fields. */

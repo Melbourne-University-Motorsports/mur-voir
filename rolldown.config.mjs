@@ -57,7 +57,7 @@ function bundle(input, isMain, external = []) {
         : cleanup(),
       replacePlugin(
         {
-          __distribution__: isLite ? "Lite" : "FRC6328",
+          __distribution__: isLite ? "Lite" : "Electron",
           __version__: packageJson.version,
           __build_date__: new Date().toISOString(),
           __copyright__: packageJson.build.copyright
@@ -110,7 +110,6 @@ export default () => {
         ...(!isLite ? ["export.ts"] : []),
         "preferences.ts",
         "download.ts",
-        ...(isLite ? ["uploadAsset.ts"] : []),
 
         "hub/dataSources/wpilog/wpilogWorker.ts",
         ...(isLite ? ["main/lite/xzWorker.ts", "main/lite/archiveCsvWorker.ts"] : []),
@@ -118,9 +117,7 @@ export default () => {
         "hub/dataSources/csv/csvWorker.ts",
         "hub/dataSources/can/candumpWorker.ts",
         "hub/dataSources/mf4/mf4Worker.ts",
-        "hub/dataSources/jsonl/jsonlWorker.ts",
-        "hub/dataSources/rlog/rlogWorker.ts",
-        "hub/dataSources/roadrunnerlog/roadRunnerWorker.ts"
+        "hub/dataSources/jsonl/jsonlWorker.ts"
       ],
       false
     )

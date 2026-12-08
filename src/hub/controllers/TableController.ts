@@ -197,8 +197,6 @@ export default class TableController implements TabController {
 
   refresh(): void {}
 
-  newAssets(): void {}
-
   getActiveFields(): string[] {
     return this.fields;
   }

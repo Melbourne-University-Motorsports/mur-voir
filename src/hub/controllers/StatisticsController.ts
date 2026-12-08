@@ -7,7 +7,6 @@
 
 import * as stats from "simple-statistics";
 import { SourceListItemState, SourceListState } from "../../shared/SourceListConfig";
-import { AKIT_TIMESTAMP_KEYS, getRobotStateRanges } from "../../shared/log/RobotState";
 import { StatisticsRendererCommand, StatisticsRendererCommand_Stats } from "../../shared/renderers/StatisticsRenderer";
 import { arraysEqual, cleanFloat, createUUID, fixedSampleCount } from "../../shared/util";
 import SourceList from "../SourceList";
@@ -99,6 +98,8 @@ export default class StatisticsController implements TabController {
     }
     if ("timeRange" in state && typeof state.timeRange === "string") {
       this.TIME_RANGE.value = state.timeRange;
+      // Layouts can hold a removed range
+      if (this.TIME_RANGE.selectedIndex === -1) this.TIME_RANGE.selectedIndex = 0;
     }
     if ("rangeMin" in state && typeof state.rangeMin === "number") {
       this.RANGE_MIN.value = state.rangeMin.toString();
@@ -116,8 +117,6 @@ export default class StatisticsController implements TabController {
     this.sourceList.refresh();
     this.shouldUpdate = true;
   }
-
-  newAssets(): void {}
 
   getActiveFields(): string[] {
     return this.sourceList.getActiveFields();
@@ -163,7 +162,6 @@ export default class StatisticsController implements TabController {
       }
 
       // Get sample timestamps
-      let stateRanges = getRobotStateRanges(window.log);
       let isValid = (timestamp: number): boolean => {
         let liveTime = window.selection.getCurrentLiveTime();
         if (liveTime === null) liveTime = window.log.getTimestampRange()[1];
@@ -178,35 +176,16 @@ export default class StatisticsController implements TabController {
           case "live-10":
             return timestamp >= liveTime - 10;
         }
-
-        if (stateRanges === null) return false;
-        let currentRange = stateRanges.findLast((range) => range.start <= timestamp);
-        switch (this.TIME_RANGE.value) {
-          case "enabled":
-            return currentRange?.mode !== "disabled";
-          case "auto":
-            return currentRange?.mode === "auto";
-          case "teleop":
-            return currentRange?.mode === "teleop";
-        }
         return false;
       };
 
-      const akitTimestampKey = window.log.getFieldKeys().find((key) => AKIT_TIMESTAMP_KEYS.includes(key));
       let sampleTimes: number[] = [];
-      if (akitTimestampKey !== undefined) {
-        // Use synced AdvantageKit timestamps :)
-        const akitTimestamps = window.log.getNumber(akitTimestampKey, -Infinity, Infinity);
-        if (akitTimestamps !== undefined) sampleTimes = akitTimestamps.timestamps.filter(isValid);
-      } else {
-        // No synced timestamps, use fixed period :(
-        const [start, end] = window.log.getTimestampRange();
-        const count = fixedSampleCount(start, end, this.DEFAULT_DT);
-        for (let i = 0; i < count; i++) {
-          const sampleTime = start + i * this.DEFAULT_DT;
-          if (isValid(sampleTime)) {
-            sampleTimes.push(sampleTime);
-          }
+      const [start, end] = window.log.getTimestampRange();
+      const count = fixedSampleCount(start, end, this.DEFAULT_DT);
+      for (let i = 0; i < count; i++) {
+        const sampleTime = start + i * this.DEFAULT_DT;
+        if (isValid(sampleTime)) {
+          sampleTimes.push(sampleTime);
         }
       }
 

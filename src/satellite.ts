@@ -5,7 +5,6 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { AdvantageScopeAssets } from "./shared/AdvantageScopeAssets";
 import NamedMessage from "./shared/NamedMessage";
 import Preferences from "./shared/Preferences";
 import { RenderGuard, inlineStatus } from "./shared/RenderGuard";
@@ -18,7 +17,6 @@ import CellsRenderer from "./shared/renderers/CellsRenderer";
 import ConsoleRenderer from "./shared/renderers/ConsoleRenderer";
 import DocumentationRenderer from "./shared/renderers/DocumentationRenderer";
 import DriverInputsRenderer from "./shared/renderers/DriverInputsRenderer";
-import Field2dRenderer from "./shared/renderers/Field2dRenderer";
 import LapRenderer from "./shared/renderers/LapRenderer";
 import LineGraphRenderer from "./shared/renderers/LineGraphRenderer";
 import MetadataRenderer from "./shared/renderers/MetadataRenderer";
@@ -44,7 +42,6 @@ const SAVE_PERIOD_MS = 250;
 
 declare global {
   interface Window {
-    assets: AdvantageScopeAssets | null;
     preferences: Preferences | null;
     isBattery: boolean;
     selection: Selection;
@@ -80,9 +77,6 @@ function updateVisualizer() {
       break;
     case TabType.LineGraph:
       renderer = new LineGraphRenderer(root, false);
-      break;
-    case TabType.Field2d:
-      renderer = new Field2dRenderer(root);
       break;
     case TabType.Table:
       renderer = new TableRenderer(root, false);
@@ -138,10 +132,6 @@ window.addEventListener("message", (event) => {
     messagePort.onmessage = (event) => {
       let message: NamedMessage = event.data;
       switch (message.name) {
-        case "set-assets":
-          window.assets = message.data;
-          break;
-
         case "set-preferences":
           window.preferences = message.data;
           break;
@@ -205,13 +195,6 @@ window.addEventListener("message", (event) => {
           }
           break;
 
-        case "set-2d-camera":
-          if (type === TabType.Field2d) {
-            (renderer as Field2dRenderer).set2DCamera(message.data);
-            scheduleSaveState(); // The camera mode is part of the saved state
-          }
-          break;
-
         default:
           console.warn("Unknown message from main process", message);
           break;
@@ -238,7 +221,7 @@ function processAspectRatio(aspectRatio: number | null) {
       if (aspectRatio > MAX_ASPECT_RATIO) aspectRatio = MAX_ASPECT_RATIO;
       if (aspectRatio < 1 / MAX_ASPECT_RATIO) aspectRatio = 1 / MAX_ASPECT_RATIO;
     }
-    window.sendMainMessage("set-aspect-ratio", { aspectRatio, lock: type !== TabType.Field2d });
+    window.sendMainMessage("set-aspect-ratio", { aspectRatio });
   }
 }
 

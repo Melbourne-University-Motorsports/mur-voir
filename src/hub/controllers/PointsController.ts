@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 import { SourceListItemState, SourceListState } from "../../shared/SourceListConfig";
-import { grabPosesAuto, translation3dTo2d } from "../../shared/geometry";
+import { grabTranslations } from "../../shared/geometry";
 import { getOrDefault } from "../../shared/log/LogUtil";
 import LoggableType from "../../shared/log/LoggableType";
 import { PointsRendererCommand } from "../../shared/renderers/PointsRenderer";
@@ -84,8 +84,6 @@ export default class PointsController implements TabController {
     this.sourceList.refresh();
   }
 
-  newAssets(): void {}
-
   getActiveFields(): string[] {
     return this.sourceList.getActiveFields();
   }
@@ -136,9 +134,8 @@ export default class PointsController implements TabController {
         case "plus":
         case "cross":
         case "circle":
-          let poses = grabPosesAuto(window.log, source.logKey, source.logType, time, this.UUID);
           sets.push({
-            points: poses.map((x) => translation3dTo2d(x.pose.translation)),
+            points: grabTranslations(window.log, source.logKey, source.logType, time, this.UUID),
             shape: shape,
             size: size,
             groupSize: groupSize

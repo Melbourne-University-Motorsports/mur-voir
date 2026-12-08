@@ -836,31 +836,10 @@ try {
   }
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  // Slow assets leave time for the hub to draw its starter tabs before the layout is restored.
-  const startupAssets = Promise.withResolvers();
-  await page.route(
-    "**/assets",
-    async (route) => {
-      await startupAssets.promise;
-      await route.continue();
-    },
-    { times: 1 }
-  );
   await page.goto(`http://127.0.0.1:${port}`);
   const hub = page.frameLocator(".hub-frame");
-  const frame = page.frames().find((frame) => frame.url().endsWith("hub.html"));
-  try {
-    await frame.waitForFunction(() => window.platform === "lite");
-    await frame.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    assert.equal(
-      await page.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith("/state"))),
-      false,
-      "Lite saved its starter tabs before restoring the layout"
-    );
-  } finally {
-    startupAssets.resolve();
-  }
   await hub.locator(".connect-source").waitFor({ state: "attached" });
+  const frame = page.frames().find((frame) => frame.url().endsWith("hub.html"));
   await hub.locator("body").press("Control+k");
   await hub.locator(".connect-source").selectOption("mur");
   assert.equal(await hub.locator(".connect-address").inputValue(), `http://127.0.0.1:${port}`);

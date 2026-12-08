@@ -12,32 +12,24 @@ import { ColorScheme } from "./ColorScheme";
 export default interface Preferences {
   theme: "light" | "dark" | "system";
   colorScheme: ColorScheme;
-  robotAddress: string;
   liveMode: string; // Live source ID (see LiveSourceRegistry), empty for the default source
-  liveSubscribeMode: "low-bandwidth" | "logging";
   liveDiscard: number;
   mqttConnections: Record<string, MQTTSettings>;
-  userAssetsFolder: string | null;
   dbcFolder: string; // Folder of .dbc files for CAN logs, empty for the bundled mur-msgs DBCs
   hasScrolledLineGraph: boolean;
   hasScrolledTimeline: boolean;
-  prefersFTC: boolean;
   timestamps: "start-zero" | "original";
 }
 
 export const DEFAULT_PREFS: Preferences = {
   theme: "system",
   colorScheme: "standard",
-  robotAddress: "",
   liveMode: "",
-  liveSubscribeMode: "low-bandwidth",
   liveDiscard: 1200,
   mqttConnections: {},
-  userAssetsFolder: null,
   dbcFolder: "",
   hasScrolledLineGraph: false,
   hasScrolledTimeline: false,
-  prefersFTC: false,
   timestamps: "start-zero"
 };
 
@@ -55,32 +47,12 @@ export function mergePreferences(basePrefs: Preferences, newPrefs: object) {
   if ("colorScheme" in newPrefs && (newPrefs.colorScheme === "standard" || newPrefs.colorScheme === "outdoor")) {
     basePrefs.colorScheme = newPrefs.colorScheme;
   }
-  if ("address" in newPrefs && typeof newPrefs.address === "string") {
-    // Migrate from v1
-    basePrefs.robotAddress = newPrefs.address;
-  }
-  if ("rioAddress" in newPrefs && typeof newPrefs.rioAddress === "string") {
-    // Migrate from v4
-    basePrefs.robotAddress = newPrefs.rioAddress;
-  }
-  if ("robotAddress" in newPrefs && typeof newPrefs.robotAddress === "string") {
-    basePrefs.robotAddress = newPrefs.robotAddress;
-  }
   if ("liveMode" in newPrefs && typeof newPrefs.liveMode === "string") {
     // Unknown IDs fall back to the default source (see LiveSourceRegistry)
     basePrefs.liveMode = newPrefs.liveMode;
   }
-  if (
-    "liveSubscribeMode" in newPrefs &&
-    (newPrefs.liveSubscribeMode === "low-bandwidth" || newPrefs.liveSubscribeMode === "logging")
-  ) {
-    basePrefs.liveSubscribeMode = newPrefs.liveSubscribeMode;
-  }
   if ("liveDiscard" in newPrefs && typeof newPrefs.liveDiscard === "number") {
     basePrefs.liveDiscard = newPrefs.liveDiscard;
-  }
-  if ("userAssetsFolder" in newPrefs && typeof newPrefs.userAssetsFolder === "string") {
-    basePrefs.userAssetsFolder = newPrefs.userAssetsFolder;
   }
   if ("dbcFolder" in newPrefs && typeof newPrefs.dbcFolder === "string") {
     basePrefs.dbcFolder = newPrefs.dbcFolder;
@@ -90,9 +62,6 @@ export function mergePreferences(basePrefs: Preferences, newPrefs: object) {
   }
   if ("hasScrolledTimeline" in newPrefs && typeof newPrefs.hasScrolledTimeline === "boolean") {
     basePrefs.hasScrolledTimeline = newPrefs.hasScrolledTimeline;
-  }
-  if ("prefersFTC" in newPrefs && typeof newPrefs.prefersFTC === "boolean") {
-    basePrefs.prefersFTC = newPrefs.prefersFTC;
   }
   if ("timestamps" in newPrefs && (newPrefs.timestamps === "start-zero" || newPrefs.timestamps === "original")) {
     basePrefs.timestamps = newPrefs.timestamps;

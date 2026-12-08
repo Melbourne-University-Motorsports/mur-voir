@@ -14,7 +14,4 @@ test("connection address validation follows the source protocol", () => {
     assert.equal(validateLiveAddress("mur", address), null);
   for (const address of ["ftp://example.org", "bad address", "http://", "http://user:password@host"])
     assert.notEqual(validateLiveAddress("mur", address), null);
-  for (const address of ["127.0.0.1", "robot.local", "localhost:5810"])
-    assert.equal(validateLiveAddress("nt4", address), null);
-  assert.notEqual(validateLiveAddress("nt4", "http://localhost"), null);
 });
