@@ -241,3 +241,27 @@ test("cached lap commands do not copy full metric history on every frame", () =>
   assert.ok(reads > 0, "a correction to stored history invalidates the command");
   assert.ok(updated);
 });
+
+test("a satellite gets comparison data for a lap tab the hub has not drawn", () => {
+  const log = new Log();
+  let offset = 0;
+  // The second lap is 2 s slower than the first
+  for (const period of [20, 22, 20, 20]) {
+    for (let tick = 0; tick < period * 20; tick++) {
+      const angle = (2 * Math.PI * tick) / (period * 20);
+      log.putNumber("gps/latitude", offset + tick / 20, -37.8 + 0.00036 * Math.cos(angle));
+      log.putNumber("gps/longitude", offset + tick / 20, 145 + 0.00046 * Math.sin(angle));
+    }
+    offset += period;
+  }
+  const controller = controllerFor(true, log);
+  controller.laps.settings.config.manual = [0, 20, 42, 62];
+  controller.laps.reference = 0;
+  controller.laps.setOverlays([0, 1, 2]);
+  controller.laps.invalidate();
+  assert.equal(controller.getCommand().compare?.lap, 1, "no colour mode reported yet");
+  controller.display = { colorMode: "laps", scope: "session" };
+  assert.equal(controller.getCommand().compare, null, "the satellite follows the hub's colour mode");
+  controller.display = { colorMode: "compare", scope: "session" };
+  assert.equal(controller.getCommand().compare?.lap, 1);
+});

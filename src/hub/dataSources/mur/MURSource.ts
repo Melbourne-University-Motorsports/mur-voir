@@ -18,6 +18,7 @@
 //   resets the selection, so the new run never mixes with the old one.
 // - Reconnect: automatic with backoff; fresh snapshot, then the subscription is replayed by periodic().
 
+import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../../../shared/LiveStatus";
 import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
 import type {
@@ -34,7 +35,6 @@ import { logInfo, reportOnce } from "../../../shared/report";
 import { SelectionMode } from "../../../shared/Selection";
 import { liveClock } from "../../FrameScheduler";
 import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
-import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../LiveStatus";
 import { LiveClock, parseNs, sessionSecondsToNs, SessionTimeBase } from "../SessionTime";
 import { SampleDeduplicator } from "./MURDedup";
 import { LoadedRanges, planDiscard, planRequest, requestResolution, type RangeRequest } from "./MURLoadedRanges";

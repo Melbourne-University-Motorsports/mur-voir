@@ -23,12 +23,12 @@ import {
   resolveSignalName
 } from "../src/hub/dataSources/can/SignalCatalogue";
 import { createMDFImporter } from "../src/hub/dataSources/mf4/MDFImporter";
-import { DEFAULT_MQTT_SETTINGS } from "../src/hub/dataSources/mqtt/MQTTConfig";
 import { parseMQTTPayload } from "../src/hub/dataSources/mqtt/MQTTPayload";
 import { liveDbcUnit } from "../src/hub/dataSources/mur/LiveSentinels";
 import { createField, pathToKey, writeValue } from "../src/hub/dataSources/mur/MURLogAdapter";
 import RadioSource from "../src/hub/dataSources/radio/RadioSource";
 import { getDefaultLayout } from "../src/shared/DefaultLayouts";
+import { DEFAULT_MQTT_SETTINGS } from "../src/shared/MQTTSettings";
 import { tileState } from "../src/shared/Trackside";
 import { formatChannelValue } from "../src/shared/display/ChannelProfile";
 import Log from "../src/shared/log/Log";

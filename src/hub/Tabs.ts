@@ -5,7 +5,6 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { DEFAULT_LAYOUTS } from "../shared/DefaultLayouts";
 import { TabState, TabsState } from "../shared/HubState";
 import { LayoutState, LimitSide, migrateLayoutState } from "../shared/LayoutState";
 import LineGraphFilter from "../shared/LineGraphFilter";
@@ -14,7 +13,6 @@ import { RenderGuard, inlineStatus } from "../shared/RenderGuard";
 import { SATELLITE_TABS, SatelliteEncoding } from "../shared/SatelliteTabs";
 import TabType, {
   STARTUP_TABS,
-  TAB_DESCRIPTORS,
   controlsTemplateId,
   filterRestorableTabs,
   getDefaultTabTitle,
@@ -24,29 +22,25 @@ import TabType, {
   rendererTemplateId
 } from "../shared/TabType";
 import { dbcDefinition } from "../shared/Trackside";
-import TabRenderer, { NoopRenderer } from "../shared/renderers/TabRenderer";
+import { attachResizeHandle } from "../shared/input/ResizeHandle";
+import ScrollSensor, { ScrollSensorMouseControl } from "../shared/input/ScrollSensor";
+import { renderContextForTab } from "../shared/renderers/RenderContext";
+import { NoopRenderer } from "../shared/renderers/TabRenderer";
 import { Units } from "../shared/units";
 import { clampValue } from "../shared/util";
-import { attachResizeHandle } from "./ResizeHandle";
-import ScrollSensor, { ScrollSensorMouseControl } from "./ScrollSensor";
 import { HUB_TABS, HubTabEntry } from "./TabRegistry";
 import Timeline, { TimelineBand } from "./Timeline";
 import { updateTracksideAlerts } from "./TracksideAlerts";
-import TabController, { NoopController } from "./controllers/TabController";
+import { NoopController } from "./controllers/TabController";
 
 import { setHidden, setRootProperty, setStyle, setText } from "../shared/domWrite";
 import { frameTask, invalidateFrames, requestFrame } from "./FrameScheduler";
 import LayoutStore from "./LayoutStore";
-import {
-  isMobileControlsOpen,
-  isMobileLayout,
-  isMobileSidebarOpen,
-  onMobileLayoutChange,
-  setMobileCloseConfirm,
-  setMobileControlsOpen
-} from "./MobileLayout";
+import { hubRenderContext, onMobileLayoutChange } from "./MobileLayout";
+import { PhoneShell, buildPhoneSection } from "./PhoneShell";
 import type Session from "./Session";
 import SourceList from "./SourceList";
+import { DesktopShell, TabEntry, TabsShell, TabsShellHost } from "./TabsShell";
 
 /** A type without a registry entry (none restore) gets an empty tab. */
 const NOOP_TAB: HubTabEntry = {
@@ -54,7 +48,7 @@ const NOOP_TAB: HubTabEntry = {
 };
 const NO_BANDS: TimelineBand[] = [];
 
-export default class Tabs {
+export default class Tabs implements TabsShellHost {
   private TAB_DRAG_THRESHOLD_PX = 5;
   /** The width of the fades at the ends of a scrolled tab bar, which the selected tab stays clear of. */
   private TAB_FADE_PX = 44;
@@ -82,32 +76,15 @@ export default class Tabs {
   private CLOSE_BUTTON = document.getElementsByClassName("close")[0] as HTMLElement;
   private POPUP_BUTTON = document.getElementsByClassName("popup")[0] as HTMLElement;
   private ADD_BUTTON = document.getElementsByClassName("add-tab")[0] as HTMLElement;
-  private MOBILE_CONTROLS_TOGGLE = document.querySelector<HTMLElement>(".mobile-controls-toggle")!;
-  private MOBILE_CLOSE_TAB = document.querySelector<HTMLElement>(".mobile-controls-close-tab")!;
-  private MOBILE_CLOSE_CONFIRM = document.querySelector<HTMLElement>(".mobile-close-confirm-button")!;
-  private MOBILE_CLOSE_CANCEL = document.querySelector<HTMLElement>(".mobile-close-cancel")!;
 
   private tabsScrollSensor: ScrollSensor;
   private timeline: Timeline;
 
-  private tabList: {
-    type: TabType;
-    title: string;
-    titleElement: HTMLElement;
-    controlsElement: HTMLElement;
-    rendererElement: HTMLElement;
-    sectionElement: HTMLElement;
-    sectionTitleElement: HTMLElement;
-    sectionTimeElement: HTMLElement;
-    sectionReadoutElement: HTMLElement;
-    /** The phone measurement controls of a renderer that takes them, shown in the footer above the tabs. */
-    measureElement: HTMLElement | null;
-    lastReadoutKey: string;
-    controller: TabController;
-    renderer: TabRenderer;
-    satelliteEncoding: SatelliteEncoding | undefined;
-    controlsHeight: number;
-  }[] = [];
+  tabList: TabEntry[] = [];
+  private desktopShell = new DesktopShell();
+  private phoneShell: PhoneShell;
+  /** The desktop or phone chrome the tabs show in. */
+  private shell: TabsShell;
   private selectedTab = 0;
   private lastControlsLayout = "";
   private shownTabsRevision = 0;
@@ -136,6 +113,9 @@ export default class Tabs {
   private fieldDragHover: { index: number; timer: number } | null = null;
 
   constructor(private session: Session) {
+    this.phoneShell = new PhoneShell(this);
+    this.shell = hubRenderContext().layout === "phone" ? this.phoneShell : this.desktopShell;
+
     // Hover and click handling
     let mouseDownInfo: [number, number] | null = null;
     this.SCROLL_OVERLAY.addEventListener("mousedown", (event) => {
@@ -275,21 +255,6 @@ export default class Tabs {
       });
     });
 
-    // Phone title bar and controls sheet
-    this.MOBILE_CONTROLS_TOGGLE.addEventListener("click", () => this.toggleControlsVisible());
-    this.MOBILE_CLOSE_TAB.addEventListener("click", () => {
-      const tab = this.tabList[this.selectedTab];
-      if (tab && this.canCloseSelectedTab()) setMobileCloseConfirm(this.tabDisplayName(tab));
-    });
-    this.MOBILE_CLOSE_CANCEL.addEventListener("click", () => setMobileCloseConfirm(null));
-    this.MOBILE_CLOSE_CONFIRM.addEventListener("click", () => {
-      const index = this.selectedTab;
-      if (!this.canCloseSelectedTab()) return;
-      // Close the sheet first: closing the tab re-titles an open sheet for the tab that takes its place
-      setMobileControlsOpen(false);
-      this.close(index);
-    });
-
     // Drag handling
     window.addEventListener("drag-update", (event) => {
       let dragData = (event as CustomEvent).detail;
@@ -360,14 +325,14 @@ export default class Tabs {
     });
 
     onMobileLayoutChange((mobile) => {
-      if (mobile) this.selectMobileDefault();
+      this.shell = mobile ? this.phoneShell : this.desktopShell;
+      this.shell.chooseTab(this, "enter");
       this.updateElements();
     });
 
     // Add default tabs
     STARTUP_TABS.forEach((type) => this.addTab(type));
-    if (isMobileLayout()) this.selectMobileDefault();
-    else this.setSelected(1);
+    this.shell.chooseTab(this, "startup");
 
     // Scroll management
     this.tabsScrollSensor = new ScrollSensor(
@@ -440,9 +405,9 @@ export default class Tabs {
         const layout = this.controlsLayoutKey();
         if (layout !== this.lastControlsLayout) this.updateControlsHeight();
       });
-      // Render new frame (only the tabs on screen here or in a satellite). The phone's sidebar drawer covers the
-      // tab, so the tab pauses until it closes.
-      const covered = isMobileSidebarOpen();
+      // Render new frame (only the tabs on screen here or in a satellite), unless the shell covers the tab
+      const covered = this.shell.coversTab();
+      const context = hubRenderContext();
       this.getShownTabs().forEach(({ tab, activeLocal, activeSatellite }) => {
         if (covered) activeLocal = false;
         if (!activeLocal && !activeSatellite) return;
@@ -465,8 +430,8 @@ export default class Tabs {
               }
               let command = controller.getCommand();
               if (activeLocal) {
-                renderer.render(command);
-                if (isMobileLayout() && controller.getHeaderReadouts) this.updateMobileReadouts(tab);
+                renderer.render(command, renderContextForTab(context, tab.type));
+                this.shell.afterRender(tab);
               }
               if (activeSatellite) {
                 this.sendSatelliteCommand(
@@ -533,27 +498,18 @@ export default class Tabs {
     return [
       window.innerHeight,
       this.selectedTab,
-      isMobileLayout(),
-      isMobileControlsOpen(),
+      this.shell.controlsKey(),
       this.TIMELINE_CONTAINER.hidden,
       document.body.classList.contains("has-trackside-alerts")
     ].join("|");
   }
 
-  private updateControlsHeight() {
+  updateControlsHeight() {
     this.lastControlsLayout = this.controlsLayoutKey();
-    if (isMobileLayout()) {
-      setHidden(this.CONTROLS_HANDLE, true);
-      setHidden(this.CONTROLS_CONTENT, !isMobileControlsOpen());
-      // Tabs without controls get a sheet with only its header
-      const selected = this.tabList[this.selectedTab];
-      const noControls = selected !== undefined && getTabDescriptor(selected.type).controlsHeight === 0;
-      if (document.body.classList.contains("mobile-controls-empty") !== noControls) {
-        document.body.classList.toggle("mobile-controls-empty", noControls);
-      }
-      setHidden(this.MOBILE_CLOSE_TAB, !this.canCloseSelectedTab());
-      return;
-    }
+    this.shell.updateControls(this);
+  }
+
+  updateDockedControls() {
     let availableHeight = window.innerHeight - this.RENDERER_CONTENT.getBoundingClientRect().top;
     availableHeight -= 150;
     if (this.selectedTab < 0 || this.selectedTab >= this.tabList.length) return;
@@ -593,7 +549,7 @@ export default class Tabs {
   }
 
   /** Applies a saved tab's title, contents and controls height to the tab at `index`. */
-  private restoreTab(index: number, tabState: TabState) {
+  restoreTab(index: number, tabState: TabState) {
     if (tabState.title) this.renameTab(index, tabState.title);
     this.tabList[index].controller.restoreState(tabState.controller);
     this.tabList[index].renderer.restoreState(tabState.renderer);
@@ -654,7 +610,7 @@ export default class Tabs {
     });
     if (this.tabList.length === 0) this.addTab(STARTUP_TABS[0]);
     this.selectedTab = restored.selected;
-    if (isMobileLayout()) this.selectMobileDefault();
+    this.shell.chooseTab(this, "restore");
     this.updateElements();
     this.updateControlsHeight();
   }
@@ -681,23 +637,22 @@ export default class Tabs {
 
   private shownTabsCache: {
     selected: number;
-    mobile: boolean;
+    shell: TabsShell;
     satellites: string[];
-    tabs: { tab: Tabs["tabList"][number]; activeLocal: boolean; activeSatellite: boolean }[];
+    tabs: { tab: TabEntry; activeLocal: boolean; activeSatellite: boolean }[];
   } | null = null;
 
   /** The selected tab and tabs open in satellites. Rebuilt only when tabs, selection or satellites change. */
   private getShownTabs() {
-    const mobile = isMobileLayout();
     const cache = this.shownTabsCache;
     if (
       cache &&
       cache.selected === this.selectedTab &&
-      cache.mobile === mobile &&
+      cache.shell === this.shell &&
       cache.satellites === this.activeSatellites
     )
       return cache.tabs;
-    const tabs: { tab: Tabs["tabList"][number]; activeLocal: boolean; activeSatellite: boolean }[] = [];
+    const tabs: { tab: TabEntry; activeLocal: boolean; activeSatellite: boolean }[] = [];
     this.tabList.forEach((tab, index) => {
       const activeLocal = index === this.selectedTab;
       const activeSatellite = this.activeSatellites.includes(tab.controller.UUID);
@@ -706,7 +661,7 @@ export default class Tabs {
     this.shownTabsRevision++;
     this.shownTabsCache = {
       selected: this.selectedTab,
-      mobile,
+      shell: this.shell,
       satellites: this.activeSatellites,
       tabs
     };
@@ -793,7 +748,7 @@ export default class Tabs {
     at: number;
     shown: ReturnType<Tabs["getShownTabs"]>;
     keys: Set<string>;
-    byTab: Map<Tabs["tabList"][number], Set<string>>;
+    byTab: Map<TabEntry, Set<string>>;
   } | null = null;
 
   /** Shown fields and parent keys used for ingest invalidation. */
@@ -803,7 +758,7 @@ export default class Tabs {
     const cache = this.visibleFields;
     if (cache && now - cache.at < 250 && cache.shown === shown) return cache;
     const keys = new Set<string>();
-    const byTab = new Map<Tabs["tabList"][number], Set<string>>();
+    const byTab = new Map<TabEntry, Set<string>>();
     const backgroundFields = new Map<() => string[], string[]>();
     shown.forEach(({ tab }) => {
       const supplier = tab.controller.getBackgroundFieldSupplier?.();
@@ -860,17 +815,13 @@ export default class Tabs {
 
   /** Toggles the visibility of the tab controls. */
   getControlsVisible() {
-    if (isMobileLayout()) return isMobileControlsOpen();
-    return this.tabList[this.selectedTab]?.controlsHeight > 0;
+    return this.shell.controlsVisible(this);
   }
   toggleControlsVisible() {
-    if (isMobileLayout()) {
-      const tab = this.tabList[this.selectedTab];
-      if (!tab) return;
-      setMobileControlsOpen(!isMobileControlsOpen(), this.tabDisplayName(tab));
-      this.updateControlsHeight();
-      return;
-    }
+    this.shell.toggleControls(this);
+  }
+
+  toggleDockedControls() {
     let fixedHeight = getTabDescriptor(this.tabList[this.selectedTab].type).controlsHeight;
     if (this.tabList[this.selectedTab].controlsHeight === 0) {
       this.tabList[this.selectedTab].controlsHeight =
@@ -924,7 +875,7 @@ export default class Tabs {
       }
     });
     titleElement.addEventListener("click", () => {
-      if (!isMobileLayout()) return;
+      if (!this.shell.selectsOnTitleClick) return;
       const index = this.tabList.findIndex((t) => t.titleElement === titleElement);
       if (index !== -1) {
         this.setSelected(index);
@@ -932,45 +883,7 @@ export default class Tabs {
     });
 
     // The phone view adds a header above the selected renderer.
-    const sectionElement = document.createElement("section");
-    sectionElement.className = "tab-section";
-    sectionElement.dataset.tabType = type.toString();
-
-    const sectionHeader = document.createElement("div");
-    sectionHeader.className = "tab-section-header";
-    const sectionTitleElement = document.createElement("div");
-    sectionTitleElement.className = "tab-section-title";
-    sectionTitleElement.textContent = displayText;
-
-    const sectionTimeElement = document.createElement("span");
-    sectionTimeElement.className = "tab-section-time";
-
-    sectionHeader.append(sectionTitleElement, sectionTimeElement);
-    let measureElement: HTMLElement | null = null;
-    if (renderer.attachMeasurement) {
-      const measure = document.createElement("button");
-      measure.type = "button";
-      measure.className = "tab-section-measure";
-      measure.textContent = "Measure Δt";
-      measure.setAttribute("aria-pressed", "false");
-      const measurement = document.createElement("output");
-      measurement.className = "tab-section-measurement";
-      renderer.attachMeasurement(measure, measurement);
-      measureElement = document.createElement("div");
-      measureElement.className = "mobile-measure";
-      measureElement.append(measure, measurement);
-      // Before the timeline, which the footer styles match as the transport button's sibling
-      this.TIMELINE_CONTAINER.before(measureElement);
-    }
-
-    const sectionReadoutElement = document.createElement("div");
-    sectionReadoutElement.className = "tab-section-readout";
-
-    const sectionBodyElement = document.createElement("div");
-    sectionBodyElement.className = "tab-section-body";
-    sectionBodyElement.appendChild(rendererElement);
-
-    sectionElement.append(sectionHeader, sectionReadoutElement, sectionBodyElement);
+    const section = buildPhoneSection(type, displayText, renderer, rendererElement, this.TIMELINE_CONTAINER);
 
     // Save to tab list
     if (this.tabList.length === 0) {
@@ -984,12 +897,7 @@ export default class Tabs {
       titleElement: titleElement,
       controlsElement: controlsElement,
       rendererElement: rendererElement,
-      sectionElement: sectionElement,
-      sectionTitleElement: sectionTitleElement,
-      sectionTimeElement: sectionTimeElement,
-      sectionReadoutElement: sectionReadoutElement,
-      measureElement: measureElement,
-      lastReadoutKey: "",
+      ...section,
       controller: controller,
       renderer: renderer,
       satelliteEncoding: SATELLITE_TABS[type]?.encoding,
@@ -997,12 +905,9 @@ export default class Tabs {
     });
     this.selectedTab += 1;
     this.CONTROLS_CONTENT.appendChild(controlsElement);
-    this.RENDERER_CONTENT.appendChild(sectionElement);
+    this.RENDERER_CONTENT.appendChild(section.sectionElement);
     this.updateElements();
-    if (interactive && isMobileLayout() && controlsHeightConfig !== 0) {
-      setMobileControlsOpen(true, this.tabDisplayName(this.tabList[this.selectedTab]));
-      this.updateControlsHeight();
-    }
+    this.shell.afterTabAdded(this, this.tabList[this.selectedTab], interactive);
   }
 
   /** Create new sallite for current tab. */
@@ -1194,66 +1099,16 @@ export default class Tabs {
     this.tabList.forEach((tab) => tab.controller.processVideoData?.(data));
   }
 
-  private tabDisplayName(tab: Tabs["tabList"][number]): string {
+  tabDisplayName(tab: TabEntry): string {
     return tab.title === "" ? getTabName(tab.type) : tab.title;
   }
 
-  private satelliteDisplayName(tab: Tabs["tabList"][number]): string {
+  private satelliteDisplayName(tab: TabEntry): string {
     return getTabDescriptor(tab.type).home ? getTabName(tab.type) : this.tabDisplayName(tab);
-  }
-
-  private selectMobileDefault() {
-    const type = TAB_DESCRIPTORS.find((descriptor) => descriptor.phoneDefault)?.type;
-    if (type === undefined) return;
-    const index = this.tabList.findIndex((tab) => tab.type === type);
-    if (index >= 0) {
-      this.selectedTab = index;
-      return;
-    }
-    this.addTab(type);
-    const { state } = DEFAULT_LAYOUTS[0];
-    const defaults = state.tabs.tabs.find((tab) => tab.type === type);
-    if (!defaults) return;
-    // The bundled tab's limits are saved in its layout, not in the tab.
-    this.layout.addLimits(migrateLayoutState(state.layout, [defaults]).channels);
-    this.restoreTab(this.selectedTab, defaults);
-  }
-
-  /** The phone's section header shows the selected time and current values of a tab that reports them. */
-  private updateMobileReadouts(tab: Tabs["tabList"][number]) {
-    const readout = tab.controller.getHeaderReadouts!();
-    const key = JSON.stringify(readout);
-    if (key === tab.lastReadoutKey) return;
-    tab.lastReadoutKey = key;
-    setText(tab.sectionTimeElement, readout.timeText ? "@ " + readout.timeText : "");
-    if (readout.items.length === 0) {
-      if (tab.sectionReadoutElement.childNodes.length > 0) tab.sectionReadoutElement.replaceChildren();
-      delete tab.sectionReadoutElement.dataset.single;
-      return;
-    }
-    tab.sectionReadoutElement.dataset.single = readout.items.length === 1 ? "true" : "false";
-    const children: HTMLElement[] = readout.items.map((item) => {
-      const entry = document.createElement("span");
-      entry.className = "tab-readout-item";
-      const swatch = document.createElement("span");
-      swatch.className = "tab-readout-swatch";
-      swatch.style.backgroundColor = item.color;
-      const label = document.createElement("span");
-      label.className = "tab-readout-label";
-      label.textContent = item.label;
-      const value = document.createElement("span");
-      value.className = "tab-readout-value";
-      value.textContent = item.value;
-      entry.append(swatch, label, value);
-      return entry;
-    });
-    tab.sectionReadoutElement.replaceChildren(...children);
   }
 
   /** Updates the displayed elements based on the tab list. */
   private updateElements() {
-    const mobile = isMobileLayout();
-
     // Sync section DOM order only when out of order to keep scrollTop intact
     const sectionsMatch =
       this.RENDERER_CONTENT.children.length === this.tabList.length &&
@@ -1262,11 +1117,7 @@ export default class Tabs {
       this.tabList.forEach((item) => this.RENDERER_CONTENT.appendChild(item.sectionElement));
     }
 
-    const isHome = (tab: Tabs["tabList"][number] | undefined) =>
-      tab !== undefined && getTabDescriptor(tab.type).home === true;
-    if (mobile && isHome(this.tabList[this.selectedTab]) && this.tabList.length > 1) {
-      this.selectedTab = this.tabList.findIndex((tab) => !isHome(tab));
-    }
+    this.selectedTab = this.shell.shownTab(this, this.selectedTab);
 
     const titles = this.tabList.map((tab) => tab.titleElement);
     if (
@@ -1277,8 +1128,7 @@ export default class Tabs {
     }
     this.tabList.forEach((item, index) => {
       const selected = index === this.selectedTab;
-      const hideDoc = mobile && isHome(item) && this.tabList.length > 1;
-      setHidden(item.titleElement, hideDoc);
+      setHidden(item.titleElement, this.shell.hidesTitle(this, item));
       item.titleElement.classList.toggle("tab-selected", selected);
       if (selected) {
         item.titleElement.setAttribute("aria-current", "true");
@@ -1290,9 +1140,7 @@ export default class Tabs {
       setHidden(item.rendererElement, !selected);
       setHidden(item.controlsElement, !selected);
     });
-    if (mobile && isMobileControlsOpen() && this.tabList[this.selectedTab]) {
-      setMobileControlsOpen(true, this.tabDisplayName(this.tabList[this.selectedTab]));
-    }
+    this.shell.afterElementsUpdate(this);
 
     this.layoutTabBar();
     // Selection and topology can change the controls height and timeline.
@@ -1307,17 +1155,12 @@ export default class Tabs {
     );
   }
 
-  /** A tab can navigate time itself (Line Graph's plot). The phone still needs playback controls for it. */
+  /** The shell decides whether the timeline and footer show for the selected tab. */
   private updateTimelineVisibility() {
     const tab = this.tabList[this.selectedTab];
-    const mobile = isMobileLayout();
-    const footer = getTabDescriptor(tab.type).phoneFooter;
-    const hasMobileData = mobile && footer !== "none" && window.log.getFieldKeys().length > 0;
-    const show = tab.controller.showTimeline() || (hasMobileData && footer === "timeline");
+    const { show, empty } = this.shell.timeline(tab, window.log.getFieldKeys().length > 0, this.LIVE_CONTROL.hidden);
     setRootProperty("--show-timeline", show ? "1" : "0");
     setHidden(this.TIMELINE_CONTAINER, !show);
-    // The phone's footer also holds playback and the live status, so it stays while either has something to show
-    const empty = String(mobile && !show && !hasMobileData && this.LIVE_CONTROL.hidden);
-    if (this.TRANSPORT.dataset.empty !== empty) this.TRANSPORT.dataset.empty = empty;
+    if (this.TRANSPORT.dataset.empty !== String(empty)) this.TRANSPORT.dataset.empty = String(empty);
   }
 }

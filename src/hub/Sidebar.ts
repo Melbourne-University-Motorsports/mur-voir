@@ -10,6 +10,8 @@ import { formatDuration } from "../shared/ConnectionStatus";
 import { formatChannelValue, rawChannelValue } from "../shared/display/ChannelProfile";
 import { setInnerText } from "../shared/domWrite";
 import { SidebarState } from "../shared/HubState";
+import { attachResizeHandle } from "../shared/input/ResizeHandle";
+import { Freshness } from "../shared/LiveStatus";
 import {
   fieldAliases,
   FieldFilter,
@@ -25,11 +27,9 @@ import { RenderGuard } from "../shared/RenderGuard";
 import { SelectionMode } from "../shared/Selection";
 import { isDarkMode } from "../shared/ThemeMode";
 import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
-import { Freshness } from "./dataSources/LiveStatus";
 import { invalidateFrames, isTextFrame, liveClock, requestFrame } from "./FrameScheduler";
-import { openMobileAddField } from "./MobileAddField";
-import { isMobileLayout } from "./MobileLayout";
-import { attachResizeHandle } from "./ResizeHandle";
+import { hubRenderContext } from "./MobileLayout";
+import { openPhoneAddField } from "./phone/PhoneAddField";
 import type Session from "./Session";
 
 export default class Sidebar {
@@ -786,7 +786,7 @@ export default class Sidebar {
           }
         });
         label.addEventListener("touchstart", (event) => {
-          if (isMobileLayout()) return;
+          if (hubRenderContext().touchGestures) return; // Touch screens tap to add instead of dragging
           let touch = event.targetTouches[0];
           dragEvent(
             touch.clientX,
@@ -797,8 +797,8 @@ export default class Sidebar {
         });
         // On a phone, tapping a field's name or value asks where to add it
         const askToAdd = (event: Event) => {
-          if (!isMobileLayout() || (event.target as Element).closest("input")) return;
-          openMobileAddField(field.fullKey!);
+          if (!hubRenderContext().touchGestures || (event.target as Element).closest("input")) return;
+          openPhoneAddField(field.fullKey!);
         };
         valueElement.addEventListener("click", askToAdd);
         label.addEventListener("click", askToAdd);
@@ -1055,7 +1055,7 @@ export default class Sidebar {
       openIcon.addEventListener("click", () => toggle(false));
       if (field.fullKey === null) {
         label.addEventListener("click", () => {
-          if (isMobileLayout()) toggle(!currentlyExpanded);
+          if (hubRenderContext().touchGestures) toggle(!currentlyExpanded);
         });
       }
       if (this.filterResult !== null) {
