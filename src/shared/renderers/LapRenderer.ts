@@ -70,7 +70,7 @@ export type LapCommand = {
   focus?: { lap: number; range: [number, number]; id: number };
   /** Sector gate indices in the order the reference lap crosses them. */
   sectorOrder: number[];
-  /** Time gained and lost against the reference, only while the map colours by comparison. */
+  /** Time gained and lost against the reference. Null once the hub's map colours by something else. */
   compare: LapComparison | null;
 };
 /**
@@ -1303,8 +1303,6 @@ export default class LapRenderer implements TabRenderer {
     this.restoredView = true;
     this.lastDraw = "";
     this.lastTrace = "";
-    // Tell the controller now, so a satellite gets comparison data even while the hub shows another tab.
-    if (this.interactive) this.action({ type: "display", colorMode: this.colorMode, scope: this.scope });
   }
   getAspectRatio() {
     return null;

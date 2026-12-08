@@ -93,19 +93,3 @@ test("setup toggle reports both states", () => {
     assert.equal(attributes.get("aria-pressed"), String(visible));
   }
 });
-
-test("a restored colour mode reaches the controller before the tab first draws", () => {
-  // A satellite restored behind another hub tab still needs comparison data, and the hub draws only the shown tab
-  const renderer: any = Object.create(LapRenderer.prototype);
-  renderer.root = new EventTarget();
-  renderer.interactive = true;
-  renderer.scope = "session";
-  renderer.colorMode = "laps";
-  const actions: unknown[] = [];
-  renderer.root.addEventListener("lap-action", (event: Event) => actions.push((event as CustomEvent).detail));
-  renderer.restoreState({ colorMode: "compare", scope: "overlaid" });
-  assert.deepEqual(actions, [{ type: "display", colorMode: "compare", scope: "overlaid" }]);
-  renderer.interactive = false;
-  renderer.restoreState({ colorMode: "sector" });
-  assert.equal(actions.length, 1, "a satellite has no controller to tell");
-});
