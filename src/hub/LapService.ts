@@ -27,7 +27,6 @@ import Log from "../shared/log/Log";
 import LoggableType from "../shared/log/LoggableType";
 import { fixedSampleCount } from "../shared/util";
 
-export type { LapSettings, LapSetup };
 export type LapSourceRole = Exclude<keyof LapSettings, "config">;
 export const LAP_COLORS = ["#58a7ff", "#f4b860", "#72d6a0", "#d49bff", "#ff8c9c", "#70d6de"];
 const SOURCE_ROLES: LapSourceRole[] = [
