@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { forEachCsvListSample, heldCsvSample } from "../../hub/csvListSamples";
+import { csvUnit, forEachCsvListSample, heldCsvSample } from "../../hub/csvListSamples";
 import { createMDFImporter } from "../../hub/dataSources/mf4/MDFImporter";
 import LoggableType from "../../shared/log/LoggableType";
 import {
@@ -61,7 +61,7 @@ async function convert(mf4: Blob, table: boolean): Promise<Blob> {
       );
     })
     .sort()
-    .map((key) => ({ key, unit: JSON.parse(log.getMetadataString(key) || "{}").unit ?? "" }));
+    .map((key) => ({ key, unit: csvUnit(log, key) }));
   const timeHeader = "Elapsed seconds from run start";
   if (table) {
     if (signals.length === 0) throw new Error("This run has no decoded signals to select");

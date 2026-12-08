@@ -15,7 +15,7 @@ import { getLogValueText } from "../shared/log/LogUtil";
 import LoggableType from "../shared/log/LoggableType";
 import { reportOnce } from "../shared/report";
 import { cleanFloat, fixedSampleCount } from "../shared/util";
-import { forEachCsvListSample, heldCsvSample } from "./csvListSamples";
+import { csvUnit, forEachCsvListSample, heldCsvSample } from "./csvListSamples";
 import { WPILOGEncoder, WPILOGEncoderRecord } from "./dataSources/wpilog/WPILOGEncoder";
 
 self.onmessage = async (event) => {
@@ -96,17 +96,6 @@ self.onmessage = async (event) => {
 
 function csvCell(value: string): string {
   return /[",\r\n]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
-}
-
-function csvUnit(log: Log, field: string): string {
-  // Export declared units. A unit guessed from a field name may be wrong.
-  try {
-    const { unit, units, Unit, Units } = JSON.parse(log.getMetadataString(field));
-    const value = unit ?? units ?? Unit ?? Units;
-    return typeof value === "string" ? value : "";
-  } catch {
-    return "";
-  }
 }
 
 function generateCsvTable(

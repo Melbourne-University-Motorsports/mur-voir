@@ -1385,14 +1385,13 @@ try {
   assert.equal(csv.suggestedFilename(), faultRunName + ".csv");
   const csvText = await readFile(await csv.path(), "utf8");
   assert.match(csvText, /^\uFEFFElapsed seconds from run start,Signal,Value,Unit\r\n/);
+  const motorKey = "/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm";
+  const ecuKey = "/vehicles/mur27/can0/ecu_status/ecu_ecustate";
+  const motorSpeeds = [1000, 2000, 3000, 4000].map((rpm) => rpm * ((2 * Math.PI) / 60));
+  assert.match(csvText, new RegExp(`\r\n2,${ecuKey},Init,\r\n`));
   assert.deepEqual(
-    csvText.split("\r\n").filter((line) => line.includes(",INVERTER/INV_MotorSpeedRPM,")),
-    [
-      "0,INVERTER/INV_MotorSpeedRPM,1000,rpm",
-      "0.5,INVERTER/INV_MotorSpeedRPM,2000,rpm",
-      "1,INVERTER/INV_MotorSpeedRPM,3000,rpm",
-      "1.5,INVERTER/INV_MotorSpeedRPM,4000,rpm"
-    ]
+    csvText.split("\r\n").filter((line) => line.includes(`,${motorKey},`)),
+    motorSpeeds.map((speed, index) => `${index / 2},${motorKey},${speed},rad/s`)
   );
   await runsPopup.locator(".job.done", { hasText: faultRunName + ".csv" }).waitFor();
   await shot("lite_runs_csv_done", true);
@@ -1436,13 +1435,13 @@ try {
   assert.equal(await tableInterval.isEnabled(), false);
   await tableSearch.fill("motor speed");
   assert.match(await tableDialog.getByRole("status").innerText(), /No matching signals/);
-  await tableSearch.fill("ECU_ECUState");
-  await tableDialog.getByRole("checkbox", { name: /ECU_ECUState\/raw/ }).check();
-  await tableSearch.fill("INV_MotorSpeedRPM");
-  await tableDialog.getByRole("checkbox", { name: /INV_MotorSpeedRPM/ }).check();
+  await tableSearch.fill("ecu_ecustate");
+  await tableDialog.getByRole("checkbox", { name: /ecu_ecustate\/raw/ }).check();
+  await tableSearch.fill("inv_motorspeedrpm");
+  await tableDialog.getByRole("checkbox", { name: /inv_motorspeedrpm/ }).check();
   assert.match(await tableDialog.getByRole("status").innerText(), /2 selected/);
   await tableSearch.clear();
-  await tableDialog.getByRole("checkbox", { name: /INV_MotorSpeedRPM/ }).scrollIntoViewIfNeeded();
+  await tableDialog.getByRole("checkbox", { name: /inv_motorspeedrpm/ }).scrollIntoViewIfNeeded();
   await shot("lite_csv_table_changes", true);
   await tableFixed.check();
   await tableInterval.fill("250");
@@ -1454,29 +1453,27 @@ try {
   assert.equal(table.suggestedFilename(), faultRunName + "-table.csv");
   const tableText = await readFile(await table.path(), "utf8");
   const tableRows = tableText.trimEnd().split("\r\n");
-  assert.match(
-    tableRows[0],
-    /^\uFEFFElapsed seconds from run start,ECU\/ECU_ECUState\/raw[^,]*,INVERTER\/INV_MotorSpeedRPM \(rpm\)$/
+  assert.equal(tableRows[0].split(",")[2], `${motorKey} (rad/s)`);
+  assert.ok(tableRows[0].split(",")[1].startsWith(ecuKey + "/raw"));
+  assert.deepEqual(
+    tableRows.slice(1, 5),
+    [0, 0.25, 0.5, 0.75].map((time) => `${time},,${motorSpeeds[Math.floor(time * 2)]}`)
   );
-  assert.deepEqual(tableRows.slice(1, 5), ["0,,1000", "0.25,,1000", "0.5,,2000", "0.75,,2000"]);
-  assert.ok(tableRows.includes("2,0,4000"), "ECU samples appear on the grid after their first frame");
+  assert.ok(tableRows.includes(`2,0,${motorSpeeds[3]}`), "ECU samples appear on the grid after their first frame");
   await runsPopup.locator(".job.done", { hasText: faultRunName + "-table.csv" }).waitFor();
   await shot("lite_csv_table_done", true);
 
   // With Fixed interval off, the table uses the selected signal's recorded timestamps.
   await downloadButton.click();
   await downloadTable.click();
-  await tableSearch.fill("INV_MotorSpeedRPM");
-  await tableDialog.getByRole("checkbox", { name: /INV_MotorSpeedRPM/ }).check();
+  await tableSearch.fill("inv_motorspeedrpm");
+  await tableDialog.getByRole("checkbox", { name: /inv_motorspeedrpm/ }).check();
   const changesDownload = page.waitForEvent("download");
   await tableSubmit.click();
   const changes = await readFile(await (await changesDownload).path(), "utf8");
   assert.deepEqual(changes.trimEnd().split("\r\n"), [
-    "\uFEFFElapsed seconds from run start,INVERTER/INV_MotorSpeedRPM (rpm)",
-    "0,1000",
-    "0.5,2000",
-    "1,3000",
-    "1.5,4000"
+    `\uFEFFElapsed seconds from run start,${motorKey} (rad/s)`,
+    ...motorSpeeds.map((speed, index) => `${index / 2},${speed}`)
   ]);
 
   // Download takes any number of runs, one MF4 each; the uploading run answers 202 first.
