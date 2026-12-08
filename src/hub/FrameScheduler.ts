@@ -237,7 +237,7 @@ class ScheduledTask implements FrameTask {
     if (this.requestedAt === null && !(this.fromFrames && (interactive || this.quietPeriod !== Infinity))) return;
     const now = performance.now();
     const wait = this.wait(now, interactive);
-    if (wait <= SLACK_MS) this.run();
+    if (wait <= SLACK_MS && (this.requestedAt === null || this.requestedAt <= now)) this.run();
     else this.arm(wait);
   }
 
@@ -248,18 +248,23 @@ class ScheduledTask implements FrameTask {
     return Math.max(this.last + period, this.requestedAt ?? -Infinity) - now;
   }
 
-  /** Arms the trailing run. An earlier one already armed checks again when it runs. */
+  /** Keeps the earliest trailing timer that still honors the request deadline. */
   private arm(delay: number) {
     const due = performance.now() + delay;
-    if (this.timer !== null && this.timerDue <= due) return;
+    if (this.timer !== null && this.timerDue <= due && this.timerDue >= (this.requestedAt ?? -Infinity)) return;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timerDue = due;
     this.timer = setTimeout(() => {
       this.timer = null;
       this.timerDue = Infinity;
+      const now = performance.now();
+      if (this.requestedAt !== null && this.requestedAt > now) {
+        this.arm(this.wait(now, isInteractive()));
+        return;
+      }
       if (this.trailingFrame) {
         // The frame's after-frame pass runs the task
-        this.requestedAt ??= performance.now();
+        this.requestedAt ??= now;
         invalidateFrames();
       } else {
         this.run();
@@ -273,7 +278,7 @@ class ScheduledTask implements FrameTask {
     this.timerDue = Infinity;
     const now = performance.now();
     this.last = now;
-    if (this.requestedAt !== null && this.requestedAt <= now + SLACK_MS) this.requestedAt = null;
+    this.requestedAt = null;
     try {
       this.action();
       this.failed = false;

@@ -171,3 +171,68 @@ test("the phone's added Trackside tab brings the bundled limits", () => {
   const key = "/vehicles/mur27/can1/ecu_dashdata/ecu_accutempmax";
   assert.deepEqual(layout.getLimits(key), { high: 60, highUnit: "celsius" });
 });
+
+test("a failed satellite send preserves its last revision and the next satellite still receives its update", (t) => {
+  const tabs = Object.assign(Object.create(Tabs.prototype), {
+    activeSatellites: ["first", "second"],
+    satellitePending: new Map(),
+    satelliteSends: new Map(),
+    satelliteSendFailures: new Set(),
+    satelliteSend: { request: () => {} },
+    SATELLITE_SESSION: "test",
+    satelliteRevision: 0
+  });
+  const sent: string[] = [];
+  let fail = false;
+  const globals = globalThis as any;
+  const previous = globals.window;
+  globals.window = {
+    sendHubMessage: (_name: string, { uuid }: { uuid: string }) => {
+      if (uuid === "first" && fail) throw new Error("Injected satellite failure");
+      sent.push(uuid);
+    }
+  };
+  t.after(() => (globals.window = previous));
+  const logged = t.mock.method(console, "error", () => {});
+  tabs.sendSatelliteCommand("first", { value: 0 }, "First");
+  tabs.flushSatelliteCommands();
+
+  fail = true;
+  tabs.sendSatelliteCommand("first", { value: 1 }, "First");
+  tabs.sendSatelliteCommand("second", { value: 1 }, "Second");
+  tabs.flushSatelliteCommands();
+  assert.deepEqual(sent, ["first", "second"]);
+  assert.equal(tabs.satelliteSends.get("first").revision, "test:1");
+  assert.equal(logged.mock.callCount(), 1);
+
+  fail = false;
+  tabs.sendSatelliteCommand("first", { value: 1 }, "First");
+  tabs.flushSatelliteCommands();
+  assert.deepEqual(sent, ["first", "second", "first"]);
+});
+
+test("closing a tab drops its pending command while its satellite stays open", () => {
+  const tab = (UUID: string) => ({ controller: { UUID }, renderer: {} });
+  const tabs = Object.assign(Object.create(Tabs.prototype), {
+    tabList: [tab("docs"), tab("closed"), tab("other")],
+    selectedTab: 1,
+    activeSatellites: ["closed", "other"],
+    satellitePending: new Map(),
+    satelliteSends: new Map(),
+    satelliteSendFailures: new Set(),
+    satelliteSend: { request: () => {} },
+    lapTabs: new Set(),
+    RENDERER_CONTENT: { removeChild: () => {} },
+    CONTROLS_CONTENT: { removeChild: () => {} },
+    updateElements: () => {}
+  });
+  const sent: string[] = [];
+  tabs.sendSatelliteUpdate = (uuid: string) => sent.push(uuid);
+  tabs.sendSatelliteCommand("closed", { value: 1 }, "Closed");
+  tabs.sendSatelliteCommand("other", { value: 2 }, "Other");
+
+  tabs.close(1);
+  tabs.flushSatelliteCommands();
+  assert.deepEqual(tabs.activeSatellites, ["closed", "other"]);
+  assert.deepEqual(sent, ["other"]);
+});

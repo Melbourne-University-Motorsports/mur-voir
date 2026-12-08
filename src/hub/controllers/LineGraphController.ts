@@ -31,7 +31,6 @@ import { clipGaps, TraceGapCache } from "../../shared/TraceGaps";
 import { tileLabel } from "../../shared/Trackside";
 import { Units } from "../../shared/units";
 import { clampValue, createUUID, scaleValueClamped } from "../../shared/util";
-import { liveClock } from "../FrameScheduler";
 import { LAP_COLORS, LapService } from "../LapService";
 import { isMobileLayout } from "../MobileLayout";
 import SourceList from "../SourceList";
@@ -134,16 +133,11 @@ export default class LineGraphController implements TabController {
   private lapMode = "time";
   private lapSelect: HTMLSelectElement;
 
-  /**
-   * @param laps The layout's laps, which the lap and distance axes read.
-   * @param liveWindowSeconds Draws a fixed trailing window ending at the live edge (or the log's end), locked to
-   * that edge, instead of following the timeline. Trackside's graph uses it.
-   */
+  /** The layout's laps, which the lap and distance axes read. */
   constructor(
     root: HTMLElement,
     private laps = new LapService(),
-    private readonly invalidateVisibleFields?: () => void,
-    private readonly liveWindowSeconds?: number
+    private readonly invalidateVisibleFields?: () => void
   ) {
     const mode = document.createElement("select");
     this.lapSelect = mode;
@@ -654,18 +648,8 @@ export default class LineGraphController implements TabController {
     }
   }
 
-  /** The time range and selection the graph draws: the timeline's, or a trailing window locked to the live edge. */
+  /** The time range and selection from the timeline. */
   private getView(logRange: [number, number]) {
-    if (this.liveWindowSeconds !== undefined) {
-      const edge = liveClock.time() ?? logRange[1];
-      return {
-        timeRange: [Math.max(logRange[0], edge - this.liveWindowSeconds), edge] as [number, number],
-        selectionMode: SelectionMode.Locked,
-        selectedTime: edge as number | null,
-        hoveredTime: null,
-        grabZoomRange: null
-      };
-    }
     return {
       timeRange: this.lapMode === "time" ? window.selection.getTimelineRange() : logRange,
       selectionMode: window.selection.getMode(),
@@ -676,9 +660,25 @@ export default class LineGraphController implements TabController {
   }
 
   getCommand(): LineGraphRendererCommand {
+    const logRange = window.log.getTimestampRange();
+    return this.buildCommand(logRange, this.getView(logRange));
+  }
+
+  /** Draws a fixed window locked to the same time as the containing view. */
+  getTrailingCommand(edge: number, seconds: number): LineGraphRendererCommand {
+    const logRange = window.log.getTimestampRange();
+    return this.buildCommand(logRange, {
+      timeRange: [Math.max(logRange[0], edge - seconds), edge],
+      selectionMode: SelectionMode.Locked,
+      selectedTime: edge,
+      hoveredTime: null,
+      grabZoomRange: null
+    });
+  }
+
+  private buildCommand(logRange: [number, number], view: ReturnType<LineGraphController["getView"]>) {
     const log = window.log;
-    const logRange = log.getTimestampRange();
-    const { timeRange, selectionMode, selectedTime, hoveredTime, grabZoomRange } = this.getView(logRange);
+    const { timeRange, selectionMode, selectedTime, hoveredTime, grabZoomRange } = view;
     const timeSpan = timeRange[1] - timeRange[0];
     const leftSources = this.leftSourceList.getState();
     const rightSources = this.rightSourceList.getState();

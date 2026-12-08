@@ -106,7 +106,7 @@ export default class TracksideController implements TabController {
       element.className = "line-graph-" + axis;
       graphRoot.append(element);
     }
-    this.graphController = new LineGraphController(graphRoot, layout.laps, undefined, TRACKSIDE_GRAPH_SECONDS);
+    this.graphController = new LineGraphController(graphRoot, layout.laps);
     this.sourceList = new SourceList(root.firstElementChild as HTMLElement, TracksideController_Config, []);
     this.sourceList.getCriticalLimits = (key) => {
       const profile = window.log.getChannelProfile(key);
@@ -188,7 +188,7 @@ export default class TracksideController implements TabController {
       this.hasGraph = state.leftSources.length > 0 || state.discreteSources.length > 0;
       this.graphController.restoreState(state);
     }
-    const graph = this.hasGraph ? this.graphController.getCommand() : null;
+    const graph = this.hasGraph ? this.graphController.getTrailingCommand(time, TRACKSIDE_GRAPH_SECONDS) : null;
     const message =
       liveEdge && summary.backend === "connected" && !summary.hasFreshData ? "Base connected, no car data" : "";
     const previous = this.lastCommand;

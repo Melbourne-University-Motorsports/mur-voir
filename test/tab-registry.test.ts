@@ -82,18 +82,18 @@ test("Trackside satellites get the whole command, then patches against the revis
   (globalThis as any).window = { sendHubMessage: (name: string, data: unknown) => sent.push({ name, data }) };
   try {
     const tabs = Object.assign(Object.create(Tabs.prototype), {
+      activeSatellites: ["uuid", "table"],
+      satellitePending: new Map(),
       satelliteSends: new Map(),
-      satelliteRetry: null,
+      satelliteSendFailures: new Set(),
+      satelliteSend: { request: () => {} },
       satelliteRevision: 0,
-      SATELLITE_SESSION: "s",
-      SATELLITE_INTERVAL_MS: 100,
-      SATELLITE_INTERACTIVE_INTERVAL_MS: 1000 / 30
+      SATELLITE_SESSION: "s"
     });
     const encoding = SATELLITE_TABS[TabType.Trackside].encoding;
     const send = (command: TracksideRendererCommand, title = "Trackside") => {
-      // Let the cadence pass
-      for (const last of tabs.satelliteSends.values()) last.time -= 1000;
       tabs.sendSatelliteCommand("uuid", command, title, encoding);
+      tabs.flushSatelliteCommands(); // The satellite send task, which paces sends
     };
     const first: TracksideRendererCommand = { tiles: [tile("1"), tile("2")], message: "", graph: null };
     send(first);
@@ -120,8 +120,9 @@ test("Trackside satellites get the whole command, then patches against the revis
 
     // Tabs without an encoding send changed commands whole
     tabs.sendSatelliteCommand("table", { rows: [1] }, "Table", undefined);
-    tabs.satelliteSends.get("table").time -= 1000;
+    tabs.flushSatelliteCommands();
     tabs.sendSatelliteCommand("table", { rows: [1] }, "Table", undefined);
+    tabs.flushSatelliteCommands();
     assert.equal(sent.filter(({ data }) => data.uuid === "table").length, 1);
     assert.deepEqual(sent.at(-1).data.command, { rows: [1] });
   } finally {

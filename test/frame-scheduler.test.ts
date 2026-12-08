@@ -186,10 +186,14 @@ test("requested runs wait for their delay and the latest request wins", () => {
   grace.request(10000);
   advance(4000);
   grace.request(10000); // A second attempt restarts the grace period
-  advance(20000);
-  assert.ok(calls.length >= 1, "the grace period ended");
-  const last = calls[calls.length - 1].time;
-  assert.ok(last >= start + 14000 && last <= start + 14010, `the last run came at ${last - start} ms`);
+  assert.deepEqual(
+    timers.map(({ due }) => due),
+    [start + 14000]
+  );
+  advance(10000);
+  assert.deepEqual(calls, []);
+  advance(1);
+  assert.deepEqual(calls, [{ time: start + 14000, inFrame: false }]);
   // A requests-only task never runs from frames
   const count = calls.length;
   wakeFrames(500);
