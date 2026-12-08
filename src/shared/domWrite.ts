@@ -38,7 +38,18 @@ export function setRootProperty(name: string, value: string) {
 /** Sets an inline style property only when it changes. */
 export function setStyle(
   element: HTMLElement,
-  property: "width" | "height" | "display" | "opacity" | "top" | "left" | "right",
+  property:
+    | "width"
+    | "height"
+    | "display"
+    | "opacity"
+    | "top"
+    | "left"
+    | "right"
+    | "gridColumn"
+    | "gridRow"
+    | "gridTemplateColumns"
+    | "gridTemplateRows",
   value: string
 ) {
   if (element.style[property] !== value) element.style[property] = value;

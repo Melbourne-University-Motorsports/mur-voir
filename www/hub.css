@@ -780,6 +780,15 @@ div.tab.tab-selected {
     0 0 0 0.5px #00000014;
 }
 
+/* A split tab's title lists its views, cut to fit */
+div.tab.grid-pill > span.tab-label {
+  display: inline-block;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+
 button.tab-overflow {
   flex: none;
   width: 24px;
@@ -2028,6 +2037,24 @@ div.source-list .has-graph-toggle div.key-container {
 
 .tab-section[hidden] {
   display: none !important;
+}
+
+/* Split views. The sections stay absolutely positioned, so each one fills its grid area, and every
+   renderer sizes itself to that cell. The 1 px gap and shadow draw the lines between views. */
+div.renderer-content.split-grid {
+  display: grid;
+  gap: 1px;
+}
+
+div.renderer-content.split-grid > .tab-section {
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--border-seam, #ccc);
+}
+
+@media (prefers-color-scheme: dark) {
+  div.renderer-content.split-grid > .tab-section {
+    box-shadow: 0 0 0 1px var(--border-seam, #444);
+  }
 }
 
 .tab-section-header,
