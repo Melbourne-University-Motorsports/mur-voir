@@ -5,124 +5,66 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { VideoData } from "../../shared/MainMessages";
+import VideoRenderer, { VideoRendererCommand } from "../../shared/renderers/VideoRenderer";
 import { createUUID } from "../../shared/util";
+import { carWhepUrl } from "../../shared/video/whepUrl";
+import { CarVideoState, CarVideoStream } from "../video/CarVideoStream";
 import TabController from "./TabController";
 
+/** A hidden Video tab closes its session after this long. Each viewer costs about 2.25 GB of egress an hour. */
+const HIDDEN_CLOSE_MS = 30000;
+
+/**
+ * The car camera's livestream. The source button opens a WHEP session to mediamtx next to the MUR Telemetry
+ * backend. While locked (the default), the capture time of the frame on screen becomes the dashboard's live
+ * edge, so every tab shows data from the moment the video shows. Play, step, skip and the video timeline
+ * don't apply to a live stream and stay disabled.
+ */
 export default class VideoController implements TabController {
   private events = new AbortController();
-  dispose() {
-    this.events.abort();
-  }
-
   UUID = createUUID();
 
-  private LOCAL_SOURCE: HTMLButtonElement;
-
+  private SOURCE_BUTTON: HTMLButtonElement;
   private LOCK_BUTTON: HTMLButtonElement;
   private UNLOCK_BUTTON: HTMLButtonElement;
-  private PLAY_BUTTON: HTMLButtonElement;
-  private PAUSE_BUTTON: HTMLButtonElement;
-  private FRAME_BACK_BUTTON: HTMLButtonElement;
-  private FRAME_FORWARD_BUTTON: HTMLButtonElement;
-  private SKIP_BACK_BUTTON: HTMLButtonElement;
-  private SKIP_FORWARD_BUTTON: HTMLButtonElement;
-  private VIDEO_TIMELINE_INPUT: HTMLInputElement;
-  private VIDEO_TIMELINE_PROGRESS: HTMLElement;
+  private DISABLED_CONTROLS: (HTMLButtonElement | HTMLInputElement)[];
 
-  private imgFolder: string | null = null;
-  private fps: number | null = null;
-  private totalFrames: number | null = null;
-  private completedFrames: number | null = null;
+  private stream: CarVideoStream;
+  private statusDetail = "";
+  /** The user asked to watch. A hidden tab closes the session but keeps this, and reopens when shown. */
+  private watching = false;
+  private hiddenSinceMs: number | null = null;
+  private locked = true;
+  private visibilityTimer: ReturnType<typeof setInterval> | null = null;
 
-  private locked: boolean = false;
-  private lockedStartLog: number = 0;
-  private playing: boolean = false;
-  private playStartFrame: number = 0;
-  private playStartReal: number = 0;
+  constructor(
+    root: HTMLElement,
+    private readonly renderer: VideoRenderer
+  ) {
+    const sourceSection = root.getElementsByClassName("video-source")[0] as HTMLElement;
+    const timelineSection = root.getElementsByClassName("video-timeline-section")[0] as HTMLElement;
+    const timelineControlsSection = root.getElementsByClassName("video-timeline-controls")[0] as HTMLElement;
 
-  constructor(root: HTMLElement) {
-    // Get elements
-    let sourceSection = root.getElementsByClassName("video-source")[0] as HTMLElement;
-    let timelineSection = root.getElementsByClassName("video-timeline-section")[0] as HTMLElement;
-    let timelineControlsSection = root.getElementsByClassName("video-timeline-controls")[0] as HTMLElement;
-
-    this.LOCAL_SOURCE = sourceSection.children[0] as HTMLButtonElement;
-
+    this.SOURCE_BUTTON = sourceSection.children[0] as HTMLButtonElement;
     this.LOCK_BUTTON = timelineSection.children[0] as HTMLButtonElement;
     this.UNLOCK_BUTTON = timelineSection.children[1] as HTMLButtonElement;
+    this.DISABLED_CONTROLS = [
+      ...(Array.from(timelineControlsSection.children) as HTMLButtonElement[]),
+      timelineSection.lastElementChild?.children[0] as HTMLInputElement
+    ];
 
-    this.PLAY_BUTTON = timelineControlsSection.children[2] as HTMLButtonElement;
-    this.PAUSE_BUTTON = timelineControlsSection.children[3] as HTMLButtonElement;
-    this.FRAME_BACK_BUTTON = timelineControlsSection.children[1] as HTMLButtonElement;
-    this.FRAME_FORWARD_BUTTON = timelineControlsSection.children[4] as HTMLButtonElement;
-    this.SKIP_BACK_BUTTON = timelineControlsSection.children[0] as HTMLButtonElement;
-    this.SKIP_FORWARD_BUTTON = timelineControlsSection.children[5] as HTMLButtonElement;
+    this.stream = new CarVideoStream((state, detail) => this.onStreamState(state, detail));
 
-    this.VIDEO_TIMELINE_INPUT = timelineSection.lastElementChild?.children[0] as HTMLInputElement;
-    this.VIDEO_TIMELINE_PROGRESS = timelineSection.lastElementChild?.children[1].firstElementChild as HTMLElement;
-
-    // Source selection
-    this.LOCAL_SOURCE.addEventListener("click", () => {
-      window.sendHubMessage("select-video", { uuid: this.UUID });
+    this.SOURCE_BUTTON.addEventListener("click", () => {
+      if (this.watching) this.stopWatching();
+      else this.startWatching();
     });
-
-    // Lock buttons
-    let toggleLock = () => {
-      if (!this.hasData()) return;
-      this.locked = !this.locked;
-      if (this.locked) {
-        this.playing = false;
-        let selectedTime = window.selection.getSelectedTime();
-        if (selectedTime === null) selectedTime = 0;
-        this.lockedStartLog = selectedTime - (Number(this.VIDEO_TIMELINE_INPUT.value) - 1) / this.fps!;
-      }
-      this.updateButtons();
-    };
-    this.LOCK_BUTTON.addEventListener("click", () => toggleLock());
-    this.UNLOCK_BUTTON.addEventListener("click", () => toggleLock());
-
-    // Playback buttons
-    let togglePlayPause = () => {
-      if (this.locked || !this.hasData()) return;
-      this.playing = !this.playing;
-      if (this.playing) {
-        this.playStartFrame = Number(this.VIDEO_TIMELINE_INPUT.value);
-        this.playStartReal = new Date().getTime() / 1000;
-      }
-      this.updateButtons();
-    };
-    let changeFrame = (delta: number) => {
-      if (this.locked || !this.hasData() || this.playing) return;
-      this.VIDEO_TIMELINE_INPUT.value = (Number(this.VIDEO_TIMELINE_INPUT.value) + delta).toString();
-    };
-    let skipTime = (delta: number) => {
-      if (this.locked || !this.hasData()) return;
-      if (this.fps) {
-        this.VIDEO_TIMELINE_INPUT.value = (Number(this.VIDEO_TIMELINE_INPUT.value) + delta * this.fps).toString();
-        if (this.playing) {
-          this.playStartFrame = Number(this.VIDEO_TIMELINE_INPUT.value);
-          this.playStartReal = new Date().getTime() / 1000;
-        }
-      }
-    };
-    this.PLAY_BUTTON.addEventListener("click", () => togglePlayPause());
-    this.PAUSE_BUTTON.addEventListener("click", () => togglePlayPause());
-    this.VIDEO_TIMELINE_INPUT.addEventListener("input", () => {
-      if (this.playing) {
-        this.playStartFrame = Number(this.VIDEO_TIMELINE_INPUT.value);
-        this.playStartReal = new Date().getTime() / 1000;
-      }
-    });
-    this.FRAME_BACK_BUTTON.addEventListener("click", () => changeFrame(-1));
-    this.FRAME_FORWARD_BUTTON.addEventListener("click", () => changeFrame(1));
-    this.SKIP_BACK_BUTTON.addEventListener("click", () => skipTime(-5));
-    this.SKIP_FORWARD_BUTTON.addEventListener("click", () => skipTime(5));
+    this.LOCK_BUTTON.addEventListener("click", () => this.toggleLock());
+    this.UNLOCK_BUTTON.addEventListener("click", () => this.toggleLock());
     window.addEventListener(
       "keydown",
       (event) => {
         if (
-          root === null ||
           root.hidden ||
           event.target instanceof HTMLInputElement ||
           event.target instanceof HTMLTextAreaElement ||
@@ -130,113 +72,127 @@ export default class VideoController implements TabController {
           (window.platform === "darwin" ? event.metaKey : event.ctrlKey)
         )
           return;
-        switch (event.code) {
-          case "ArrowUp":
-          case "ArrowDown":
-            toggleLock();
-            break;
-          case "Slash":
-            togglePlayPause();
-            break;
-          case "Comma":
-            skipTime(-5);
-            break;
-          case "Period":
-            skipTime(5);
-            break;
-          case "ArrowLeft":
-            changeFrame(-1);
-            break;
-          case "ArrowRight":
-            changeFrame(1);
-            break;
-        }
+        if (event.code === "ArrowUp" || event.code === "ArrowDown") this.toggleLock();
       },
       { signal: this.events.signal }
     );
+    // Closing the window ends the session now instead of when mediamtx's ICE times out
+    window.addEventListener("pagehide", () => this.closeStream(), { signal: this.events.signal });
+    this.updateLock();
     this.updateButtons();
   }
 
-  /** Unlocked, the arrow keys step through the video's frames. */
-  capturesArrowKeys(): boolean {
-    return !this.locked;
+  dispose() {
+    this.events.abort();
+    if (this.visibilityTimer !== null) clearInterval(this.visibilityTimer);
+    this.visibilityTimer = null;
+    window.selection.setVideoTime(this.UUID, null);
+    this.closeStream();
   }
 
-  private hasData(): boolean {
-    return this.imgFolder !== null && this.fps !== null && this.totalFrames !== null && this.completedFrames !== null;
+  private startWatching() {
+    const url = carWhepUrl(window.getMurAddress());
+    if (url === null) {
+      this.statusDetail = "No video address for this MUR Telemetry connection";
+      this.updateButtons();
+      return;
+    }
+    this.watching = true;
+    this.visibilityTimer ??= setInterval(() => this.checkVisibility(), 1000);
+    this.hiddenSinceMs = null;
+    this.stream.open(url, this.renderer.attachVideo());
+    this.updateButtons();
+  }
+
+  private stopWatching() {
+    this.watching = false;
+    if (this.visibilityTimer !== null) clearInterval(this.visibilityTimer);
+    this.visibilityTimer = null;
+    this.closeStream();
+    this.updateButtons();
+  }
+
+  private closeStream() {
+    this.stream.close();
+    this.renderer.detachVideo();
+  }
+
+  /** Closes the session while the tab stays hidden, and reopens it when the tab shows again. */
+  private checkVisibility() {
+    if (!this.watching) return;
+    const visible = !document.hidden && this.renderer.container.checkVisibility();
+    if (visible) {
+      this.hiddenSinceMs = null;
+      if (!this.stream.isOpen()) this.startWatching();
+    } else {
+      this.hiddenSinceMs ??= performance.now();
+      if (this.stream.isOpen() && performance.now() - this.hiddenSinceMs > HIDDEN_CLOSE_MS) this.closeStream();
+    }
+  }
+
+  private onStreamState(state: CarVideoState, detail: string) {
+    this.statusDetail = detail;
+    if (state === "error" || state === "no-stream") console.warn("Car video:", detail);
+    this.updateButtons();
+  }
+
+  private toggleLock() {
+    this.locked = !this.locked;
+    this.updateLock();
+    this.updateButtons();
+  }
+
+  /** While locked, the frame on screen sets the live edge. */
+  private updateLock() {
+    window.selection.setVideoTime(this.UUID, this.locked ? () => this.shownFrameTime() : null);
+  }
+
+  /** The log time of the frame on screen, or null when no current frame (the live edge then applies). */
+  private shownFrameTime(): number | null {
+    const captureNs = this.stream.shownCaptureNs();
+    if (captureNs === null) return null;
+    return window.session.liveStatus?.secondsOfUnixNs?.(captureNs) ?? null;
   }
 
   private updateButtons() {
-    this.LOCK_BUTTON.disabled = !this.hasData();
-    this.UNLOCK_BUTTON.disabled = !this.hasData();
+    this.SOURCE_BUTTON.title = this.watching ? "Stop watching the car camera" : "Watch the car camera";
     this.LOCK_BUTTON.hidden = this.locked;
     this.UNLOCK_BUTTON.hidden = !this.locked;
-    this.PLAY_BUTTON.hidden = this.playing;
-    this.PAUSE_BUTTON.hidden = !this.playing;
-
-    let disableControls = this.locked || !this.hasData();
-    this.PLAY_BUTTON.disabled = disableControls;
-    this.PAUSE_BUTTON.disabled = disableControls;
-    this.FRAME_BACK_BUTTON.disabled = disableControls;
-    this.FRAME_FORWARD_BUTTON.disabled = disableControls;
-    this.SKIP_BACK_BUTTON.disabled = disableControls;
-    this.SKIP_FORWARD_BUTTON.disabled = disableControls;
-    this.VIDEO_TIMELINE_INPUT.disabled = disableControls;
+    this.LOCK_BUTTON.title = "Sync the dashboard's time to the video";
+    this.UNLOCK_BUTTON.title = "Stop syncing the dashboard's time to the video";
+    this.DISABLED_CONTROLS.forEach((control) => (control.disabled = true));
   }
 
-  processVideoData(data: VideoData) {
-    if (data.uuid !== this.UUID) return;
-
-    if ("fps" in data) {
-      // Set progress
-      this.imgFolder = data.imgFolder;
-      this.fps = data.fps;
-      this.totalFrames = data.totalFrames;
-      this.completedFrames = data.completedFrames;
-
-      if (this.totalFrames === null || this.completedFrames === null) return;
-      this.VIDEO_TIMELINE_PROGRESS.style.width = ((this.completedFrames / this.totalFrames) * 100).toString() + "%";
-      this.VIDEO_TIMELINE_INPUT.max = this.totalFrames.toString();
-    } else if (!("error" in data)) {
-      // Start to load new source, reset controls
-      this.locked = false;
-      this.playing = false;
-    }
-    this.updateButtons();
-  }
-
-  getCommand(): unknown {
-    if (this.hasData()) {
-      // Set time if locked
-      let renderTime = window.selection.getRenderTime();
-      if (this.locked && renderTime !== null) {
-        this.VIDEO_TIMELINE_INPUT.value = (Math.floor((renderTime - this.lockedStartLog) * this.fps!) + 1).toString();
-      }
-
-      // Set time if playing
-      if (this.playing) {
-        this.VIDEO_TIMELINE_INPUT.value = (
-          (new Date().getTime() / 1000 - this.playStartReal) * this.fps! +
-          this.playStartFrame
-        ).toString();
-      }
-
-      // Find filename
-      let frame = Number(this.VIDEO_TIMELINE_INPUT.value);
-      if (frame >= 1 && frame <= this.completedFrames!) {
-        let filename = frame.toString();
-        while (filename.length < 8) filename = "0" + filename;
-        return this.imgFolder + filename + ".jpg";
+  getCommand(): VideoRendererCommand {
+    let message = "";
+    if (!this.watching) {
+      message = "Select the video button to watch the car camera.";
+    } else {
+      switch (this.stream.getState()) {
+        case "connecting":
+          message = "Connecting to the car camera…";
+          break;
+        case "no-stream":
+        case "error":
+          message = this.statusDetail + " Retrying…";
+          break;
       }
     }
-    return "";
+    if (!this.watching && this.statusDetail) message = this.statusDetail;
+    return { message };
   }
 
   saveState(): unknown {
-    return null;
+    return { locked: this.locked };
   }
 
-  restoreState(state: unknown): void {}
+  restoreState(state: unknown): void {
+    if (typeof state === "object" && state !== null && typeof (state as any).locked === "boolean") {
+      this.locked = (state as any).locked;
+      this.updateLock();
+      this.updateButtons();
+    }
+  }
 
   refresh(): void {}
 

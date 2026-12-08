@@ -76,7 +76,10 @@ export const HUB_TABS: Record<TabType, HubTabEntry> = {
     })
   },
   [TabType.Video]: {
-    create: (controls, root) => ({ controller: new VideoController(controls), renderer: new VideoRenderer(root) })
+    create: (controls, root) => {
+      const renderer = new VideoRenderer(root);
+      return { controller: new VideoController(controls, renderer), renderer };
+    }
   },
   [TabType.Points]: {
     create: (controls, root) => ({ controller: new PointsController(controls), renderer: new PointsRenderer(root) })

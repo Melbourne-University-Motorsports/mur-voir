@@ -55,6 +55,12 @@ A layout saves the sidebar, each tab's type, title, controller state and rendere
 
 The live API types in `shared/mur/` are generated from a pinned mur-msgs schema. See `shared/mur/api/README.md`. The run archive behind File > Download Runs has its client in `shared/mur/archive.ts`, `shared/mur/archiveJob.ts` and `shared/mur/archiveView.ts`.
 
+## Car video
+
+The Video tab plays the car camera live. When the viewer selects the video button, the hub's Video renderer creates a `<video>` and `hub/video/CarVideoStream.ts` opens a WHEP session to mediamtx. The endpoint is `http://host:8889/video/car/whep` for a MUR address `http://host:8080`, or the page's origin plus `/video/car/whep` behind a proxy (`shared/video/whepUrl.ts`). The stream reconnects with backoff on a 404 (no stream) or ICE failure. When the viewer stops watching or the tab stays hidden for 30 s, the hub closes the session and removes the element. Closing a hidden session saves Azure egress. When the tab becomes visible again, the hub resumes a stopped session if the viewer still wants to watch.
+
+Every frame carries its capture time in an H.264 SEI message, on the clock that stamps CAN samples. An encoded-frame transform reads it (`RTCRtpScriptTransform` in `hub/video/frameStampWorker.ts`, or Chromium's `createEncodedStreams`) and `shared/video/FrameClock.ts` maps RTP timestamps to capture times. `requestVideoFrameCallback` names the frame on screen. While the tab's lock is on, `Selection.setVideoTime` makes that frame's time the live edge, so every tab shows data from the moment the video shows. With no frame for 2 s the live edge returns to the newest data. The window title shows how far the video is behind. The stream plays in the hub, so a popped-out Video tab shows only its status. The backend side is in Wireless-telem's `docs/video-livestream.md`.
+
 ## Importers
 
 `hub/dataSources/HistoricalDataSource.ts` uses the extension to pick a worker for MF4/MDF, CSV, JSONL, WPILOG/WPILOGXZ or candump (`.log`, `candumpWorker` in `hub/dataSources/can/`).
@@ -98,7 +104,7 @@ Both builds share the hub, sources, controllers and renderers. `shared/buildCons
 | First open  | Documentation, Line Graph, Track and laps | Track Day layout. `?layout=default` adds the layout unless all its tabs are open |
 | Served by   | Not served                                | `tools/lite-serve` (see [lite/README.md](../lite/README.md))                     |
 
-Most features need a change in both main files (#60 will move shared logic out). Lite uses `LITE_COMPATIBLE_TABS` to filter new-tab menus and keyboard shortcuts. Trackside is absent from those lists. Lite can still restore Trackside from a saved or bundled layout (#60).
+Most features need a change in both main files (#60 will move shared logic out). Lite filters new-tab menus and keyboard shortcuts by each tab descriptor's `lite` flag. Every tab in the New Tab menu, Video included, is in Lite's too.
 
 Build Electron with `npm run compile` and Lite with `npm run lite-build`. `rolldown.config.mjs` lists the bundle entry points.
 

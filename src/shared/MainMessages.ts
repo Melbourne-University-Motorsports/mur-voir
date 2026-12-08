@@ -120,12 +120,6 @@ export type HistoricalData =
   | { uuid: string; files: (Uint8Array | null)[]; error: string | null; csvSize?: number }
   | { uuid: string; csvRead: { id: number; data: Uint8Array } | { id: number; error: string } };
 
-/** Progress of a video the main process is decoding. */
-export type VideoData =
-  | { uuid: string }
-  | { uuid: string; error: true }
-  | { uuid: string; imgFolder: string; fps: number; totalFrames: number | null; completedFrames: number | null };
-
 // HUB
 
 /** Messages a renderer sends; renderers run in hubs and in pop-outs, so both maps carry these. */
@@ -177,7 +171,6 @@ export interface HubToMain extends RendererToMain {
   "prompt-export": { path: string | null; incompleteWarning: boolean };
   "write-export": { path: string; content: string | Uint8Array };
   "set-exporting": boolean;
-  "select-video": { uuid: string };
   "update-touch-bar-slider": number;
 }
 
@@ -223,7 +216,6 @@ export interface MainToHub {
   "edit-axis": AxisEdit;
   "clear-axis": string;
   "add-table-range": { controllerUUID: string; rendererUUID: string; range: [number, number] | null };
-  "video-data": VideoData;
   "start-export": undefined;
   "cancel-export": undefined;
   "prepare-export": { path: string; options: ExportOptions };

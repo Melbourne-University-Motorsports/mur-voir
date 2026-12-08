@@ -290,6 +290,10 @@ class MockSelection implements Selection {
     throw new Error("Method not implemented.");
   }
 
+  setVideoTime(): void {
+    throw new Error("Method not implemented.");
+  }
+
   getCurrentLiveTime(): number | null {
     throw new Error("Method not implemented.");
   }

@@ -44,7 +44,6 @@
     "@rollup/plugin-babel": "^6.0.4",
     "@rollup/plugin-typescript": "12.1.1",
     "@types/color-convert": "^2.0.3",
-    "@types/download": "^8.0.2",
     "@types/jsonfile": "^6.1.2",
     "@types/lzma-native": "^4.0.4",
     "@types/ws": "^8.18.2",
@@ -74,7 +73,6 @@
   },
   "dependencies": {
     "aedes": "^1.2.0",
-    "download": "^8.0.0",
     "jsonfile": "^6.1.0",
     "lzma-native": "^8.0.6",
     "mqtt": "^5.16.1",

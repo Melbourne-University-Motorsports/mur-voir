@@ -28,9 +28,18 @@ export default class SelectionImpl implements Selection {
   private playbackLooping = false;
   private liveConnected: boolean = false;
   private liveTimeSupplier: (() => number) | null = null;
+  private videoTime: { owner: string; supplier: () => number | null } | null = null;
 
   private now(): number {
     return new Date().getTime() / 1000;
+  }
+
+  /** The live edge: the live video's time while it drives time, never past the newest live data. */
+  private liveTime(): number | null {
+    if (this.liveTimeSupplier === null) return null;
+    const live = this.liveTimeSupplier();
+    const video = this.videoTime?.supplier() ?? null;
+    return video === null ? live : Math.min(video, live);
   }
 
   constructor() {
@@ -75,12 +84,7 @@ export default class SelectionImpl implements Selection {
 
         case "ArrowLeft":
         case "ArrowRight":
-          // Unlocked video uses arrow keys to navigate by frame
-          if (
-            window.tabs.selectedTabCapturesArrowKeys() ||
-            this.mode !== SelectionMode.Static ||
-            (window.platform === "darwin" ? event.metaKey : event.ctrlKey)
-          ) {
+          if (this.mode !== SelectionMode.Static || (window.platform === "darwin" ? event.metaKey : event.ctrlKey)) {
             return;
           }
 
@@ -128,8 +132,9 @@ export default class SelectionImpl implements Selection {
           this.setSelectedTime(time);
         }
         let maxTime = window.log.getTimestampRange()[1];
-        if (this.liveTimeSupplier !== null) {
-          maxTime = Math.max(maxTime, this.liveTimeSupplier());
+        const liveTime = this.liveTime();
+        if (liveTime !== null) {
+          maxTime = Math.max(maxTime, liveTime);
         }
         if (time > maxTime) {
           if (this.liveConnected) {
@@ -143,8 +148,7 @@ export default class SelectionImpl implements Selection {
           return Math.max(time, window.log.getTimestampRange()[0]);
         }
       case SelectionMode.Locked:
-        if (this.liveTimeSupplier === null) return 0;
-        return this.liveTimeSupplier();
+        return this.liveTime() ?? 0;
     }
   }
 
@@ -190,8 +194,9 @@ export default class SelectionImpl implements Selection {
         break;
       case SelectionMode.Static:
         let maxTime = window.log.getTimestampRange()[1];
-        if (this.liveTimeSupplier !== null) {
-          maxTime = Math.max(maxTime, this.liveTimeSupplier());
+        const liveTime = this.liveTime();
+        if (liveTime !== null) {
+          maxTime = Math.max(maxTime, liveTime);
         }
         if (this.staticTime < maxTime) {
           this.setMode(SelectionMode.Playback);
@@ -298,13 +303,17 @@ export default class SelectionImpl implements Selection {
     this.applyTimelineScroll(0, 0, 0);
   }
 
-  /** Returns the latest live timestamp if available. */
-  getCurrentLiveTime(): number | null {
-    if (this.liveTimeSupplier === null) {
-      return null;
-    } else {
-      return this.liveTimeSupplier();
+  setVideoTime(owner: string, supplier: (() => number | null) | null) {
+    if (supplier !== null) {
+      this.videoTime = { owner, supplier };
+    } else if (this.videoTime?.owner === owner) {
+      this.videoTime = null;
     }
+  }
+
+  /** Returns the live edge if live: the latest live timestamp, or the live video's time while it drives time. */
+  getCurrentLiveTime(): number | null {
+    return this.liveTime();
   }
 
   /** Returns the time that should be displayed, for views that can only display a single sample. */

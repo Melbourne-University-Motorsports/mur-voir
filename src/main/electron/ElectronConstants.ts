@@ -19,8 +19,6 @@ export const STATE_FILENAME = path.join(
 );
 export const TYPE_MEMORY_FILENAME = path.join(app.getPath("userData"), "type-memory.json");
 export const RECENT_UNITS_FILENAME = path.join(app.getPath("userData"), "recent-units.json");
-export const VIDEO_CACHE = path.join(app.getPath("temp"), "mur-voir-video-cache");
-export const VIDEO_CACHE_FALLBACK = path.join(app.getPath("userData"), "video-cache");
 export const WINDOW_ICON = process.platform === "darwin" ? undefined : path.join(__dirname, "../icons/window-icon.png");
 export const HUB_DEFAULT_WIDTH = 1100;
 export const HUB_DEFAULT_HEIGHT = 650;

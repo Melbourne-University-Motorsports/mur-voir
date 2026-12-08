@@ -5,32 +5,50 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { inlineStatus } from "../RenderGuard";
 import TabRenderer from "./TabRenderer";
 
-export default class VideoRenderer implements TabRenderer {
-  private IMAGE: HTMLImageElement;
+export type VideoRendererCommand = { message: string };
 
-  private aspectRatio: number | null = null;
+/** Shows the car camera in the hub and renders status text in both windows. */
+export default class VideoRenderer implements TabRenderer {
+  private ROOT: HTMLElement;
+  readonly container: HTMLElement;
+  private video: HTMLVideoElement | null = null;
 
   constructor(root: HTMLElement) {
-    this.IMAGE = root.getElementsByTagName("img")[0] as HTMLImageElement;
+    this.ROOT = root;
+    this.container = root.getElementsByClassName("video-container")[0] as HTMLElement;
+  }
+
+  attachVideo(): HTMLVideoElement {
+    if (this.video === null) {
+      const video = document.createElement("video");
+      video.muted = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      this.container.appendChild(video);
+      this.video = video;
+    }
+    return this.video;
+  }
+
+  detachVideo(): void {
+    if (this.video === null) return;
+    this.video.srcObject = null;
+    this.video.remove();
+    this.video = null;
   }
 
   getAspectRatio(): number | null {
-    return this.aspectRatio;
+    if (this.video === null) return null;
+    const { videoWidth: width, videoHeight: height } = this.video;
+    return width > 0 && height > 0 ? width / height : null;
   }
 
   render(command: unknown): void {
-    if (typeof command !== "string") return;
-    this.IMAGE.hidden = command === "";
-    this.IMAGE.src = command;
-    let width = this.IMAGE.naturalWidth;
-    let height = this.IMAGE.naturalHeight;
-    if (width > 0 && height > 0) {
-      this.aspectRatio = width / height;
-    } else {
-      this.aspectRatio = null;
-    }
+    const message = (command as VideoRendererCommand | null)?.message;
+    inlineStatus(this.ROOT, typeof message === "string" ? message : "");
   }
 
   saveState(): unknown {

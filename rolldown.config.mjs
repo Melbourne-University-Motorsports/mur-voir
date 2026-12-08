@@ -117,7 +117,8 @@ export default () => {
         "hub/dataSources/csv/csvWorker.ts",
         "hub/dataSources/can/candumpWorker.ts",
         "hub/dataSources/mf4/mf4Worker.ts",
-        "hub/dataSources/jsonl/jsonlWorker.ts"
+        "hub/dataSources/jsonl/jsonlWorker.ts",
+        "hub/video/frameStampWorker.ts"
       ],
       false
     )

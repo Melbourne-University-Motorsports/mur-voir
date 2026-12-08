@@ -976,6 +976,10 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     };
   }
 
+  secondsOfUnixNs(ns: bigint): number | null {
+    return this.timeBase.secondsOf(ns);
+  }
+
   getTraceCoverage(key: string) {
     if (this.runStart === null) return null;
     const path = keyToPath(key, (candidate) => this.descriptors.has(candidate));

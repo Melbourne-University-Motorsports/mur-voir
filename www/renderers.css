@@ -660,7 +660,7 @@ div.video-container {
   overflow: hidden;
 }
 
-div.video-container img {
+div.video-container video {
   width: 100%;
   height: 100%;
   object-fit: contain;

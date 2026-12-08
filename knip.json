@@ -10,6 +10,7 @@
     "src/hub/exportWorker.ts",
     "src/hub/dataSources/**/*Worker.ts",
     "src/main/lite/{xzWorker,archiveCsvWorker}.ts",
+    "src/hub/video/frameStampWorker.ts",
     "test/**/*.test.ts",
     "tools/*.mjs",
     "tools/{lite-serve,mqtt-mock,radio-bridge}/*.{mjs,ts}",
@@ -20,7 +21,7 @@
     "{installElectron,getLicenses,wasmCompile}.mjs"
   ],
   "project": ["src/**/*.ts", "test/**/*.ts", "tools/**/*.{ts,mjs}", "icons/**/*.{js,mjs}", "*.mjs"],
-  "ignoreBinaries": ["emcc", "ffmpeg", "openssl"],
+  "ignoreBinaries": ["emcc", "openssl"],
   "ignoreDependencies": ["@babel/preset-env", "@electron/get"],
   "ignoreIssues": {
     "src/hub/dataSources/ImporterUtil.ts": ["exports"],
