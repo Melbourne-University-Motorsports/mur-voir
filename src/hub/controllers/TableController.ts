@@ -115,7 +115,8 @@ export default class TableController implements TabController {
         // Start drag
         let itemRect = element.getBoundingClientRect();
         window.startDrag(event.clientX, event.clientY, event.clientX - itemRect.left, event.clientY - itemRect.top, {
-          tableIndex: index - 1
+          tableIndex: index - 1,
+          tableUUID: this.UUID
         });
       }
     });
@@ -135,7 +136,7 @@ export default class TableController implements TabController {
   private handleDrag(dragData: any) {
     if (this.ROOT.hidden) return;
     const isField = "fields" in dragData.data;
-    const isColumn = "tableIndex" in dragData.data;
+    const isColumn = "tableIndex" in dragData.data && dragData.data.tableUUID === this.UUID;
     if (!isField && !isColumn) return;
 
     // Remove empty fields
@@ -150,7 +151,13 @@ export default class TableController implements TabController {
     let tableBox = this.TABLE_CONTAINER.getBoundingClientRect();
     let selected: number | null = null;
     let selectedX: number | null = null;
-    if (dragData.y > tableBox.y) {
+    // Several tables can be on screen, so only the one under the cursor takes the drop
+    if (
+      dragData.x >= tableBox.left &&
+      dragData.x <= tableBox.right &&
+      dragData.y > tableBox.top &&
+      dragData.y <= tableBox.bottom
+    ) {
       for (let i = 0; i < this.HEADER.childElementCount; i++) {
         let targetX = 0;
         if (i === 0 && this.fields.length > 0) {
