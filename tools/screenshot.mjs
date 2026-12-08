@@ -36,9 +36,9 @@ const HELP = `Usage: npm run screenshot -- [options]
                        A returned value prints as [eval] <json>
   --wait <ms>          settle time before each capture (default 1500)
   --satellites         also capture satellite windows
-  --menu <label>       click the application menu item starting with this label, e.g. Settings
+  --menu <label>       click the application menu item starting with this label, e.g. Show Preferences
   --window <page>      also capture each popup window showing this page, e.g. download.html
-                       (open it first, e.g. --eval "window.sendMainMessage('open-download-runs')")
+                       (open it first, e.g. --eval "window.sendHubMessage('open-download-runs')")
   --window-eval <js>   run JavaScript in those popup windows before capturing (may await); repeatable
   --user-data <dir>    reuse a prefs and state folder instead of a fresh one
   --no-build           skip "npm run compile" (only when bundles/ is current)

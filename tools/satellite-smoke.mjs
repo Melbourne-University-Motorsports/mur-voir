@@ -69,8 +69,7 @@ test("hubs restored with the same tab UUID publish independent satellite revisio
       baseRevision,
       patch: { tiles: [[0, tile(text)]] }
     });
-    const send = (hub, message) =>
-      hub.evaluate((update) => window.sendMainMessage("update-satellite", update), message);
+    const send = (hub, message) => hub.evaluate((update) => window.sendHubMessage("update-satellite", update), message);
     const expectValue = (satellite, value) =>
       satellite.waitForFunction(
         (value) => document.querySelector(".trackside-tile .trackside-reading span")?.textContent === value,

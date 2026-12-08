@@ -5,6 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { VideoData } from "../../shared/MainMessages";
 import { createUUID } from "../../shared/util";
 import TabController from "./TabController";
 
@@ -63,7 +64,7 @@ export default class VideoController implements TabController {
 
     // Source selection
     this.LOCAL_SOURCE.addEventListener("click", () => {
-      window.sendMainMessage("select-video", { uuid: this.UUID });
+      window.sendHubMessage("select-video", { uuid: this.UUID });
     });
 
     // Lock buttons
@@ -183,7 +184,7 @@ export default class VideoController implements TabController {
     this.VIDEO_TIMELINE_INPUT.disabled = disableControls;
   }
 
-  processVideoData(data: any) {
+  processVideoData(data: VideoData) {
     if (data.uuid !== this.UUID) return;
 
     if ("fps" in data) {

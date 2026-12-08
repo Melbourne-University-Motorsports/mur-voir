@@ -8,11 +8,12 @@
 import { CONNECT_GRACE_MS, LiveLink, liveLink } from "../shared/ConnectionStatus";
 import { getDefaultLayout, isLayoutOpen } from "../shared/DefaultLayouts";
 import { HubState } from "../shared/HubState";
-import NamedMessage from "../shared/NamedMessage";
+import { MainToHub } from "../shared/MainMessages";
+import { NamedMessage } from "../shared/NamedMessage";
 import Preferences from "../shared/Preferences";
 import { RenderGuard } from "../shared/RenderGuard";
 import Selection, { SelectionMode } from "../shared/Selection";
-import { SourceListItemState, SourceListTypeMemory } from "../shared/SourceListConfig";
+import { SourceListTypeMemory } from "../shared/SourceListConfig";
 import { IS_LITE } from "../shared/buildConstants";
 import { setHidden, setText } from "../shared/domWrite";
 import Log from "../shared/log/Log";
@@ -76,7 +77,6 @@ declare global {
     requestStateSave(): void;
 
     messagePort: MessagePort | null;
-    sendMainMessage: (name: string, data?: any) => void;
     startDrag: (x: number, y: number, offsetX: number, offsetY: number, data: any) => void;
 
     // Provided by preload script
@@ -310,7 +310,7 @@ function updateFancyWindow() {
 function setExporting(exporting: boolean) {
   if (exporting !== isExporting) {
     isExporting = exporting;
-    window.sendMainMessage("set-exporting", exporting);
+    window.sendHubMessage("set-exporting", exporting);
   }
 }
 
@@ -341,7 +341,7 @@ const saveChangedState = () => {
   const serialized = JSON.stringify(state);
   if (serialized === lastSavedState) return;
   lastSavedState = serialized;
-  window.sendMainMessage("save-state", state);
+  window.sendHubMessage("save-state", state);
 };
 afterFrames(saveChangedState, STATE_SAVE_PERIOD_MS, QUIET_SAVE_PERIOD_MS);
 let pendingStateSave: ReturnType<typeof setTimeout> | null = null;
@@ -359,7 +359,7 @@ afterFrames(
     const serialized = JSON.stringify(window.typeMemory);
     if (serialized === lastSavedTypeMemory) return;
     lastSavedTypeMemory = serialized;
-    window.sendMainMessage("save-type-memory", window.typeMemory);
+    window.sendHubMessage("save-type-memory", window.typeMemory);
   },
   TYPE_MEMORY_SAVE_PERIOD_MS,
   QUIET_SAVE_PERIOD_MS
@@ -564,7 +564,7 @@ function startHistorical(path: string, clear = true, merge = false) {
           if (source.getCustomError() !== null) {
             message = source.getCustomError()!;
           }
-          window.sendMainMessage("error", {
+          window.sendHubMessage("error", {
             title: "Failed to open log",
             content: message
           });
@@ -609,7 +609,7 @@ function connectLive(sourceId: string, address: string) {
   if (!window.preferences) return;
   window.preferences.liveMode = sourceId;
   sessionAddresses.set(sourceId, address);
-  window.sendMainMessage("update-preferences", { liveMode: sourceId });
+  window.sendHubMessage("update-preferences", { liveMode: sourceId });
   startLive({ sourceId: sourceId, address: address });
   reportViewSource();
 }
@@ -717,7 +717,7 @@ document.addEventListener("drop", (event) => {
   event.stopPropagation();
 
   if (IS_LITE) {
-    if (event.dataTransfer?.files.length) window.sendMainMessage("show-open-log");
+    if (event.dataTransfer?.files.length) window.sendHubMessage("show-open-log");
     return;
   }
   if (event.dataTransfer) {
@@ -726,31 +726,29 @@ document.addEventListener("drop", (event) => {
       files.push(window.electron.getFilePath(file));
     }
     if (files.length > 0) {
-      window.sendMainMessage("open-files-request", { files: files });
+      window.sendHubMessage("open-files-request", { files: files });
     }
   }
 });
 
 // MAIN MESSAGE HANDLING
 
-window.sendMainMessage = (name: string, data?: any) => {
-  if (window.messagePort !== null) {
-    let message: NamedMessage = { name: name, data: data };
-    window.messagePort.postMessage(message);
-  }
+window.sendHubMessage = (name: string, data?: unknown) => {
+  window.messagePort?.postMessage({ name, data });
 };
+// The renderers the hub shares with pop-outs send through this
+window.sendMainMessage = window.sendHubMessage;
 
 window.addEventListener("message", (event) => {
   if (event.data === "port") {
     window.messagePort = event.ports[0];
     window.messagePort.onmessage = (event) => {
-      let message: NamedMessage = event.data;
-      handleMainMessage(message);
+      handleMainMessage(event.data as NamedMessage<MainToHub>);
       wakeFrames();
     };
 
     // Share the registered live sources for the main process menus
-    window.sendMainMessage("set-live-sources", getLiveSourceInfo(IS_LITE));
+    window.sendHubMessage("set-live-sources", getLiveSourceInfo(IS_LITE));
   }
 });
 
@@ -775,13 +773,13 @@ function reportViewSource() {
   const key = JSON.stringify(viewSource);
   if (key === reportedViewSource || window.messagePort === null) return;
   reportedViewSource = key;
-  window.sendMainMessage("set-view-source", viewSource);
+  window.sendHubMessage("set-view-source", viewSource);
   COPY_RUN_LINK.hidden = openRun === null;
 }
 // Most changes report straight away; the interval catches the rest (e.g. a live connection dropping).
 afterFrames(reportViewSource, 250, 1000);
 COPY_RUN_LINK.addEventListener("click", () => {
-  if (openRun !== null) window.sendMainMessage("copy-run-link", openRun);
+  if (openRun !== null) window.sendHubMessage("copy-run-link", openRun);
 });
 
 // Update touch bar slider position, only when it moves
@@ -801,22 +799,22 @@ afterFrames(() => {
     // The slider is a few hundred points wide, so finer changes are invisible
     if (lastTouchBarPercent !== null && Math.abs(timePercent - lastTouchBarPercent) < 0.002) return;
     lastTouchBarPercent = timePercent;
-    window.sendMainMessage("update-touch-bar-slider", timePercent);
+    window.sendHubMessage("update-touch-bar-slider", timePercent);
   }
 }, 100);
 
-async function handleMainMessage(message: NamedMessage) {
+async function handleMainMessage(message: NamedMessage<MainToHub>) {
   switch (message.name) {
     case "show-when-ready":
       canSaveState = true;
       // Wait for DOM updates to finish
       window.requestAnimationFrame(() => {
-        window.sendMainMessage("show");
+        window.sendHubMessage("show");
       });
       break;
 
     case "export-layout":
-      window.sendMainMessage("export-layout", IS_LITE ? { id: message.data, state: saveState() } : saveState());
+      window.sendHubMessage("export-layout", { id: message.data, state: saveState() });
       break;
 
     case "restore-state":
@@ -827,8 +825,7 @@ async function handleMainMessage(message: NamedMessage) {
     case "add-default-layout": {
       // Adds a bundled layout's tabs after the open ones. The menu sends the id and always adds;
       // Lite's ?layout= link sends { id, ifMissing: true } so a bookmarked link doesn't pile up copies.
-      const request: { id: string; ifMissing?: boolean } =
-        typeof message.data === "string" ? { id: message.data } : message.data;
+      const request = typeof message.data === "string" ? { id: message.data } : message.data;
       const layout = getDefaultLayout(request.id);
       if (layout === undefined) break;
       if (request.ifMissing && isLayoutOpen(layout, window.tabs.saveState().tabs)) break;
@@ -883,17 +880,15 @@ async function handleMainMessage(message: NamedMessage) {
       window.tabs.setActiveSatellites(message.data);
       break;
 
-    case "call-selection-setter":
-      let uuid: string = message.data.uuid;
-      let name: string = message.data.name;
-      let args: any[] = message.data.args;
-      if (window.tabs.isValidUUID(uuid)) {
-        switch (name) {
+    case "call-selection-setter": {
+      const call = message.data;
+      if (window.tabs.isValidUUID(call.uuid)) {
+        switch (call.name) {
           case "setHoveredTime":
-            window.selection.setHoveredTime(args[0]);
+            window.selection.setHoveredTime(call.args[0]);
             break;
           case "setSelectedTime":
-            window.selection.setSelectedTime(args[0]);
+            window.selection.setSelectedTime(call.args[0]);
             break;
           case "goIdle":
             window.selection.goIdle();
@@ -917,19 +912,24 @@ async function handleMainMessage(message: NamedMessage) {
             window.selection.toggleLock();
             break;
           case "stepCycle":
-            window.selection.stepCycle(args[0]);
+            window.selection.stepCycle(call.args[0]);
             break;
           case "setGrabZoomRange":
-            window.selection.setGrabZoomRange(args[0]);
+            window.selection.setGrabZoomRange(call.args[0]);
             break;
           case "finishGrabZoom":
             window.selection.finishGrabZoom();
             break;
           case "applyTimelineScroll":
-            window.selection.applyTimelineScroll(args[0], args[1], args[2]);
+            window.selection.applyTimelineScroll(call.args[0], call.args[1], call.args[2]);
             break;
         }
       }
+      break;
+    }
+
+    case "sector-zoom":
+      // Line graph controllers listen on the port for their own UUID
       break;
 
     case "historical-data":
@@ -938,22 +938,17 @@ async function handleMainMessage(message: NamedMessage) {
       });
       break;
 
-    case "live-data":
-      (liveSource ?? liveConnection?.source)?.handleMainMessage(message.data);
-      break;
-
-    case "open-files":
+    case "open-files": {
       if (isMobileLayout()) closeMobileDrawers();
-      let files: string[] = message.data.files;
-      let merge: boolean = message.data.merge;
+      const { files, merge } = message.data;
 
       if (isExporting) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot open file" + (files.length !== 1 ? "s" : ""),
           content: "Please wait for the export to finish, then try again."
         });
       } else if (merge && (liveActive || historicalSources.length === 0)) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot insert file" + (files.length !== 1 ? "s" : ""),
           content: 'No log files are currently loaded. Choose "Open Log(s)" to load new files.'
         });
@@ -973,6 +968,7 @@ async function handleMainMessage(message: NamedMessage) {
         reportViewSource();
       }
       break;
+    }
 
     case "run-link-copied": {
       // Like the other title bar icons: a check for a moment, and the outcome in the tooltip.
@@ -989,7 +985,7 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "show-connect-dialog":
       if (isExporting) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot connect",
           content: "Please wait for the export to finish, then try again."
         });
@@ -1001,7 +997,7 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "start-live":
       if (isExporting) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot connect",
           content: "Please wait for the export to finish, then try again."
         });
@@ -1062,8 +1058,7 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "source-list-type-response":
       {
-        let uuid: string = message.data.uuid;
-        let state: SourceListItemState = message.data.state;
+        const { uuid, state } = message.data;
         if (uuid in SourceList.typePromptCallbacks) {
           SourceList.typePromptCallbacks[uuid](state);
         }
@@ -1072,7 +1067,7 @@ async function handleMainMessage(message: NamedMessage) {
 
     case "source-list-clear-response":
       {
-        let uuid: string = message.data.uuid;
+        const uuid = message.data.uuid;
         if (uuid in SourceList.clearPromptCallbacks) {
           SourceList.clearPromptCallbacks[uuid]();
         }
@@ -1104,32 +1099,33 @@ async function handleMainMessage(message: NamedMessage) {
       window.tabs.processVideoData(message.data);
       break;
 
-    case "start-export":
+    case "start-export": {
       let logPath = historicalSources.length > 0 ? historicalSources[0].path : null;
       if (isExporting) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot export data",
           content: "Please wait for the previous export to finish, then try again."
         });
       } else if (logPath === null && !liveConnected) {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Cannot export data",
           content: "Please open a log file or connect to a live source, then try again."
         });
       } else {
         setExporting(true);
-        window.sendMainMessage("prompt-export", {
+        window.sendHubMessage("prompt-export", {
           path: logPath,
           incompleteWarning: liveConnected
         });
       }
       break;
+    }
 
     case "cancel-export":
       setExporting(false);
       break;
 
-    case "prepare-export":
+    case "prepare-export": {
       // Start mock progress
       let mockProgress = 0;
       let mockProgressStart = new Date().getTime();
@@ -1154,12 +1150,12 @@ async function handleMainMessage(message: NamedMessage) {
             setLoading(scaleValue(progress, [0, 1], [mockProgress, 1]));
           }
         );
-        window.sendMainMessage("write-export", {
+        window.sendHubMessage("write-export", {
           path: message.data.path,
           content: content
         });
       } catch {
-        window.sendMainMessage("error", {
+        window.sendHubMessage("error", {
           title: "Failed to export data",
           content: "There was a problem while converting to the export format. Please try again."
         });
@@ -1168,12 +1164,13 @@ async function handleMainMessage(message: NamedMessage) {
         setExporting(false);
       }
       break;
+    }
 
     case "finish-export":
       setLoading(null);
       break;
 
-    case "update-touch-bar-slider":
+    case "update-touch-bar-slider": {
       let range = window.log.getTimestampRange();
       let liveTime = window.selection.getCurrentLiveTime();
       if (liveTime !== null) {
@@ -1181,9 +1178,12 @@ async function handleMainMessage(message: NamedMessage) {
       }
       window.selection.setSelectedTime(scaleValue(message.data, [0, 1], range));
       break;
+    }
 
-    default:
-      console.warn("Unknown message from main process", message);
+    default: {
+      const unknown: never = message;
+      console.warn("Unknown message from main process", unknown);
       break;
+    }
   }
 }

@@ -5,6 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { HistoricalData } from "../../shared/MainMessages";
 import Log from "../../shared/log/Log";
 import LogField from "../../shared/log/LogField";
 import {
@@ -79,7 +80,7 @@ export class HistoricalDataSource {
         });
       }, 0);
     } else {
-      window.sendMainMessage("historical-start-raw", {
+      window.sendHubMessage("historical-start-raw", {
         uuid: this.UUID,
         data: data,
         extension: extension
@@ -128,7 +129,7 @@ export class HistoricalDataSource {
 
     // Post message to start reading
     this.setStatus(HistoricalDataSourceStatus.Reading);
-    window.sendMainMessage("historical-start", { uuid: this.UUID, path: this.path });
+    window.sendHubMessage("historical-start", { uuid: this.UUID, path: this.path });
 
     // Update field request periodically
     this.fieldRequestInterval = window.setInterval(() => this.updateFieldRequest(), 50);
@@ -175,17 +176,15 @@ export class HistoricalDataSource {
   }
 
   /** Processes a message from the main process. */
-  handleMainMessage(message: any) {
+  handleMainMessage(message: HistoricalData) {
     if (message.uuid !== this.UUID) {
       this.childSources.forEach((child) => child.handleMainMessage(message));
       return;
     }
 
-    if (message.csvRead) {
-      this.worker?.postMessage(
-        { type: "csvRead", ...message.csvRead },
-        message.csvRead.data ? [message.csvRead.data.buffer] : []
-      );
+    if ("csvRead" in message) {
+      const read = message.csvRead;
+      this.worker?.postMessage({ type: "csvRead", ...read }, "data" in read ? [read.data.buffer] : []);
       return;
     }
     if (this.status !== HistoricalDataSourceStatus.Reading) return;
@@ -228,7 +227,7 @@ export class HistoricalDataSource {
     // Process response
     this.worker.onmessage = (event) => {
       if (event.data.type === "csvRead") {
-        window.sendMainMessage("historical-csv-read", { uuid: this.UUID, ...event.data });
+        window.sendHubMessage("historical-csv-read", { uuid: this.UUID, ...event.data });
         return;
       }
       let message = event.data as HistoricalDataSource_WorkerResponse;
@@ -457,7 +456,7 @@ export class HistoricalDataSource {
     if (status !== this.status && this.status !== HistoricalDataSourceStatus.Stopped) {
       this.status = status;
       if (this.status === HistoricalDataSourceStatus.Stopped || this.status === HistoricalDataSourceStatus.Error) {
-        window.sendMainMessage("historical-csv-close", { uuid: this.UUID });
+        window.sendHubMessage("historical-csv-close", { uuid: this.UUID });
         this.worker?.terminate();
         this.mockProgressActive = false;
         if (this.fieldRequestInterval !== null) window.clearInterval(this.fieldRequestInterval);

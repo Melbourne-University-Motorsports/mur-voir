@@ -5,7 +5,6 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { hex } from "color-convert";
 import {
   app,
   BrowserWindow,
@@ -33,14 +32,20 @@ import os from "os";
 import path from "path";
 import { Readable } from "stream";
 import ButtonRect from "../../shared/ButtonRect";
-import { ensureThemeContrast } from "../../shared/Colors";
-import { DEFAULT_LAYOUTS } from "../../shared/DefaultLayouts";
 import ExportOptions from "../../shared/ExportOptions";
-import LineGraphFilter from "../../shared/LineGraphFilter";
+import { HubState } from "../../shared/HubState";
 import { LiveSourceInfo } from "../../shared/LiveSourceInfo";
-import NamedMessage from "../../shared/NamedMessage";
+import {
+  HubToMain,
+  MainToHub,
+  MainToSatellite,
+  MainToSourceListHelp,
+  SatelliteRender,
+  SatelliteToMain
+} from "../../shared/MainMessages";
+import { MessageData, NamedMessage } from "../../shared/NamedMessage";
 import Preferences, { DEFAULT_PREFS, mergePreferences } from "../../shared/Preferences";
-import { SourceListConfig, SourceListItemState, SourceListTypeMemory } from "../../shared/SourceListConfig";
+import { SourceListConfig } from "../../shared/SourceListConfig";
 import TabType, {
   getAllTabTypes,
   getNewTabDescriptors,
@@ -52,21 +57,39 @@ import { BUILD_DATE, COPYRIGHT } from "../../shared/buildConstants";
 import type { TracksideRendererCommand } from "../../shared/renderers/TracksideRenderer";
 import { Units } from "../../shared/units";
 import { createUUID, formatDate } from "../../shared/util";
-import { GITHUB_REPOSITORY } from "../github";
+import { MainHost } from "../common/MainHost";
+import { AppCommand, appMenu, AppMenuSection, selectedLiveSourceId } from "../common/appMenu";
+import {
+  LayoutFile,
+  LayoutHub,
+  LayoutSatellite,
+  mergeLayoutFiles,
+  parseLayoutFile,
+  satelliteHubIndex,
+  startHub
+} from "../common/layouts";
+import {
+  showAxisMenu,
+  showPlaybackOptions,
+  showRenameTabMenu,
+  showSourceListClearMenu,
+  showSourceListTypeMenu
+} from "../common/menus";
+import { readPreferences, readTypeMemory, saveTypeMemory, updatePreferences } from "../common/store";
 import {
   APP_VERSION,
   HUB_DEFAULT_HEIGHT,
   HUB_DEFAULT_WIDTH,
   PREFS_FILENAME,
-  RECENT_UNITS_FILENAME,
   SATELLITE_DEFAULT_HEIGHT,
   SATELLITE_DEFAULT_WIDTH,
-  TYPE_MEMORY_FILENAME,
   WINDOW_ICON
 } from "./ElectronConstants";
-import StateTracker, { ApplicationState, SatelliteWindowState, WindowState } from "./StateTracker";
+import StateTracker, { SatelliteWindowState, WindowState } from "./StateTracker";
 import { VideoProcessor } from "./VideoProcessor";
 import { DownloadRuns } from "./downloadRuns";
+import { electronMenuTemplate, popupElectronMenu } from "./electronMenus";
+import { electronStore } from "./electronStore";
 import { readCandumpExtras } from "./importerFiles";
 
 // Dynamically load lzma-native to handle platforms without prebuilt binaries
@@ -87,31 +110,23 @@ let hubWindows: BrowserWindow[] = []; // Ordered by last focus time (recent firs
 let prefsWindow: BrowserWindow | null = null;
 let licensesWindow: BrowserWindow | null = null;
 const satelliteWindows = new Set<BrowserWindow>();
-type SatelliteRender = { command: unknown; title: string; revision?: string };
 type SatelliteTab = { windows: Set<BrowserWindow>; latest?: SatelliteRender };
 const satelliteTabs = new WeakMap<BrowserWindow, Map<string, SatelliteTab>>();
 let windowPorts: { [id: number]: MessagePortMain } = {};
 let hubTouchBarSliders: { [id: number]: TouchBarSlider } = {};
 let hubExportingIds: Set<number> = new Set();
-let menuTemplate: (Electron.MenuItemConstructorOptions | Electron.MenuItem)[] | null = null;
 
 let stateTracker = new StateTracker();
 let firstOpenPath: string | null = null; // Cache path to open immediately
 
 // Live sources (from LiveSourceRegistry, reported by the hub)
 let liveSources: LiveSourceInfo[] = [];
-const downloadRuns = new DownloadRuns((window, name, data) => sendMessage(window, name, data));
+const downloadRuns = new DownloadRuns((window, name, ...data) => sendMessage(window, name, ...data));
 
 // WINDOW MESSAGE HANDLING
 
-/**
- * Sends a message to a single window.
- * @param window The window target
- * @param name The name of the message
- * @param data Arbitrary data to include
- * @returns Whether the operation was successful
- */
-function sendMessage(window: BrowserWindow, name: string, data?: any): boolean {
+/** Posts a message to a window's port. Returns whether that worked. */
+function postToWindow(window: BrowserWindow, name: string, data: unknown): boolean {
   try {
     windowPorts[window.id].postMessage({ name: name, data: data });
   } catch (e) {
@@ -119,6 +134,33 @@ function sendMessage(window: BrowserWindow, name: string, data?: any): boolean {
     return false;
   }
   return true;
+}
+
+/** Sends a message to a hub window. Returns whether that worked. */
+function sendMessage<K extends keyof MainToHub & string>(
+  window: BrowserWindow,
+  name: K,
+  ...data: MessageData<MainToHub, K>
+): boolean {
+  return postToWindow(window, name, data[0]);
+}
+
+/** Sends a message to a pop-out window. Returns whether that worked. */
+function sendToSatellite<K extends keyof MainToSatellite & string>(
+  window: BrowserWindow,
+  name: K,
+  ...data: MessageData<MainToSatellite, K>
+): boolean {
+  return postToWindow(window, name, data[0]);
+}
+
+/** Sends a message to a source list help window. */
+function sendToHelp<K extends keyof MainToSourceListHelp & string>(
+  window: BrowserWindow,
+  name: K,
+  ...data: MessageData<MainToSourceListHelp, K>
+) {
+  postToWindow(window, name, data[0]);
 }
 
 /**
@@ -152,20 +194,10 @@ function sendAllPreferences() {
     }
   });
   satelliteWindows.forEach((satellite) => {
-    if (!satellite.isDestroyed()) sendMessage(satellite, "set-preferences", data);
+    if (!satellite.isDestroyed()) sendToSatellite(satellite, "set-preferences", data);
   });
-  if (menuTemplate !== null) {
-    const selectedLiveSource = getSelectedLiveSourceId(data);
-    liveSources.forEach((source) => {
-      const item = findMenuTemplateItem(menuTemplate!, "live-source-" + source.id);
-      if (item !== undefined) item.checked = source.id === selectedLiveSource;
-    });
-    let menu = Menu.buildFromTemplate(menuTemplate);
-    Menu.setApplicationMenu(menu);
-    BrowserWindow.getAllWindows().forEach((w) => {
-      if (!hubWindows.includes(w)) w.setMenu(null);
-    });
-  }
+  // The menu shows the selected live source
+  if (Menu.getApplicationMenu() !== null) setupMenu();
 }
 
 const deliveredSatelliteRevisions = new WeakMap<BrowserWindow, string>();
@@ -177,7 +209,7 @@ function replaySatelliteRender(satellite: BrowserWindow, tab: SatelliteTab) {
     !satellite.isDestroyed() &&
     satellite.isVisible() &&
     (latest.revision === undefined || deliveredSatelliteRevisions.get(satellite) !== latest.revision) &&
-    sendMessage(satellite, "render", latest) &&
+    sendToSatellite(satellite, "render", latest) &&
     latest.revision !== undefined
   ) {
     deliveredSatelliteRevisions.set(satellite, latest.revision);
@@ -233,12 +265,209 @@ function installRendererRecovery(window: BrowserWindow, isHub: boolean) {
   window.on("unresponsive", () => void recover("Renderer is unresponsive"));
 }
 
+/** The shared main-process code's view of one window (a hub, or a pop-out for its dialogs). */
+function hostFor(window: BrowserWindow): MainHost {
+  return {
+    send: (name, ...data) => sendMessage(window, name, ...data),
+    showMenu: (items, anchor) => popupElectronMenu(window, items, anchor),
+    showMessage: (kind, text) =>
+      void dialog.showMessageBox(window, {
+        type: kind,
+        title: kind === "error" ? "Error" : "Alert",
+        message: text.title,
+        detail: text.content,
+        icon: WINDOW_ICON
+      }),
+    copyText: async (text) => {
+      clipboard.writeText(text);
+      return true;
+    },
+    openLink: (url) => void shell.openExternal(url),
+    editRange: (request, done) =>
+      request.kind === "limit"
+        ? createEditRangeWindow<number | null>(window, request.range, done, {
+            field: request.field,
+            unit: request.unit,
+            side: request.side
+          })
+        : createEditRangeWindow(window, request.range, done),
+    editUnitConversion: (preset, done) => createUnitConversionWindow(window, preset, done),
+    renameTab: (name, done) => createRenameTabWindow(window, name, done),
+    showSourceListHelp: (config) => openSourceListHelp(window, config),
+    store: electronStore,
+    preferencesChanged: () => sendAllPreferences()
+  };
+}
+
+/** Saves a console tab's text where the person chooses. */
+function exportConsole(window: BrowserWindow, text: string) {
+  dialog
+    .showSaveDialog(window, {
+      title: "Select export location for console log",
+      defaultPath: "Console " + formatDate() + ".txt",
+      properties: ["createDirectory", "showOverwriteConfirmation", "dontAddToRecent"],
+      filters: [{ name: "Text files", extensions: ["txt"] }]
+    })
+    .then((response) => {
+      if (!response.canceled) {
+        fs.writeFile(response.filePath!, text, (err) => {
+          if (err) throw err;
+        });
+      }
+    });
+}
+
+/** Reads a log file for the hub. A file read once (a temporary copy, or a run from the archive) is deleted after. */
+function startHistorical(window: BrowserWindow, uuid: string, logPath: string, deleteAfterRead: boolean) {
+  // A run opened from the archive is a cache file: read it once, then delete it
+  if (downloadRuns.isCachedRun(logPath)) deleteAfterRead = true;
+  // Record opened files
+  if (!deleteAfterRead) {
+    app.addRecentDocument(logPath);
+  }
+
+  if (logPath.endsWith(".csv")) {
+    try {
+      const stat = fs.statSync(logPath);
+      fs.accessSync(logPath, fs.constants.R_OK);
+      if (!stat.isFile()) throw new Error("CSV source is not a regular file");
+      if (!Number.isSafeInteger(stat.size)) throw new Error("CSV file exceeds the supported byte offset limit");
+      let sources = csvFiles.get(window);
+      if (!sources) {
+        sources = new Map();
+        csvFiles.set(window, sources);
+        window.once("closed", () => {
+          sources!.forEach((source) => {
+            if (source.remove) fs.rm(source.path, { force: true }, () => {});
+          });
+          sources!.clear();
+        });
+      }
+      sources.set(uuid, {
+        path: logPath,
+        size: stat.size,
+        mtime: stat.mtimeMs,
+        remove: deleteAfterRead
+      });
+      const enumPath = logPath + ".enums.json";
+      const sidecar = fs.existsSync(enumPath) ? fs.readFileSync(enumPath) : null;
+      sendMessage(window, "historical-data", {
+        uuid,
+        files: [new Uint8Array(0), sidecar],
+        csvSize: stat.size,
+        error: null
+      });
+    } catch (error) {
+      sendMessage(window, "historical-data", {
+        uuid,
+        files: [null],
+        error: "Could not open CSV: " + String(error)
+      });
+    }
+    return;
+  }
+
+  // Send data if all file reads finished
+  let completedCount = 0;
+  let targetCount = 0;
+  let errorMessage: null | string = null;
+  const pathsToRemove = deleteAfterRead ? [logPath] : [];
+
+  let sendIfReady = () => {
+    if (completedCount === targetCount) {
+      pathsToRemove.forEach((p) => {
+        if (fs.existsSync(p)) fs.rmSync(p, { force: true });
+      });
+
+      sendMessage(window, "historical-data", {
+        files: results,
+        error: errorMessage,
+        uuid: uuid
+      });
+    }
+  };
+
+  // Read data from file
+  let results: (Buffer | null)[] = [null];
+  let openPath = (path: string, callback: (buffer: Buffer) => void) => {
+    fs.open(path, "r", (error, file) => {
+      if (error) {
+        completedCount++;
+        sendIfReady();
+        return;
+      }
+      fs.readFile(file, (error, buffer) => {
+        completedCount++;
+        if (!error) {
+          callback(buffer);
+        }
+        sendIfReady();
+      });
+    });
+  };
+  if (logPath.endsWith(".wpilogxz")) {
+    // Externally compressed WPILOG, decompress
+    targetCount += 1;
+    if (lzma === null) {
+      errorMessage = "Compressed WPILOG files (.wpilogxz) are not supported on this platform.";
+      completedCount++;
+      sendIfReady();
+    } else {
+      fs.open(logPath, "r", (error, file) => {
+        if (error) {
+          completedCount++;
+          sendIfReady();
+          return;
+        }
+        fs.readFile(file, (error, compressedBuffer) => {
+          if (error) {
+            completedCount++;
+            sendIfReady();
+          }
+          const inputStream = Readable.from(compressedBuffer);
+          const decompressor = lzma.createDecompressor();
+          const chunks: any[] = [];
+          let totalLength = 0;
+          inputStream.pipe(decompressor);
+          decompressor.on("data", (chunk) => {
+            chunks.push(chunk);
+            totalLength += chunk.length;
+          });
+          decompressor.on("error", () => {
+            results[0] = Buffer.concat(chunks, totalLength);
+            completedCount++;
+            sendIfReady();
+          });
+          decompressor.on("end", () => {
+            results[0] = Buffer.concat(chunks, totalLength);
+            completedCount++;
+            sendIfReady();
+          });
+        });
+      });
+    }
+  } else {
+    // Normal log, open normally
+    targetCount += 1;
+    openPath(logPath, (buffer) => (results[0] = buffer));
+    if (logPath.endsWith(".csv")) {
+      const enumPath = logPath + ".enums.json";
+      results.push(fs.existsSync(enumPath) ? fs.readFileSync(enumPath) : null);
+    }
+    if (logPath.endsWith(".log") || /\.(mf4|mdf)$/i.test(logPath)) {
+      // candump sidecars and DBC folder (see importerFiles.ts)
+      let prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
+      results.push(...readCandumpExtras(logPath, prefs.dbcFolder ?? ""));
+    }
+  }
+}
+
 /**
  * Process a message from a hub window.
  * @param window The source hub window
  * @param message The received message
  */
-async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
+async function handleHubMessage(window: BrowserWindow, message: NamedMessage<HubToMain>) {
   if (window.isDestroyed()) return;
   let windowId = window.id;
   switch (message.name) {
@@ -247,13 +476,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       break;
 
     case "alert":
-      dialog.showMessageBox(window, {
-        type: "info",
-        title: "Alert",
-        message: message.data.title,
-        detail: message.data.content,
-        icon: WINDOW_ICON
-      });
+      hostFor(window).showMessage("info", message.data);
       break;
 
     case "set-view-source":
@@ -268,55 +491,33 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       downloadRuns.copyLink(window, message.data);
       break;
 
-    case "show-open-log": {
-      const item = Menu.getApplicationMenu()?.getMenuItemById("open-log");
-      item?.click(undefined, window, undefined);
+    case "show-open-log":
+      openLogDialog(window);
       break;
-    }
 
     case "open-files-request":
       openFilesSmart(message.data.files, window);
       break;
 
     case "error":
-      dialog.showMessageBox(window, {
-        type: "error",
-        title: "Error",
-        message: message.data.title,
-        detail: message.data.content,
-        icon: WINDOW_ICON
-      });
+      hostFor(window).showMessage("error", message.data);
       break;
 
     case "save-state":
       stateTracker.saveRendererState(window, message.data);
       break;
 
+    case "export-layout":
+      // Lite asks the hub for its layout; Export Layout here saves the whole application state instead
+      break;
+
     case "save-type-memory":
-      let typeMemory: SourceListTypeMemory = fs.existsSync(TYPE_MEMORY_FILENAME)
-        ? jsonfile.readFileSync(TYPE_MEMORY_FILENAME)
-        : {};
-      let originalTypeMemoryStr = JSON.stringify(typeMemory);
-      Object.entries(message.data as SourceListTypeMemory).forEach(([memoryId, fields]) => {
-        if (memoryId in typeMemory) {
-          typeMemory[memoryId] = { ...typeMemory[memoryId], ...fields };
-        } else {
-          typeMemory[memoryId] = fields;
-        }
-      });
-      let newTypeMemoryStr = JSON.stringify(typeMemory);
-      if (originalTypeMemoryStr !== newTypeMemoryStr) {
-        await jsonfile.writeFile(TYPE_MEMORY_FILENAME, typeMemory);
-      }
+      saveTypeMemory(electronStore, message.data);
       break;
 
     case "update-preferences":
-      {
-        let prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
-        mergePreferences(prefs, message.data);
-        jsonfile.writeFileSync(PREFS_FILENAME, prefs);
-        sendAllPreferences();
-      }
+      updatePreferences(electronStore, message.data);
+      sendAllPreferences();
       break;
 
     case "set-live-sources":
@@ -345,14 +546,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
         let tempPath = path.join(app.getPath("temp"), "child_" + createUUID() + "." + extension);
         fs.writeFile(tempPath, data, (err) => {
           if (!err) {
-            handleHubMessage(window, {
-              name: "historical-start",
-              data: {
-                uuid: uuid,
-                path: tempPath,
-                deleteAfterRead: true
-              }
-            });
+            startHistorical(window, uuid, tempPath, true);
           } else {
             sendMessage(window, "historical-data", {
               files: [null],
@@ -405,155 +599,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       break;
     }
     case "historical-start":
-      {
-        // Record opened files
-        const uuid: string = message.data.uuid;
-        const logPath: string = message.data.path;
-        // A run opened from the archive is a cache file: read it once, then delete it
-        if (typeof logPath === "string" && downloadRuns.isCachedRun(logPath)) message.data.deleteAfterRead = true;
-        if (!message.data.deleteAfterRead) {
-          app.addRecentDocument(logPath);
-        }
-
-        if (logPath.endsWith(".csv")) {
-          try {
-            const stat = fs.statSync(logPath);
-            fs.accessSync(logPath, fs.constants.R_OK);
-            if (!stat.isFile()) throw new Error("CSV source is not a regular file");
-            if (!Number.isSafeInteger(stat.size)) throw new Error("CSV file exceeds the supported byte offset limit");
-            let sources = csvFiles.get(window);
-            if (!sources) {
-              sources = new Map();
-              csvFiles.set(window, sources);
-              window.once("closed", () => {
-                sources!.forEach((source) => {
-                  if (source.remove) fs.rm(source.path, { force: true }, () => {});
-                });
-                sources!.clear();
-              });
-            }
-            sources.set(uuid, {
-              path: logPath,
-              size: stat.size,
-              mtime: stat.mtimeMs,
-              remove: !!message.data.deleteAfterRead
-            });
-            const enumPath = logPath + ".enums.json";
-            const sidecar = fs.existsSync(enumPath) ? fs.readFileSync(enumPath) : null;
-            sendMessage(window, "historical-data", {
-              uuid,
-              files: [new Uint8Array(0), sidecar],
-              csvSize: stat.size,
-              error: null
-            });
-          } catch (error) {
-            sendMessage(window, "historical-data", {
-              uuid,
-              files: [null],
-              error: "Could not open CSV: " + String(error)
-            });
-          }
-          break;
-        }
-
-        // Send data if all file reads finished
-        let completedCount = 0;
-        let targetCount = 0;
-        let errorMessage: null | string = null;
-        let paths: string[] = typeof logPath === "string" ? [logPath] : logPath;
-        let pathsToRemove: string[] = [];
-        if (message.data.deleteAfterRead) {
-          pathsToRemove.push(...paths);
-        }
-
-        let sendIfReady = () => {
-          if (completedCount === targetCount) {
-            pathsToRemove.forEach((p) => {
-              if (fs.existsSync(p)) fs.rmSync(p, { force: true });
-            });
-
-            sendMessage(window, "historical-data", {
-              files: results,
-              error: errorMessage,
-              uuid: uuid
-            });
-          }
-        };
-
-        // Read data from file
-        let results: (Buffer | null)[] = [null];
-        let openPath = (path: string, callback: (buffer: Buffer) => void) => {
-          fs.open(path, "r", (error, file) => {
-            if (error) {
-              completedCount++;
-              sendIfReady();
-              return;
-            }
-            fs.readFile(file, (error, buffer) => {
-              completedCount++;
-              if (!error) {
-                callback(buffer);
-              }
-              sendIfReady();
-            });
-          });
-        };
-        if (logPath.endsWith(".wpilogxz")) {
-          // Externally compressed WPILOG, decompress
-          targetCount += 1;
-          if (lzma === null) {
-            errorMessage = "Compressed WPILOG files (.wpilogxz) are not supported on this platform.";
-            completedCount++;
-            sendIfReady();
-          } else {
-            fs.open(logPath, "r", (error, file) => {
-              if (error) {
-                completedCount++;
-                sendIfReady();
-                return;
-              }
-              fs.readFile(file, (error, compressedBuffer) => {
-                if (error) {
-                  completedCount++;
-                  sendIfReady();
-                }
-                const inputStream = Readable.from(compressedBuffer);
-                const decompressor = lzma.createDecompressor();
-                const chunks: any[] = [];
-                let totalLength = 0;
-                inputStream.pipe(decompressor);
-                decompressor.on("data", (chunk) => {
-                  chunks.push(chunk);
-                  totalLength += chunk.length;
-                });
-                decompressor.on("error", () => {
-                  results[0] = Buffer.concat(chunks, totalLength);
-                  completedCount++;
-                  sendIfReady();
-                });
-                decompressor.on("end", () => {
-                  results[0] = Buffer.concat(chunks, totalLength);
-                  completedCount++;
-                  sendIfReady();
-                });
-              });
-            });
-          }
-        } else {
-          // Normal log, open normally
-          targetCount += 1;
-          openPath(logPath, (buffer) => (results[0] = buffer));
-          if (logPath.endsWith(".csv")) {
-            const enumPath = logPath + ".enums.json";
-            results.push(fs.existsSync(enumPath) ? fs.readFileSync(enumPath) : null);
-          }
-          if (logPath.endsWith(".log") || /\.(mf4|mdf)$/i.test(logPath)) {
-            // candump sidecars and DBC folder (see importerFiles.ts)
-            let prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
-            results.push(...readCandumpExtras(logPath, prefs.dbcFolder ?? ""));
-          }
-        }
-      }
+      startHistorical(window, message.data.uuid, message.data.path, false);
       break;
 
     case "open-link":
@@ -608,40 +654,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       break;
 
     case "ask-playback-options":
-      const playbackOptionsMenu = new Menu();
-      Array(0.25, 0.5, 1, 1.5, 2, 4, 8).forEach((value) => {
-        playbackOptionsMenu.append(
-          new MenuItem({
-            label: (value * 100).toString() + "%",
-            type: "checkbox",
-            checked: value === message.data.speed,
-            click() {
-              sendMessage(window, "set-playback-options", { speed: value, looping: message.data.looping });
-            }
-          })
-        );
-      });
-      playbackOptionsMenu.append(
-        new MenuItem({
-          type: "separator"
-        })
-      );
-      playbackOptionsMenu.append(
-        new MenuItem({
-          label: "Loop Visible Range",
-          type: "checkbox",
-          checked: message.data.looping,
-          click() {
-            sendMessage(window, "set-playback-options", { speed: message.data.speed, looping: !message.data.looping });
-          }
-        })
-      );
-      const rect: ButtonRect = message.data.rect;
-      playbackOptionsMenu.popup({
-        window: window,
-        x: Math.round(rect.x + rect.width),
-        y: Math.round(rect.y)
-      });
+      showPlaybackOptions(hostFor(window), message.data);
       break;
 
     case "ask-new-tab":
@@ -673,544 +686,23 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
     }
 
     case "source-list-type-prompt":
-      {
-        let uuid: string = message.data.uuid;
-        let config: SourceListConfig = message.data.config;
-        let state: SourceListItemState = message.data.state;
-        let rect: ButtonRect = message.data.rect;
-        const menu = new Menu();
-
-        let respond = () => {
-          sendMessage(window, "source-list-type-response", {
-            uuid: uuid,
-            state: state
-          });
-        };
-
-        const critical = message.data.criticalLimits;
-        if (critical) {
-          for (const side of ["low", "high"] as const) {
-            menu.append(
-              new MenuItem({
-                label: side === "low" ? "Set critical minimum" : "Set critical maximum",
-                click() {
-                  handleHubMessage(window, {
-                    name: "ask-edit-critical-limit",
-                    data: { ...critical, key: state.logKey, side }
-                  });
-                }
-              })
-            );
-          }
-          menu.popup({ window, x: Math.round(rect.x + rect.width), y: Math.round(rect.y) });
-          break;
-        }
-
-        // Make color icon
-        let getIcon = (value: string): Electron.NativeImage | undefined => {
-          if (!value.startsWith("#")) {
-            return undefined;
-          }
-
-          // Make icon with color
-          const size = 15;
-          const color = hex.rgb(ensureThemeContrast(value, nativeTheme.shouldUseDarkColors));
-          const buf = Buffer.alloc(size * size * 4);
-          for (let y = 0; y < size; y++) {
-            for (let x = 0; x < size; x++) {
-              const idx = (y * size + x) * 4;
-              // Bitmaps are in BGR format, so reverse the directions
-              buf[idx + 0] = color[2];
-              buf[idx + 1] = color[1];
-              buf[idx + 2] = color[0];
-              buf[idx + 3] = 255;
-            }
-          }
-          return nativeImage.createFromBitmap(buf, { height: size, width: size });
-        };
-
-        // Add options
-        let currentTypeConfig = config.types.find((typeConfig) => typeConfig.key === state.type)!;
-        if (currentTypeConfig.options.length === 1) {
-          let optionConfig = currentTypeConfig.options[0];
-          optionConfig.values.forEach((optionValue) => {
-            menu.append(
-              new MenuItem({
-                label: optionValue.display,
-                type: "checkbox",
-                checked: optionValue.key === state.options[optionConfig.key],
-                icon: getIcon(optionValue.key),
-                click() {
-                  state.options[optionConfig.key] = optionValue.key;
-                  respond();
-                }
-              })
-            );
-          });
-        } else {
-          currentTypeConfig.options.forEach((optionConfig) => {
-            menu.append(
-              new MenuItem({
-                label: optionConfig.display,
-                submenu: optionConfig.values.map((optionValue) => {
-                  return {
-                    label: optionValue.display,
-                    type: "checkbox",
-                    checked: optionValue.key === state.options[optionConfig.key],
-                    icon: getIcon(optionValue.key),
-                    click() {
-                      state.options[optionConfig.key] = optionValue.key;
-                      respond();
-                    }
-                  };
-                })
-              })
-            );
-          });
-        }
-
-        // Add type options
-        let validTypes = config.types.filter(
-          (typeConfig) =>
-            typeConfig.sourceTypes.includes(state.logType) && typeConfig.childOf === currentTypeConfig.childOf
-        );
-        if (validTypes.length > 1) {
-          if (menu.items.length > 0) {
-            menu.append(
-              new MenuItem({
-                type: "separator"
-              })
-            );
-          }
-          validTypes.forEach((typeConfig) => {
-            let current = state.type === typeConfig.key;
-            let optionConfig = current
-              ? undefined
-              : typeConfig.options.find((optionConfig) => optionConfig.key === typeConfig.initialSelectionOption);
-            menu.append(
-              new MenuItem({
-                label: typeConfig.display,
-                type: current ? "checkbox" : optionConfig !== undefined ? "submenu" : "normal",
-                checked: current,
-                submenu:
-                  optionConfig === undefined
-                    ? undefined
-                    : optionConfig.values.map((optionValue) => {
-                        return {
-                          label: optionValue.display,
-                          icon: getIcon(optionValue.key),
-                          click() {
-                            state.type = typeConfig.key;
-                            let newOptions: { [key: string]: string } = {};
-                            typeConfig.options.forEach((optionConfig) => {
-                              if (
-                                optionConfig.key in state.options &&
-                                optionConfig.values
-                                  .map((valueConfig) => valueConfig.key)
-                                  .includes(state.options[optionConfig.key])
-                              ) {
-                                newOptions[optionConfig.key] = state.options[optionConfig.key];
-                              } else {
-                                newOptions[optionConfig.key] = optionConfig.values[0].key;
-                              }
-                            });
-                            state.options = newOptions;
-                            state.options[typeConfig.initialSelectionOption!] = optionValue.key;
-                            respond();
-                          }
-                        };
-                      }),
-                click:
-                  optionConfig !== undefined
-                    ? undefined
-                    : () => {
-                        state.type = typeConfig.key;
-                        let newOptions: { [key: string]: string } = {};
-                        typeConfig.options.forEach((optionConfig) => {
-                          if (
-                            optionConfig.key in state.options &&
-                            optionConfig.values
-                              .map((valueConfig) => valueConfig.key)
-                              .includes(state.options[optionConfig.key])
-                          ) {
-                            newOptions[optionConfig.key] = state.options[optionConfig.key];
-                          } else {
-                            newOptions[optionConfig.key] = optionConfig.values[0].key;
-                          }
-                        });
-                        state.options = newOptions;
-                        respond();
-                      }
-              })
-            );
-          });
-        }
-
-        if (menu.items.length === 0) {
-          menu.append(
-            new MenuItem({
-              label: "No Options",
-              enabled: false
-            })
-          );
-        }
-
-        menu.append(
-          new MenuItem({
-            type: "separator"
-          })
-        );
-        menu.append(
-          new MenuItem({
-            label: "Help",
-            click() {
-              openSourceListHelp(window, config);
-            }
-          })
-        );
-        menu.popup({
-          window: window,
-          x: Math.round(rect.x + rect.width),
-          y: Math.round(rect.y)
-        });
-      }
+      showSourceListTypeMenu(hostFor(window), message.data);
       break;
 
     case "source-list-clear-prompt":
-      {
-        const clearMenu = new Menu();
-        clearMenu.append(
-          new MenuItem({
-            label: "Clear All",
-            click() {
-              sendMessage(window, "source-list-clear-response", {
-                uuid: message.data.uuid
-              });
-            }
-          })
-        );
-        const rect: ButtonRect = message.data.rect;
-        clearMenu.popup({
-          window: window,
-          x: Math.round(rect.x + rect.width),
-          y: Math.round(rect.y)
-        });
-      }
+      showSourceListClearMenu(hostFor(window), message.data);
       break;
 
     case "source-list-help":
-      openSourceListHelp(window, message.data);
+      hostFor(window).showSourceListHelp(message.data);
       break;
-
-    case "ask-edit-critical-limit": {
-      const { uuid, key, unit, limits, side } = message.data;
-      if (side !== "low" && side !== "high") break;
-      createEditRangeWindow<number | null>(
-        window,
-        [limits.low ?? null, limits.high ?? null],
-        (range) =>
-          sendMessage(window, "edit-trackside-limits", {
-            uuid,
-            key,
-            limits: { low: range[0] ?? undefined, high: range[1] ?? undefined }
-          }),
-        { field: key, unit, side }
-      );
-      break;
-    }
 
     case "ask-edit-axis":
-      {
-        let legend: string = message.data.legend;
-        const editAxisMenu = new Menu();
-
-        if (legend !== "discrete") {
-          // Left and right controls
-          let lockedRange: [number, number] | null = message.data.lockedRange;
-          let autoUnitGroup: string | "none" | "inconsistent" = message.data.autoUnitGroup;
-          let autoUnitSelected: string | null = message.data.autoUnitSelected;
-          let autoUnitDefault: string | null = message.data.autoUnitDefault;
-          let unitConversion: Units.UIUnitOptions = message.data.unitConversion;
-          let filter: LineGraphFilter = message.data.filter;
-
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Lock Axis",
-              type: "checkbox",
-              checked: lockedRange !== null,
-              click() {
-                sendMessage(window, "edit-axis", {
-                  legend: legend,
-                  lockedRange: lockedRange === null ? [null, null] : null,
-                  unitConversion: unitConversion,
-                  filter: filter
-                });
-              }
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Edit Range...",
-              enabled: lockedRange !== null,
-              click() {
-                createEditRangeWindow(window, lockedRange as [number, number], (newLockedRange) => {
-                  sendMessage(window, "edit-axis", {
-                    legend: legend,
-                    lockedRange: newLockedRange,
-                    unitConversion: unitConversion,
-                    filter: filter
-                  });
-                });
-              }
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              type: "separator"
-            })
-          );
-          switch (autoUnitGroup) {
-            case "none":
-              editAxisMenu.append(
-                new MenuItem({
-                  label: "(No Unit Metadata)",
-                  enabled: false
-                })
-              );
-              break;
-
-            case "inconsistent":
-              editAxisMenu.append(
-                new MenuItem({
-                  label: "(Inconsistent Units)",
-                  enabled: false
-                })
-              );
-              break;
-
-            default:
-              Object.keys(Units.UNIT_GROUPS[autoUnitGroup]).forEach((unit) => {
-                editAxisMenu.append(
-                  new MenuItem({
-                    label:
-                      unit.charAt(0).toUpperCase() + unit.slice(1) + (unit === autoUnitDefault ? " [Default]" : ""),
-                    type: "checkbox",
-                    checked: autoUnitSelected === unit,
-                    click() {
-                      unitConversion.autoTarget = unit;
-                      unitConversion.preset = null;
-                      sendMessage(window, "edit-axis", {
-                        legend: legend,
-                        lockedRange: lockedRange,
-                        unitConversion: unitConversion,
-                        filter: filter
-                      });
-                    }
-                  })
-                );
-              });
-              break;
-          }
-          let updateRecents = (newUnitConversion: Units.UnitConversionPreset) => {
-            let newUnitConversionStr = JSON.stringify(newUnitConversion);
-            if (newUnitConversionStr !== JSON.stringify(Units.NoopUnitConversion)) {
-              let recentUnits: Units.UnitConversionPreset[] = fs.existsSync(RECENT_UNITS_FILENAME)
-                ? jsonfile.readFileSync(RECENT_UNITS_FILENAME)
-                : [];
-              recentUnits = recentUnits.filter((x) => JSON.stringify(x) !== newUnitConversionStr);
-              recentUnits.splice(0, 0, newUnitConversion);
-              while (recentUnits.length > Units.MAX_RECENT_UNITS) {
-                recentUnits.pop();
-              }
-              jsonfile.writeFileSync(RECENT_UNITS_FILENAME, recentUnits);
-            }
-          };
-          let recentUnits: Units.UnitConversionPreset[] = fs.existsSync(RECENT_UNITS_FILENAME)
-            ? jsonfile.readFileSync(RECENT_UNITS_FILENAME)
-            : [];
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Manual Units",
-              type: "submenu",
-              submenu: [
-                {
-                  label: "Edit Conversion...",
-                  click() {
-                    createUnitConversionWindow(
-                      window,
-                      unitConversion.preset ?? Units.NoopUnitConversion,
-                      (newPreset) => {
-                        if (newPreset === null) return;
-                        unitConversion.autoTarget = null;
-                        unitConversion.preset = newPreset;
-                        sendMessage(window, "edit-axis", {
-                          legend: legend,
-                          lockedRange: lockedRange,
-                          unitConversion: unitConversion,
-                          filter: filter
-                        });
-                        updateRecents(newPreset);
-                      }
-                    );
-                  }
-                },
-                {
-                  label: "Recent Presets",
-                  type: "submenu",
-                  enabled: recentUnits.length > 0,
-                  submenu: recentUnits.map((preset) => {
-                    let fromToText =
-                      preset.from === undefined || preset.to === undefined
-                        ? ""
-                        : preset.from?.replace(/(^\w|\s\w|\/\w)/g, (m) => m.toUpperCase()) +
-                          " \u2192 " +
-                          preset.to?.replace(/(^\w|\s\w|\/\w)/g, (m) => m.toUpperCase());
-                    let factorText = preset.factor === 1 ? "" : "x" + preset.factor.toString();
-                    let bothPresent = fromToText.length > 0 && factorText.length > 0;
-                    return {
-                      label: fromToText + (bothPresent ? ", " : "") + factorText,
-                      click() {
-                        unitConversion.autoTarget = null;
-                        unitConversion.preset = preset;
-                        sendMessage(window, "edit-axis", {
-                          legend: legend,
-                          lockedRange: lockedRange,
-                          unitConversion: unitConversion,
-                          filter: filter
-                        });
-                        updateRecents(preset);
-                      }
-                    };
-                  })
-                },
-                {
-                  type: "separator"
-                },
-                {
-                  label: "Disable Automatic Units",
-                  type: "checkbox",
-                  checked: unitConversion.preset !== null,
-                  click() {
-                    unitConversion.autoTarget = null;
-                    if (unitConversion.preset === null) {
-                      unitConversion.preset = Units.NoopUnitConversion;
-                    } else {
-                      unitConversion.preset = null;
-                    }
-                    sendMessage(window, "edit-axis", {
-                      legend: legend,
-                      lockedRange: lockedRange,
-                      unitConversion: unitConversion,
-                      filter: filter
-                    });
-                  }
-                },
-                {
-                  label: "Reset Conversion",
-                  enabled:
-                    unitConversion.preset !== null &&
-                    JSON.stringify(unitConversion.preset) !== JSON.stringify(Units.NoopUnitConversion),
-                  click() {
-                    unitConversion.autoTarget = null;
-                    unitConversion.preset = Units.NoopUnitConversion;
-                    sendMessage(window, "edit-axis", {
-                      legend: legend,
-                      lockedRange: lockedRange,
-                      unitConversion: unitConversion,
-                      filter: filter
-                    });
-                  }
-                }
-              ]
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              type: "separator"
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Differentiate",
-              type: "checkbox",
-              checked: filter === LineGraphFilter.Differentiate,
-              click() {
-                sendMessage(window, "edit-axis", {
-                  legend: legend,
-                  lockedRange: lockedRange,
-                  unitConversion: unitConversion,
-                  filter:
-                    filter === LineGraphFilter.Differentiate ? LineGraphFilter.None : LineGraphFilter.Differentiate
-                });
-              }
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              label: "Integrate",
-              type: "checkbox",
-              checked: filter === LineGraphFilter.Integrate,
-              click() {
-                sendMessage(window, "edit-axis", {
-                  legend: legend,
-                  lockedRange: lockedRange,
-                  unitConversion: unitConversion,
-                  filter: filter === LineGraphFilter.Integrate ? LineGraphFilter.None : LineGraphFilter.Integrate
-                });
-              }
-            })
-          );
-          editAxisMenu.append(
-            new MenuItem({
-              type: "separator"
-            })
-          );
-        }
-
-        // Always include help and clear buttons
-        editAxisMenu.append(
-          new MenuItem({
-            label: "Help",
-            click() {
-              openSourceListHelp(window, message.data.config);
-            }
-          })
-        );
-        editAxisMenu.append(
-          new MenuItem({
-            label: "Clear All",
-            click() {
-              sendMessage(window, "clear-axis", legend);
-            }
-          })
-        );
-        const rect: ButtonRect = message.data.rect;
-        editAxisMenu.popup({
-          window: window,
-          x: Math.round(rect.x + rect.width),
-          y: Math.round(rect.y)
-        });
-      }
+      showAxisMenu(hostFor(window), message.data);
       break;
 
     case "ask-rename-tab":
-      const renameTabMenu = new Menu();
-      renameTabMenu.append(
-        new MenuItem({
-          label: "Rename...",
-          click() {
-            createRenameTabWindow(window, message.data.name, (newName) => {
-              sendMessage(window, "rename-tab", {
-                index: message.data.index,
-                name: newName
-              });
-            });
-          }
-        })
-      );
-      renameTabMenu.popup({
-        window: window
-      });
+      showRenameTabMenu(hostFor(window), message.data);
       break;
 
     case "create-satellite":
@@ -1223,7 +715,7 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       if (tab === undefined) break;
       const previous = tab.latest;
       if (patch && (previous === undefined || previous.revision !== baseRevision)) break;
-      const latest = {
+      const latest: SatelliteRender = {
         command: patch && previous ? applyTracksidePatch(previous.command as TracksideRendererCommand, patch) : command,
         title,
         revision
@@ -1232,30 +724,17 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       tab.latest = latest;
       tab.windows.forEach((satellite) => {
         if (!satellite.isVisible()) return;
-        const update =
-          patch && deliveredSatelliteRevisions.get(satellite) === baseRevision
+        const update: SatelliteRender =
+          patch && baseRevision !== undefined && deliveredSatelliteRevisions.get(satellite) === baseRevision
             ? { patch, baseRevision, title, revision }
             : latest;
-        if (sendMessage(satellite, "render", update)) deliveredSatelliteRevisions.set(satellite, revision);
+        if (sendToSatellite(satellite, "render", update)) deliveredSatelliteRevisions.set(satellite, revision);
       });
       break;
     }
 
     case "export-console":
-      dialog
-        .showSaveDialog(window, {
-          title: "Select export location for console log",
-          defaultPath: "Console " + formatDate() + ".txt",
-          properties: ["createDirectory", "showOverwriteConfirmation", "dontAddToRecent"],
-          filters: [{ name: "Text files", extensions: ["txt"] }]
-        })
-        .then((response) => {
-          if (!response.canceled) {
-            fs.writeFile(response.filePath!, message.data, (err) => {
-              if (err) throw err;
-            });
-          }
-        });
+      exportConsole(window, message.data);
       break;
 
     case "prompt-export":
@@ -1310,9 +789,11 @@ async function handleHubMessage(window: BrowserWindow, message: NamedMessage) {
       }
       break;
 
-    default:
-      console.warn("Unknown message from hub renderer process", message);
+    default: {
+      const unknown: never = message;
+      console.warn("Unknown message from hub renderer process", unknown);
       break;
+    }
   }
 }
 
@@ -1340,321 +821,168 @@ function newTabPopup(window: BrowserWindow, rect: ButtonRect) {
 
 // CREATE WINDOWS
 
-/** Returns the ID of the selected live source, falling back to the first registered source. */
-function getSelectedLiveSourceId(prefs: Preferences): string | undefined {
-  return (
-    liveSources.find((source) => source.id === prefs.liveMode)?.id ??
-    liveSources.find((source) => source.id === "mur")?.id
-  );
+/** The window the application menu acts on: the one a click came from, else the focused one. */
+let menuWindow: BrowserWindow | null = null;
+
+/** The hub window the application menu acts on, if that window is a hub. */
+function menuHub(): BrowserWindow | null {
+  const window = menuWindow ?? BrowserWindow.getFocusedWindow();
+  return window !== null && !window.isDestroyed() && hubWindows.includes(window) ? window : null;
 }
 
-/** Finds a menu template item by ID (searching submenus recursively). */
-function findMenuTemplateItem(
-  items: (Electron.MenuItemConstructorOptions | Electron.MenuItem)[],
-  id: string
-): Electron.MenuItemConstructorOptions | undefined {
-  for (const item of items) {
-    if (item.id === id) return item as Electron.MenuItemConstructorOptions;
-    if (Array.isArray(item.submenu)) {
-      const result = findMenuTemplateItem(item.submenu, id);
-      if (result !== undefined) return result;
-    }
+const LOG_FILTERS: FileFilter[] = [
+  { name: "Logs", extensions: ["wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"] }
+];
+
+/** File > Open Log: replaces what the hub shows with the chosen logs. */
+function openLogDialog(window: BrowserWindow) {
+  dialog
+    .showOpenDialog(window, {
+      title: "Select the log file(s) to open",
+      properties: ["openFile", "multiSelections"],
+      filters: LOG_FILTERS
+    })
+    .then((files) => {
+      if (files.filePaths.length > 0) openFilesSmart(files.filePaths, window);
+    });
+}
+
+/** The application menu commands only desktop has, or does its own way. */
+function runAppCommand(command: AppCommand) {
+  const target = menuWindow ?? BrowserWindow.getFocusedWindow();
+  const hub = menuHub();
+  switch (command) {
+    case "about":
+      createAboutWindow();
+      break;
+    case "preferences":
+      if (target !== null) openPreferences(target);
+      break;
+    case "licenses":
+      if (target !== null) openLicenses(target);
+      break;
+    case "open-log":
+      if (hub !== null) openLogDialog(hub);
+      break;
+    case "add-logs":
+      if (hub === null) break;
+      dialog
+        .showOpenDialog(hub, {
+          title: "Select the log file(s) to add to the current log",
+          properties: ["openFile", "multiSelections"],
+          filters: LOG_FILTERS
+        })
+        .then((files) => {
+          if (files.filePaths.length > 0) sendMessage(hub, "open-files", { files: files.filePaths, merge: true });
+        });
+      break;
+    case "download-runs":
+      if (hub !== null) downloadRuns.open(hub);
+      break;
+    case "export-layout":
+      dialog
+        .showSaveDialog({
+          title: "Select export location for layout file",
+          defaultPath: "mur-voir " + formatDate() + ".json",
+          properties: ["createDirectory", "showOverwriteConfirmation", "dontAddToRecent"],
+          filters: [{ name: "JSON files", extensions: ["json"] }]
+        })
+        .then((response) => {
+          if (!response.canceled) {
+            const { hubs, satellites } = stateTracker.getCurrentApplicationState();
+            const layout: LayoutFile = { version: APP_VERSION, hubs, satellites };
+            jsonfile.writeFile(response.filePath!, layout, { spaces: 2 });
+          }
+        });
+      break;
+    case "import-layout":
+      dialog
+        .showOpenDialog({
+          title: "Select one or more layout files to import",
+          properties: ["openFile", "multiSelections"],
+          filters: [{ name: "JSON files", extensions: ["json"] }]
+        })
+        .then((files) => {
+          if (files.filePaths.length > 0) importLayoutFiles(files.filePaths);
+        });
+      break;
+    case "new-tab-popup":
+      if (hub !== null)
+        newTabPopup(hub, {
+          x: hub.getBounds().width - 12,
+          y: process.platform === "win32" ? 48 : 10,
+          width: 0,
+          height: 0
+        });
+      break;
+    case "new-window":
+      createHubWindow();
+      break;
+    case "close-window":
+      target?.close();
+      break;
+    case "close-tab":
+      if (hub !== null) sendMessage(hub, "close-tab");
+      else target?.destroy();
+      break;
   }
-  return undefined;
 }
 
-/** Create the app menu. */
+/** Builds the application menu from the shared model, with the system items Electron provides. */
 function setupMenu() {
   const isMac = process.platform === "darwin";
-  const prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
-
-  menuTemplate = [
-    {
-      role: isMac ? "appMenu" : undefined,
-      label: isMac ? "" : "App",
-      submenu: [
-        {
-          label: "About mur-voir",
-          click() {
-            createAboutWindow();
-          }
-        },
-        ...(isMac ? [{ type: "separator" as const }] : []),
-        {
-          label: isMac ? "Settings..." : "Show Preferences...",
-          accelerator: "CmdOrCtrl+,",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined) return;
-            openPreferences(window);
-          }
-        },
-        {
-          label: "Show Licenses...",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined) return;
-            openLicenses(window);
-          }
-        },
-        ...(isMac
-          ? ([
-              { type: "separator" },
-              { role: "services" },
-              { type: "separator" },
-              { role: "hide" },
-              { role: "hideOthers" },
-              { role: "unhide" },
-              { type: "separator" },
-              { role: "quit" }
-            ] as const)
-          : [])
-      ]
+  const prefs = readPreferences(electronStore);
+  const sections = appMenu({
+    platform: "desktop",
+    liveSources,
+    selectedLiveSource: selectedLiveSourceId(liveSources, prefs.liveMode),
+    newTabItems: getNewTabDescriptors().map(({ type: tabType }) => ({
+      label: getTabMenuLabel(tabType),
+      accelerator: getTabAccelerator(tabType) || undefined,
+      click: () => {
+        const hub = menuHub();
+        if (hub !== null) sendMessage(hub, "new-tab", tabType);
+      }
+    })),
+    toHub: (name, ...data) => {
+      const hub = menuHub();
+      if (hub !== null) sendMessage(hub, name, ...data);
     },
-    {
-      label: "File",
-      submenu: [
-        {
-          id: "open-log",
-          label: "Open Log(s)...",
-          accelerator: "CmdOrCtrl+O",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            dialog
-              .showOpenDialog(window, {
-                title: "Select the log file(s) to open",
-                properties: ["openFile", "multiSelections"],
-                filters: [
-                  {
-                    name: "Logs",
-                    extensions: ["wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
-                  }
-                ]
-              })
-              .then((files) => {
-                if (files.filePaths.length > 0) {
-                  openFilesSmart(files.filePaths, window!);
-                }
-              });
-          }
-        },
-        {
-          label: "Add New Log(s)...",
-          accelerator: "CmdOrCtrl+Shift+O",
-          async click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            dialog
-              .showOpenDialog(window, {
-                title: "Select the log file(s) to add to the current log",
-                properties: ["openFile", "multiSelections"],
-                filters: [
-                  {
-                    name: "Logs",
-                    extensions: ["wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"]
-                  }
-                ]
-              })
-              .then((files) => {
-                if (files.filePaths.length > 0) {
-                  sendMessage(window!, "open-files", { files: files.filePaths, merge: true });
-                }
-              });
-          }
-        },
-        {
-          label: "Download Runs\u2026",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            downloadRuns.open(window);
-          }
-        },
-        {
-          label: "Connect\u2026",
-          accelerator: "CmdOrCtrl+K",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "show-connect-dialog");
-          }
-        },
-        {
-          label: "Reconnect to Live Source",
-          accelerator: "CmdOrCtrl+Alt+K",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "start-live");
-          }
-        },
-        {
-          label: "Live Source",
-          type: "submenu",
-          submenu: liveSources.map((source) => {
-            let item: Electron.MenuItemConstructorOptions = {
-              id: "live-source-" + source.id,
-              label: source.name,
-              type: "radio",
-              checked: source.id === getSelectedLiveSourceId(prefs),
-              click() {
-                let prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
-                prefs.liveMode = source.id;
-                jsonfile.writeFileSync(PREFS_FILENAME, prefs);
-                sendAllPreferences();
-              }
-            };
-            return item;
-          })
-        },
-        {
-          label: "Export Data...",
-          accelerator: "CmdOrCtrl+E",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "start-export");
-          }
-        },
-        { type: "separator" },
-        {
-          label: "Export Layout...",
-          click() {
-            dialog
-              .showSaveDialog({
-                title: "Select export location for layout file",
-                defaultPath: "mur-voir " + formatDate() + ".json",
-                properties: ["createDirectory", "showOverwriteConfirmation", "dontAddToRecent"],
-                filters: [{ name: "JSON files", extensions: ["json"] }]
-              })
-              .then((response) => {
-                if (!response.canceled) {
-                  let state = stateTracker.getCurrentApplicationState() as ApplicationState & { version: string };
-                  state.version = APP_VERSION;
-                  jsonfile.writeFile(response.filePath!, state, { spaces: 2 });
-                }
-              });
-          }
-        },
-        ...DEFAULT_LAYOUTS.map(
-          (layout): Electron.MenuItemConstructorOptions => ({
-            label: `Add ${layout.title} Layout`,
-            click(_, baseWindow) {
-              const window = baseWindow as BrowserWindow | undefined;
-              if (window === undefined || !hubWindows.includes(window)) return;
-              sendMessage(window, "add-default-layout", layout.id);
-            }
-          })
-        ),
-        {
-          label: "Import Layout...",
-          click() {
-            dialog
-              .showOpenDialog({
-                title: "Select one or more layout files to import",
-                properties: ["openFile", "multiSelections"],
-                filters: [{ name: "JSON files", extensions: ["json"] }]
-              })
-              .then((files) => {
-                if (files.filePaths.length > 0) {
-                  let data = jsonfile.readFileSync(files.filePaths[0]);
+    run: runAppCommand,
+    selectLiveSource: (id) => {
+      updatePreferences(electronStore, { liveMode: id });
+      sendAllPreferences();
+    },
+    openLink: (url) => void shell.openExternal(url)
+  });
+  const section = (id: AppMenuSection["id"]) =>
+    electronMenuTemplate(sections.find((section) => section.id === id)!.items, (window) => {
+      menuWindow = window instanceof BrowserWindow ? window : null;
+    });
 
-                  // Check for required fields
-                  if (
-                    !(
-                      "version" in data &&
-                      "hubs" in data &&
-                      Array.isArray(data.hubs) &&
-                      "satellites" in data &&
-                      Array.isArray(data.satellites)
-                    )
-                  ) {
-                    const oldLayout = "layout" in data && Array.isArray(data.layout);
-                    dialog.showMessageBox({
-                      type: "error",
-                      title: "Error",
-                      message: "Failed to import layout",
-                      detail: oldLayout
-                        ? "The selected layout file uses an older format which is not compatible with the current version of mur-voir."
-                        : "The selected layout file was not a recognized format.",
-                      icon: WINDOW_ICON
-                    });
-                    return;
-                  }
-
-                  // Merge additional layout files
-                  if (files.filePaths.length > 1) {
-                    for (const file of files.filePaths.slice(1)) {
-                      let additionalLayout = jsonfile.readFileSync(file);
-                      if (
-                        "version" in additionalLayout &&
-                        "hubs" in additionalLayout &&
-                        Array.isArray(additionalLayout.hubs) &&
-                        "satellites" in additionalLayout &&
-                        Array.isArray(additionalLayout.satellites) &&
-                        additionalLayout.version === data.version
-                      ) {
-                        data.hubs = data.hubs.concat(additionalLayout.hubs);
-                        const hubOffset = data.hubs.length - additionalLayout.hubs.length;
-                        data.satellites = data.satellites.concat(
-                          additionalLayout.satellites.flatMap((satellite: SatelliteWindowState) => {
-                            const index = satelliteHubIndex(additionalLayout.hubs, satellite);
-                            return index < 0 ? [] : [{ ...satellite, hubIndex: index + hubOffset }];
-                          })
-                        );
-                      }
-                    }
-                  }
-
-                  // Check version compatibility
-                  if (app.isPackaged && data.version !== APP_VERSION) {
-                    let result = dialog.showMessageBoxSync({
-                      type: "warning",
-                      title: "Warning",
-                      message: "Version mismatch",
-                      detail:
-                        "The layout file was generated by a different version of mur-voir. Compatibility is not guaranteed.",
-                      buttons: ["Continue", "Cancel"],
-                      icon: WINDOW_ICON
-                    });
-                    if (result !== 0) return;
-                  }
-
-                  // Close all current hub and satellite windows
-                  [...hubWindows].forEach((window) => {
-                    if (!window.isDestroyed()) {
-                      window.close();
-                    }
-                  });
-                  satelliteWindows.forEach((window) => {
-                    if (!window.isDestroyed()) window.close();
-                  });
-
-                  restoreApplicationWindows(data as ApplicationState);
-                }
-              });
-          }
-        },
-        { type: "separator" },
-        {
-          label: "New Window",
-          accelerator: "CommandOrControl+N",
-          click() {
-            createHubWindow();
-          }
-        },
-        {
-          label: "Close Window",
-          accelerator: "Shift+CmdOrCtrl+W",
-          click(_, window) {
-            window?.close();
-          }
+  const appSection = section("app");
+  const template: Electron.MenuItemConstructorOptions[] = [
+    isMac
+      ? {
+          role: "appMenu",
+          label: "",
+          submenu: [
+            appSection[0],
+            { type: "separator" },
+            ...appSection.slice(1),
+            { type: "separator" },
+            { role: "services" },
+            { type: "separator" },
+            { role: "hide" },
+            { role: "hideOthers" },
+            { role: "unhide" },
+            { type: "separator" },
+            { role: "quit" }
+          ]
         }
-      ]
-    },
+      : { label: "App", submenu: appSection },
+    { label: "File", submenu: section("file") },
     { role: "editMenu" },
-
     {
       role: "viewMenu",
       submenu: [
@@ -1665,122 +993,11 @@ function setupMenu() {
         { role: "zoomIn" },
         { role: "zoomOut" },
         { type: "separator" },
-        {
-          label: "Toggle Sidebar",
-          accelerator: "CmdOrCtrl+.",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "toggle-sidebar");
-          }
-        },
-        {
-          label: "Toggle Controls",
-          accelerator: "CmdOrCtrl+/",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "toggle-controls");
-          }
-        },
+        ...section("view"),
         { role: "togglefullscreen" }
       ]
     },
-    {
-      label: "Tabs",
-      submenu: [
-        {
-          label: "New Tab",
-          submenu: getNewTabDescriptors().map(({ type: tabType }) => {
-            return {
-              label: getTabMenuLabel(tabType),
-              accelerator: getTabAccelerator(tabType) || undefined,
-              click(_, baseWindow) {
-                const window = baseWindow as BrowserWindow | undefined;
-                if (window === undefined || !hubWindows.includes(window)) return;
-                sendMessage(window, "new-tab", tabType);
-              }
-            };
-          })
-        },
-        {
-          label: "New Tab (Shortcut)", // Hidden item to add keyboard shortcut
-          visible: false,
-          accelerator: "CmdOrCtrl+T",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window)
-              newTabPopup(window, {
-                x: window.getBounds().width - 12,
-                y: process.platform === "win32" ? 48 : 10,
-                width: 0,
-                height: 0
-              });
-          }
-        },
-        {
-          label: "New Pop-Out",
-          accelerator: "CmdOrCtrl+Shift+T",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "new-satellite");
-          }
-        },
-        { type: "separator" },
-        {
-          label: "Previous Tab",
-          accelerator: "CmdOrCtrl+Left",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "move-tab", -1);
-          }
-        },
-        {
-          label: "Next Tab",
-          accelerator: "CmdOrCtrl+Right",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "move-tab", 1);
-          }
-        },
-        { type: "separator" },
-        {
-          label: "Shift Left",
-          accelerator: "CmdOrCtrl+[",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "shift-tab", -1);
-          }
-        },
-        {
-          label: "Shift Right",
-          accelerator: "CmdOrCtrl+]",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined || !hubWindows.includes(window)) return;
-            sendMessage(window, "shift-tab", 1);
-          }
-        },
-        { type: "separator" },
-        {
-          label: "Close Tab",
-          accelerator: "CmdOrCtrl+W",
-          click(_, baseWindow) {
-            const window = baseWindow as BrowserWindow | undefined;
-            if (window === undefined) return;
-            if (hubWindows.includes(window)) {
-              sendMessage(window, "close-tab");
-            } else {
-              window.destroy();
-            }
-          }
-        }
-      ]
-    },
+    { label: "Tabs", submenu: section("tabs") },
     isMac
       ? { role: "windowMenu" }
       : {
@@ -1807,33 +1024,10 @@ function setupMenu() {
             { type: "separator" }
           ]
         },
-    {
-      role: "help",
-      submenu: [
-        {
-          label: "Report a Problem",
-          click() {
-            shell.openExternal("https://github.com/" + GITHUB_REPOSITORY + "/issues");
-          }
-        },
-        {
-          label: "GitHub Repository",
-          click() {
-            shell.openExternal("https://github.com/" + GITHUB_REPOSITORY);
-          }
-        },
-        {
-          label: "Based on AdvantageScope",
-          click() {
-            shell.openExternal("https://github.com/Mechanical-Advantage/AdvantageScope");
-          }
-        }
-      ]
-    }
+    { role: "help", submenu: section("help") }
   ];
 
-  const menu = Menu.buildFromTemplate(menuTemplate);
-  Menu.setApplicationMenu(menu);
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   BrowserWindow.getAllWindows().forEach((w) => {
     if (!hubWindows.includes(w)) w.setMenu(null);
   });
@@ -1867,7 +1061,7 @@ function createAboutWindow() {
 }
 
 /** Creates a new hub window. */
-function createHubWindow(state?: WindowState, layoutOverride?: any) {
+function createHubWindow(state?: WindowState, layoutOverride?: HubState) {
   let prefs: BrowserWindowConstructorOptions = {
     minWidth: 800,
     minHeight: 400,
@@ -2009,31 +1203,24 @@ function createHubWindow(state?: WindowState, layoutOverride?: any) {
       window.webContents.openDevTools();
     }
 
-    // Init messages
+    // Init messages. A reload restores the layout the window had.
     sendMessage(window, "set-fullscreen", window.isFullScreen());
     sendMessage(window, "set-battery", powerMonitor.isOnBatteryPower());
-    sendMessage(window, "set-version", {
-      platform: process.platform,
-      platformRelease: os.release(),
-      platformArch: app.runningUnderARM64Translation ? "arm64" : process.arch, // Arch of OS, not this binary
-      appVersion: APP_VERSION
-    });
-    sendMessage(window, "show-when-ready");
-    sendAllPreferences();
     sendActiveSatellites(window);
-    if (fs.existsSync(TYPE_MEMORY_FILENAME)) {
-      sendMessage(window, "restore-type-memory", jsonfile.readFileSync(TYPE_MEMORY_FILENAME));
-    }
-    if (firstLoad && layoutOverride !== undefined) {
-      sendMessage(window, "restore-state", layoutOverride);
-    } else if (firstLoad && state !== undefined) {
-      sendMessage(window, "restore-state", state.state);
-    } else {
-      let cachedState = stateTracker.getRendererState(window);
-      if (cachedState !== undefined) {
-        sendMessage(window, "restore-state", stateTracker.getRendererState(window));
-      }
-    }
+    const restoredState: HubState | undefined = !firstLoad
+      ? stateTracker.getRendererState(window)
+      : layoutOverride ?? state?.state ?? stateTracker.getRendererState(window);
+    startHub((name, ...data) => sendMessage(window, name, ...data), {
+      version: {
+        platform: process.platform,
+        platformRelease: os.release(),
+        platformArch: app.runningUnderARM64Translation ? "arm64" : process.arch, // Arch of OS, not this binary
+        appVersion: APP_VERSION
+      },
+      preferences: readPreferences(electronStore),
+      typeMemory: readTypeMemory(electronStore),
+      state: restoredState ?? null
+    });
     firstLoad = false;
   });
   window.on("close", (event) => {
@@ -2358,7 +1545,7 @@ function createSatellite({
     satellite.webContents.postMessage("port", null, [port1]);
     windowPorts[satellite.id] = port2;
     port2.on("message", (event) => {
-      let message: NamedMessage = event.data;
+      const message = event.data as NamedMessage<SatelliteToMain>;
       switch (message.name) {
         case "set-aspect-ratio":
           let aspectRatio = message.data.aspectRatio;
@@ -2389,12 +1576,8 @@ function createSatellite({
           break;
 
         case "update-preferences":
-          {
-            let prefs: Preferences = jsonfile.readFileSync(PREFS_FILENAME);
-            mergePreferences(prefs, message.data);
-            jsonfile.writeFileSync(PREFS_FILENAME, prefs);
-            sendAllPreferences();
-          }
+          updatePreferences(electronStore, message.data);
+          sendAllPreferences();
           break;
 
         case "sector-zoom":
@@ -2409,18 +1592,27 @@ function createSatellite({
           shell.openExternal(message.data);
           break;
 
+        case "error":
+          hostFor(satellite).showMessage("error", message.data);
+          break;
+
+        case "export-console":
+          exportConsole(satellite, message.data);
+          break;
+
         default:
-          console.warn("Unknown message from satellite renderer process", message);
+          const unknown: never = message;
+          console.warn("Unknown message from satellite renderer process", unknown);
           break;
       }
     });
     port2.start();
-    sendMessage(satellite, "set-battery", powerMonitor.isOnBatteryPower());
+    sendToSatellite(satellite, "set-battery", powerMonitor.isOnBatteryPower());
     const rendererState = (firstLoad ? undefined : stateTracker.getRendererState(satellite)) ?? state?.state;
     if (rendererState !== undefined) {
-      sendMessage(satellite, "restore-state", rendererState);
+      sendToSatellite(satellite, "restore-state", rendererState);
     } else {
-      sendMessage(satellite, "set-type", type);
+      sendToSatellite(satellite, "set-type", type);
     }
     sendAllPreferences();
     replaySatelliteRender(satellite, tab);
@@ -2431,8 +1623,8 @@ function createSatellite({
     shell.openExternal(details.url);
     return { action: "deny" };
   });
-  powerMonitor.on("on-ac", () => sendMessage(satellite, "set-battery", false));
-  powerMonitor.on("on-battery", () => sendMessage(satellite, "set-battery", true));
+  powerMonitor.on("on-ac", () => sendToSatellite(satellite, "set-battery", false));
+  powerMonitor.on("on-battery", () => sendToSatellite(satellite, "set-battery", true));
 
   tab.windows.add(satellite);
   satelliteWindows.add(satellite);
@@ -2446,22 +1638,17 @@ function createSatellite({
   });
 }
 
-function satelliteHubIndex(hubs: WindowState[], satellite: SatelliteWindowState): number {
-  if (satellite.hubIndex !== undefined) {
-    const index = satellite.hubIndex;
-    return Number.isInteger(index) && index >= 0 && index < hubs.length ? index : -1;
-  }
-  // Older layouts have only the tab UUID. Use the first matching hub in saved order.
-  return hubs.findIndex(
-    (hub) => hub.state?.tabs?.tabs?.some((tab: { controllerUUID: string }) => tab.controllerUUID === satellite.uuid)
-  );
-}
-
-function restoreApplicationWindows(state: ApplicationState): BrowserWindow | null {
-  const hubs = state.hubs.map((hubState) => createHubWindow(hubState));
-  for (const satellite of state.satellites) {
-    const index = satelliteHubIndex(state.hubs, satellite);
-    if (hubs[index]) {
+/** Opens hub and pop-out windows for a layout. Hubs saved without a position (Lite's) open where new windows do. */
+function restoreApplicationWindows(layout: { hubs: LayoutHub[]; satellites: LayoutSatellite[] }): BrowserWindow | null {
+  const hubs = layout.hubs.map((hub) => {
+    const { x, y, width, height, state } = hub;
+    return x !== undefined && y !== undefined && width !== undefined && height !== undefined
+      ? createHubWindow({ x, y, width, height, state })
+      : createHubWindow(undefined, state);
+  });
+  for (const satellite of layout.satellites) {
+    const index = satelliteHubIndex(layout.hubs, satellite);
+    if (hubs[index] && satellite.state.type !== null) {
       createSatellite({
         parentWindow: hubs[index],
         uuid: satellite.uuid,
@@ -2471,6 +1658,55 @@ function restoreApplicationWindows(state: ApplicationState): BrowserWindow | nul
     }
   }
   return hubs[0] ?? null;
+}
+
+/** File > Import Layout: replaces every window with the layout in the first file, plus the others' windows. */
+function importLayoutFiles(paths: string[]) {
+  const read = (file: string) => {
+    try {
+      return parseLayoutFile(jsonfile.readFileSync(file));
+    } catch {
+      return { error: "The selected layout file could not be read." };
+    }
+  };
+  const first = read(paths[0]);
+  if ("error" in first) {
+    dialog.showMessageBox({
+      type: "error",
+      title: "Error",
+      message: "Failed to import layout",
+      detail: first.error,
+      icon: WINDOW_ICON
+    });
+    return;
+  }
+  const others = paths.slice(1).flatMap((file) => {
+    const layout = read(file);
+    return "error" in layout ? [] : [layout];
+  });
+  const layout = mergeLayoutFiles(first, others);
+
+  // Check version compatibility
+  if (app.isPackaged && layout.version !== APP_VERSION) {
+    let result = dialog.showMessageBoxSync({
+      type: "warning",
+      title: "Warning",
+      message: "Version mismatch",
+      detail: "The layout file was generated by a different version of mur-voir. Compatibility is not guaranteed.",
+      buttons: ["Continue", "Cancel"],
+      icon: WINDOW_ICON
+    });
+    if (result !== 0) return;
+  }
+
+  // Close all current hub and satellite windows
+  [...hubWindows].forEach((window) => {
+    if (!window.isDestroyed()) window.close();
+  });
+  satelliteWindows.forEach((window) => {
+    if (!window.isDestroyed()) window.close();
+  });
+  restoreApplicationWindows(layout);
 }
 
 /**
@@ -2597,7 +1833,7 @@ function openSourceListHelp(parentWindow: Electron.BrowserWindow, config: Source
     port2.start();
 
     // Init messages
-    sendMessage(helpWindow, "set-config", config);
+    sendToHelp(helpWindow, "set-config", config);
     sendAllPreferences();
   });
   helpWindow.loadFile(path.join(__dirname, "../www/sourceListHelp.html"));
