@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 import { DEFAULT_LAYOUTS } from "../shared/DefaultLayouts";
-import { TabState, TabsState } from "../shared/HubState";
+import { GridState, TabState, TabsState } from "../shared/HubState";
 import { LayoutState, LimitSide, migrateLayoutState } from "../shared/LayoutState";
 import LineGraphFilter from "../shared/LineGraphFilter";
 import { SatelliteRenderPayload, VideoData } from "../shared/MainMessages";
@@ -26,7 +26,7 @@ import TabType, {
 import { dbcDefinition } from "../shared/Trackside";
 import TabRenderer, { NoopRenderer } from "../shared/renderers/TabRenderer";
 import { Units } from "../shared/units";
-import { clampValue } from "../shared/util";
+import { clampValue, createUUID } from "../shared/util";
 import { attachResizeHandle } from "./ResizeHandle";
 import ScrollSensor, { ScrollSensorMouseControl } from "./ScrollSensor";
 import { HUB_TABS, HubTabEntry } from "./TabRegistry";
@@ -47,6 +47,7 @@ import {
 } from "./MobileLayout";
 import type Session from "./Session";
 import SourceList from "./SourceList";
+import { gridState, readingOrder, remove } from "./splitGrid";
 
 /** A type without a registry entry (none restore) gets an empty tab. */
 const NOOP_TAB: HubTabEntry = {
@@ -107,7 +108,10 @@ export default class Tabs {
     renderer: TabRenderer;
     satelliteEncoding: SatelliteEncoding | undefined;
     controlsHeight: number;
+    grid?: TabState["grid"];
   }[] = [];
+  private grids = new Map<string, GridState>();
+  private pillIndices: number[] = [];
   private selectedTab = 0;
   private lastControlsLayout = "";
   private shownTabsRevision = 0;
@@ -138,15 +142,15 @@ export default class Tabs {
         Math.abs(event.clientX - mouseDownInfo[0]) < this.TAB_DRAG_THRESHOLD_PX &&
         Math.abs(event.clientY - mouseDownInfo[1]) < this.TAB_DRAG_THRESHOLD_PX
       ) {
-        this.tabList.forEach((tab, index) => {
-          let rect = tab.titleElement.getBoundingClientRect();
+        this.pillIndices.forEach((index) => {
+          const rect = this.tabList[index].titleElement.getBoundingClientRect();
           if (
             event.clientX >= rect.left &&
             event.clientX <= rect.right &&
             event.clientY >= rect.top &&
             event.clientY <= rect.bottom
           ) {
-            this.setSelected(index);
+            this.selectPill(index);
           }
         });
       }
@@ -154,7 +158,8 @@ export default class Tabs {
     });
     this.SCROLL_OVERLAY.addEventListener("mousemove", (event) => {
       // Update hover
-      this.tabList.forEach((tab) => {
+      this.pillIndices.forEach((index) => {
+        const tab = this.tabList[index];
         let rect = tab.titleElement.getBoundingClientRect();
         if (
           event.clientX >= rect.left &&
@@ -176,8 +181,8 @@ export default class Tabs {
       ) {
         // Find tab
         let tabIndex = 0;
-        this.tabList.forEach((tab, index) => {
-          let rect = tab.titleElement.getBoundingClientRect();
+        this.pillIndices.forEach((index) => {
+          const rect = this.tabList[index].titleElement.getBoundingClientRect();
           if (
             event.clientX >= rect.left &&
             event.clientX <= rect.right &&
@@ -195,7 +200,7 @@ export default class Tabs {
         }
         let tab = document.createElement("div");
         tab.classList.add("tab");
-        if (tabIndex === this.selectedTab) {
+        if (tabIndex === this.selectedPillIndex()) {
           tab.classList.add("tab-selected");
         }
         tab.innerText = this.tabList[tabIndex].titleElement.innerText;
@@ -214,8 +219,9 @@ export default class Tabs {
     });
     this.SCROLL_OVERLAY.addEventListener("contextmenu", (event) => {
       mouseDownInfo = null;
-      this.tabList.forEach((tab, index) => {
+      this.pillIndices.forEach((index) => {
         if (index === 0) return;
+        const tab = this.tabList[index];
         let rect = tab.titleElement.getBoundingClientRect();
         if (
           event.clientX >= rect.left &&
@@ -225,10 +231,7 @@ export default class Tabs {
         ) {
           window.sendHubMessage("ask-rename-tab", {
             index: index,
-            name:
-              this.tabList[index].title === ""
-                ? getDefaultTabTitle(this.tabList[index].type)
-                : this.tabList[index].title,
+            name: this.pillTitle(tab),
             rect: {
               x: rect.x,
               y: rect.y,
@@ -290,18 +293,19 @@ export default class Tabs {
           // Tabs scrolled out of the bar lie behind other controls, which do not count as them
           const bar = this.SCROLL_OVERLAY.getBoundingClientRect();
           const inBar = dragData.x >= bar.left && dragData.x <= bar.right;
-          const over = this.tabList.findIndex((tab) => {
-            const r = tab.titleElement.getBoundingClientRect();
-            return (
-              inBar && dragData.x >= r.left && dragData.x <= r.right && dragData.y >= r.top && dragData.y <= r.bottom
-            );
-          });
+          const over =
+            this.pillIndices.find((index) => {
+              const r = this.tabList[index].titleElement.getBoundingClientRect();
+              return (
+                inBar && dragData.x >= r.left && dragData.x <= r.right && dragData.y >= r.top && dragData.y <= r.bottom
+              );
+            }) ?? -1;
           if (over !== this.fieldDragHover?.index) {
             if (this.fieldDragHover) clearTimeout(this.fieldDragHover.timer);
             this.fieldDragHover =
-              over < 0 || over === this.selectedTab
+              over < 0 || over === this.selectedPillIndex()
                 ? null
-                : { index: over, timer: window.setTimeout(() => this.setSelected(over), 350) };
+                : { index: over, timer: window.setTimeout(() => this.selectPill(over), 350) };
           }
         } else if (this.fieldDragHover) {
           clearTimeout(this.fieldDragHover.timer);
@@ -322,27 +326,24 @@ export default class Tabs {
       }
 
       let closestDist = Infinity;
-      let closestIndex = 0;
-      this.tabList.forEach((tab, index) => {
-        let dist = Math.abs(x - tab.titleElement.getBoundingClientRect().right);
+      let closest = 0;
+      this.pillIndices.forEach((index, position) => {
+        const dist = Math.abs(x - this.tabList[index].titleElement.getBoundingClientRect().right);
         if (dist < closestDist) {
           closestDist = dist;
-          closestIndex = index;
+          closest = position;
         }
       });
 
       if (end) {
         this.DRAG_HIGHLIGHT.hidden = true;
-        if (closestIndex >= tabIndex) {
-          this.shift(tabIndex, closestIndex - tabIndex);
-        } else {
-          this.shift(tabIndex, closestIndex - tabIndex + 1);
-        }
+        const from = this.pillIndices.indexOf(tabIndex);
+        if (from >= 0) this.shift(tabIndex, closest - from + (closest < from ? 1 : 0));
       } else {
         this.DRAG_HIGHLIGHT.hidden = false;
         const container = this.DRAG_HIGHLIGHT.parentElement!.getBoundingClientRect();
         const highlightX = clampValue(
-          this.tabList[closestIndex].titleElement.getBoundingClientRect().right - container.left,
+          this.tabList[this.pillIndices[closest]].titleElement.getBoundingClientRect().right - container.left,
           0,
           container.width
         );
@@ -351,14 +352,23 @@ export default class Tabs {
     });
 
     onMobileLayoutChange((mobile) => {
-      if (mobile) this.selectMobileDefault();
-      this.updateElements();
+      if (mobile) {
+        this.selectMobileDefault();
+        this.updateElements();
+      } else {
+        // Back to a grid with the view it had focused, whichever one the phone showed last
+        this.selectPill(this.selectedTab);
+      }
     });
 
     // Add default tabs
     STARTUP_TABS.forEach((type) => this.addTab(type));
-    if (isMobileLayout()) this.selectMobileDefault();
-    else this.setSelected(1);
+    if (isMobileLayout()) {
+      this.selectMobileDefault();
+      this.updateElements();
+    } else {
+      this.setSelected(1);
+    }
 
     // Scroll management
     this.tabsScrollSensor = new ScrollSensor(
@@ -386,14 +396,14 @@ export default class Tabs {
         rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
         // The docs tab is only an icon in the bar, which would be a blank menu row. A tab the bar hides (the docs
         // tab on a phone) is null, so the list leaves it out and keeps the other tabs' indices.
-        tabs: this.tabList.map((tab) =>
-          tab.titleElement.hidden
+        tabs: this.tabList.map((tab, index) =>
+          !this.pillIndices.includes(index)
             ? null
             : getTabDescriptor(tab.type).home
             ? getTabIcon(tab.type) + " " + getTabName(tab.type)
-            : tab.titleElement.innerText.trim()
+            : getTabIcon(tab.type) + " " + this.pillTitle(tab)
         ),
-        selected: this.selectedTab
+        selected: this.selectedPillIndex()
       });
     });
 
@@ -491,7 +501,7 @@ export default class Tabs {
     // Measured against the whole strip, so showing the button cannot change the answer
     const padding = bar.parentElement!.offsetWidth - bar.clientWidth;
     setHidden(this.OVERFLOW_BUTTON, bar.scrollWidth + padding <= this.TAB_STRIP.clientWidth);
-    const tab = this.tabList[this.selectedTab]?.titleElement;
+    const tab = this.tabList[this.selectedPillIndex()]?.titleElement;
     if (tab && (tab !== this.revealedTab || (this.selectedShown && !this.isSelectedShown()))) {
       this.revealedTab = tab;
       const selected = tab.getBoundingClientRect();
@@ -507,7 +517,7 @@ export default class Tabs {
   }
 
   private isSelectedShown(): boolean {
-    const selected = this.tabList[this.selectedTab]?.titleElement.getBoundingClientRect();
+    const selected = this.tabList[this.selectedPillIndex()]?.titleElement.getBoundingClientRect();
     if (!selected) return false;
     const visible = (this.TAB_BAR as HTMLElement).getBoundingClientRect();
     // Half a pixel of rounding is not hidden
@@ -577,15 +587,25 @@ export default class Tabs {
           controller: tab.controller.saveState(),
           controllerUUID: tab.controller.UUID,
           renderer: tab.renderer.saveState(),
-          controlsHeight: tab.controlsHeight
+          controlsHeight: tab.controlsHeight,
+          ...(tab.grid ? { grid: { ...tab.grid } } : {})
         };
-      })
+      }),
+      ...(this.grids.size > 0
+        ? {
+            grids: Array.from(this.grids.values(), (grid) => ({
+              ...grid,
+              columns: [...grid.columns],
+              rows: [...grid.rows]
+            }))
+          }
+        : {})
     };
   }
 
   /** Applies a saved tab's title, contents and controls height to the tab at `index`. */
   private restoreTab(index: number, tabState: TabState) {
-    if (tabState.title) this.renameTab(index, tabState.title);
+    if (tabState.title) this.setViewTitle(this.tabList[index], tabState.title);
     this.tabList[index].controller.restoreState(tabState.controller);
     this.tabList[index].renderer.restoreState(tabState.renderer);
 
@@ -602,21 +622,36 @@ export default class Tabs {
    * UUID, so adding the same layout twice doesn't share satellites or log subscriptions.
    */
   appendState(state: TabsState, layout?: Partial<LayoutState>) {
-    const tabs = filterRestorableTabs(state.tabs, state.selected).tabs.filter(
-      (tab) => !getTabDescriptor(tab.type).home
-    );
+    // A type that opens once and is already open is left out of its grid like any other dropped view
+    const skip = TAB_DESCRIPTORS.filter(
+      (descriptor) => descriptor.single && this.tabList.some((tab) => tab.type === descriptor.type)
+    ).map((descriptor) => descriptor.type);
+    const restored = filterRestorableTabs(state.tabs, state.selected, state.grids, skip);
+    const tabs = restored.tabs.filter((tab) => !getTabDescriptor(tab.type).home);
     if (tabs.length === 0) return;
     // The open layout keeps its car and lap setup. Fields it has no limits for take the added layout's.
     this.layout.addLimits(migrateLayoutState(layout, tabs).channels);
     const first = this.tabList.length;
-    tabs.forEach((tabState) => {
-      this.selectedTab = this.tabList.length - 1;
-      this.addTab(tabState.type);
-      this.restoreTab(this.tabList.length - 1, tabState);
-    });
-    this.selectedTab = first;
-    this.updateElements();
-    this.updateControlsHeight();
+    const uuids = new Map<string, string>();
+    const gridIds = new Map((restored.grids ?? []).map((grid) => [grid.id, createUUID()]));
+    for (const tabState of tabs) {
+      const index = this.tabList.length;
+      this.insertTab(tabState.type, index);
+      this.restoreTab(index, tabState);
+      const tab = this.tabList[index];
+      uuids.set(tabState.controllerUUID, tab.controller.UUID);
+      if (tabState.grid) tab.grid = { ...tabState.grid, id: gridIds.get(tabState.grid.id)! };
+    }
+    for (const grid of restored.grids ?? []) {
+      const id = gridIds.get(grid.id)!;
+      this.grids.set(id, {
+        ...grid,
+        id,
+        focused: uuids.get(grid.focused)!,
+        fullScreen: grid.fullScreen === null ? null : uuids.get(grid.fullScreen)!
+      });
+    }
+    this.selectPill(first);
   }
 
   /**
@@ -625,27 +660,24 @@ export default class Tabs {
    */
   restoreState(state: TabsState, layout?: Partial<LayoutState>) {
     this.layout.restore(migrateLayoutState(layout, state.tabs));
-    this.tabList.forEach((tab) => {
-      tab.controller.dispose?.();
-      tab.renderer.dispose?.();
-      this.RENDERER_CONTENT.removeChild(tab.sectionElement);
-      tab.measureElement?.remove();
-      this.CONTROLS_CONTENT.removeChild(tab.controlsElement);
-    });
+    this.tabList.forEach((tab) => this.disposeTab(tab));
     this.tabList = [];
+    this.grids.clear();
     this.shownTabsCache = null;
     this.selectedTab = 0;
-    const restored = filterRestorableTabs(state.tabs, state.selected);
-    restored.tabs.forEach((tabState, index) => {
-      this.addTab(tabState.type);
+    const restored = filterRestorableTabs(state.tabs, state.selected, state.grids);
+    for (const [index, tabState] of restored.tabs.entries()) {
+      this.insertTab(tabState.type, index);
       this.tabList[index].controller.UUID = tabState.controllerUUID;
       this.restoreTab(index, tabState);
-    });
-    if (this.tabList.length === 0) this.addTab(STARTUP_TABS[0]);
+      this.tabList[index].grid = tabState.grid;
+    }
+    for (const grid of restored.grids ?? []) this.grids.set(grid.id, grid);
+    if (this.tabList.length === 0) this.insertTab(STARTUP_TABS[0], 0);
     this.selectedTab = restored.selected;
     if (isMobileLayout()) this.selectMobileDefault();
-    this.updateElements();
-    this.updateControlsHeight();
+    // A phone can save any view as selected. The desktop opens the view its grid had focused.
+    this.selectPill(this.selectedTab);
   }
 
   /** Refresh shown controllers whose fields changed. Catalogue changes also invalidate hidden tabs. */
@@ -687,8 +719,12 @@ export default class Tabs {
     )
       return cache.tabs;
     const tabs: { tab: Tabs["tabList"][number]; activeLocal: boolean; activeSatellite: boolean }[] = [];
+    const selectedGrid = mobile ? undefined : this.gridFor(this.tabList[this.selectedTab]);
     this.tabList.forEach((tab, index) => {
-      const activeLocal = index === this.selectedTab;
+      const activeLocal = selectedGrid
+        ? tab.grid?.id === selectedGrid.id &&
+          (selectedGrid.fullScreen === null || selectedGrid.fullScreen === tab.controller.UUID)
+        : index === this.selectedTab;
       const activeSatellite = this.activeSatellites.includes(tab.controller.UUID);
       if (activeLocal || activeSatellite) tabs.push({ tab, activeLocal, activeSatellite });
     });
@@ -871,7 +907,20 @@ export default class Tabs {
       }
     }
 
-    // Add tab
+    const selected = this.tabList[this.selectedTab];
+    const gridId = selected?.grid?.id;
+    const after = gridId ? this.tabList.findLastIndex((tab) => tab.grid?.id === gridId) : this.selectedTab;
+    const index = this.tabList.length === 0 ? 0 : after + 1;
+    this.insertTab(type, index);
+    this.setSelected(index);
+    if (interactive && isMobileLayout() && descriptor.controlsHeight !== 0) {
+      setMobileControlsOpen(true, this.tabDisplayName(this.tabList[this.selectedTab]));
+      this.updateControlsHeight();
+    }
+  }
+
+  private insertTab(type: TabType, index: number) {
+    const descriptor = getTabDescriptor(type);
     let controlsElement = document.getElementById(controlsTemplateId(type))?.cloneNode(true) as HTMLElement;
     let rendererElement = document.getElementById(rendererTemplateId(type))?.cloneNode(true) as HTMLElement;
     controlsElement.removeAttribute("id");
@@ -895,10 +944,8 @@ export default class Tabs {
     titleElement.addEventListener("keydown", (event: KeyboardEvent) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        let index = this.tabList.findIndex((t) => t.titleElement === titleElement);
-        if (index !== -1) {
-          this.setSelected(index);
-        }
+        const index = this.tabList.findIndex((tab) => tab.titleElement === titleElement);
+        if (index !== -1) this.selectPill(index);
       }
     });
     titleElement.addEventListener("click", () => {
@@ -951,12 +998,9 @@ export default class Tabs {
     sectionElement.append(sectionHeader, sectionReadoutElement, sectionBodyElement);
 
     // Save to tab list
-    if (this.tabList.length === 0) {
-      this.selectedTab = -1;
-    }
     let controlsHeightConfig = descriptor.controlsHeight;
     this.shownTabsCache = null;
-    this.tabList.splice(this.selectedTab + 1, 0, {
+    this.tabList.splice(index, 0, {
       type: type,
       title: "",
       titleElement: titleElement,
@@ -973,14 +1017,8 @@ export default class Tabs {
       satelliteEncoding: SATELLITE_TABS[type]?.encoding,
       controlsHeight: controlsHeightConfig === undefined ? this.DEFAULT_CONTROLS_HEIGHT : controlsHeightConfig
     });
-    this.selectedTab += 1;
     this.CONTROLS_CONTENT.appendChild(controlsElement);
     this.RENDERER_CONTENT.appendChild(sectionElement);
-    this.updateElements();
-    if (interactive && isMobileLayout() && controlsHeightConfig !== 0) {
-      setMobileControlsOpen(true, this.tabDisplayName(this.tabList[this.selectedTab]));
-      this.updateControlsHeight();
-    }
   }
 
   /** Create new sallite for current tab. */
@@ -1036,20 +1074,54 @@ export default class Tabs {
     return { added: false, name };
   }
 
-  /** Closes the specified tab. */
+  /** Closes the specified tab. In a grid, this closes one view and the others fill its space. */
   close(index: number) {
     if (index < 1 || index > this.tabList.length - 1) return;
 
-    this.tabList[index].controller.dispose?.();
-    this.tabList[index].renderer.dispose?.();
-    this.RENDERER_CONTENT.removeChild(this.tabList[index].sectionElement);
-    this.tabList[index].measureElement?.remove();
-    this.CONTROLS_CONTENT.removeChild(this.tabList[index].controlsElement);
+    const closed = this.tabList[index];
+    const selected = this.tabList[this.selectedTab];
+    const grid = this.gridFor(closed);
+    this.disposeTab(closed);
     this.tabList.splice(index, 1);
+    const siblings = grid ? this.removeFromGrid(grid, closed) : [];
     this.shownTabsCache = null;
-    if (this.selectedTab > index) this.selectedTab--;
-    if (this.selectedTab > this.tabList.length - 1) this.selectedTab = this.tabList.length - 1;
-    this.updateElements();
+    if (selected !== closed) this.setSelected(this.tabList.indexOf(selected));
+    else if (siblings.length > 0 && !isMobileLayout()) this.setSelected(this.tabList.indexOf(siblings[0]));
+    else this.selectPill(Math.min(index, this.tabList.length - 1));
+  }
+
+  /** Updates a grid after one of its views left `tabList`, and returns the other views in reading order. */
+  private removeFromGrid(grid: GridState, removed: Tabs["tabList"][number]) {
+    const members = this.tabList.filter((tab) => tab.grid?.id === grid.id);
+    const model = remove(
+      {
+        columns: grid.columns,
+        rows: grid.rows,
+        views: [...members, removed].map((tab) => ({ ...tab.grid!, id: tab.controller.UUID }))
+      },
+      removed.controller.UUID
+    );
+    const ordered = readingOrder(model).map(({ id, col, row, colSpan, rowSpan }) => {
+      const tab = members.find((tab) => tab.controller.UUID === id)!;
+      tab.grid = { id: grid.id, col, row, colSpan, rowSpan };
+      return tab;
+    });
+    this.tabList.splice(this.tabList.indexOf(members[0]), members.length, ...ordered);
+    if (ordered.length > 1) {
+      this.grids.set(grid.id, gridState(grid, model));
+    } else {
+      this.grids.delete(grid.id);
+      delete ordered[0].grid;
+    }
+    return ordered;
+  }
+
+  private disposeTab(tab: Tabs["tabList"][number]) {
+    tab.controller.dispose?.();
+    tab.renderer.dispose?.();
+    tab.sectionElement.remove();
+    tab.measureElement?.remove();
+    tab.controlsElement.remove();
   }
 
   /** Returns the index of the selected tab. */
@@ -1066,27 +1138,84 @@ export default class Tabs {
   setSelected(index: number) {
     if (index < 0 || index > this.tabList.length - 1) return;
     this.selectedTab = index;
-    this.revealedTab = null; // Choosing a tab shows it, even the one already selected
+    const tab = this.tabList[index];
+    const grid = isMobileLayout() ? undefined : this.gridFor(tab);
+    if (grid) {
+      grid.focused = tab.controller.UUID;
+      // Selecting another view of a full screen grid brings the grid back
+      if (grid.fullScreen !== null && grid.fullScreen !== grid.focused) {
+        grid.fullScreen = null;
+        this.shownTabsCache = null;
+      }
+    }
+    this.revealedTab = null; // Choosing a tab shows it, even the one already selected.
     this.updateElements();
+    invalidateFrames();
   }
 
-  /** Moves the specified tab left or right. */
+  /** Steps through the visible pills in the tab bar. */
+  moveSelection(offset: number) {
+    const position = this.pillIndices.indexOf(this.selectedPillIndex()) + offset;
+    const index = this.pillIndices[position];
+    if (index !== undefined) this.selectPill(index);
+  }
+
+  /** Moves the specified tab left or right. A grid moves as a whole. The first tab stays put. */
   shift(index: number, shift: number) {
-    const minIndex = 1;
-    if (index < minIndex) return;
-    if (index + shift < minIndex) shift = minIndex - index;
-    if (index + shift > this.tabList.length - 1) shift = this.tabList.length - 1 - index;
-    if (this.selectedTab === index) {
-      this.selectedTab += shift;
-    } else if (index > this.selectedTab && shift <= this.selectedTab - index) {
-      this.selectedTab++;
-    } else if (index < this.selectedTab && shift >= this.selectedTab - index) {
-      this.selectedTab--;
-    }
-    let tab = this.tabList.splice(index, 1)[0];
-    this.tabList.splice(index + shift, 0, tab);
+    if (index < 1 || index > this.tabList.length - 1) return;
+    const groups = this.tabGroups(false);
+    const from = groups.findIndex((group) => group.includes(this.tabList[index]));
+    const to = clampValue(from + shift, 1, groups.length - 1);
+    if (to === from) return;
+
+    const selected = this.tabList[this.selectedTab];
+    const [group] = groups.splice(from, 1);
+    groups.splice(to, 0, group);
+    this.tabList = groups.flat();
     this.shownTabsCache = null;
-    this.updateElements();
+    this.setSelected(this.tabList.indexOf(selected));
+  }
+
+  private gridFor(tab: Tabs["tabList"][number] | undefined) {
+    return tab?.grid ? this.grids.get(tab.grid.id) : undefined;
+  }
+
+  private tabGroups(mobile: boolean) {
+    const groups: Tabs["tabList"][] = [];
+    for (const tab of this.tabList) {
+      const last = groups.at(-1);
+      if (!mobile && last && tab.grid && tab.grid.id === last[0].grid?.id) last.push(tab);
+      else groups.push([tab]);
+    }
+    return groups;
+  }
+
+  /** The view that stands for the selected tab in the tab bar: the first one of a grid. */
+  private selectedPillIndex(): number {
+    let index = this.selectedTab;
+    const id = this.tabList[index]?.grid?.id;
+    if (id === undefined || isMobileLayout()) return index;
+    while (this.tabList[index - 1]?.grid?.id === id) index--;
+    return index;
+  }
+
+  /** Selects the tab bar entry holding this view. A grid keeps the view it had focused. */
+  selectPill(index: number) {
+    const grid = isMobileLayout() ? undefined : this.gridFor(this.tabList[index]);
+    this.setSelected(grid ? this.tabList.findIndex((tab) => tab.controller.UUID === grid.focused) : index);
+  }
+
+  private pillTitle(tab: Tabs["tabList"][number]): string {
+    const grid = tab.grid && !isMobileLayout() ? this.gridFor(tab) : undefined;
+    if (!grid) return this.tabDisplayName(tab);
+    return grid.title || this.joinedTitle(grid);
+  }
+
+  private joinedTitle(grid: GridState): string {
+    return this.tabList
+      .filter((tab) => tab.grid?.id === grid.id)
+      .map((tab) => this.tabDisplayName(tab))
+      .join(" | ");
   }
 
   /** Updates the list of active satellites for data publishing. */
@@ -1107,19 +1236,31 @@ export default class Tabs {
     return false;
   }
 
-  /** Renames a single tab. */
+  /** Renames a single tab. For a grid this names the whole tab, not one of its views. */
   renameTab(index: number, name: string) {
-    let tab = this.tabList[index];
-    if (name === getDefaultTabTitle(tab.type)) {
-      name = "";
+    const tab = this.tabList[index];
+    const grid = tab.grid && !isMobileLayout() ? this.gridFor(tab) : undefined;
+    if (grid) {
+      // Keeping the offered default leaves the title following the views
+      grid.title = name === "" || name === this.joinedTitle(grid) ? undefined : name;
+    } else {
+      this.setViewTitle(tab, name);
     }
-    tab.title = name;
-    const text = getTabIcon(tab.type) + " " + (name === "" ? getDefaultTabTitle(tab.type) : name);
-    const label = tab.titleElement.lastElementChild;
-    if (label) setText(label, name || getDefaultTabTitle(tab.type));
-    else tab.titleElement.innerText = text;
-    if (tab.sectionTitleElement) setText(tab.sectionTitleElement, text);
+    this.updatePillTitle(tab);
     this.layoutTabBar();
+  }
+
+  private setViewTitle(tab: Tabs["tabList"][number], name: string) {
+    tab.title = name === getDefaultTabTitle(tab.type) ? "" : name;
+    const text = getTabIcon(tab.type) + " " + this.tabDisplayName(tab);
+    if (tab.sectionTitleElement) setText(tab.sectionTitleElement, text);
+  }
+
+  private updatePillTitle(tab: Tabs["tabList"][number]) {
+    const title = this.pillTitle(tab);
+    const label = tab.titleElement.lastElementChild;
+    if (label) setText(label as HTMLElement, title);
+    else tab.titleElement.innerText = getTabIcon(tab.type) + " " + title;
   }
 
   private setTabTitle(element: HTMLElement, type: TabType, title: string) {
@@ -1239,27 +1380,49 @@ export default class Tabs {
       this.selectedTab = this.tabList.findIndex((tab) => !isHome(tab));
     }
 
-    const titles = this.tabList.map((tab) => tab.titleElement);
+    this.pillIndices = this.tabGroups(mobile).flatMap(([tab]) =>
+      mobile && isHome(tab) && this.tabList.length > 1 ? [] : [this.tabList.indexOf(tab)]
+    );
+    const titles = this.pillIndices.map((index) => this.tabList[index].titleElement);
     if (
       titles.length !== this.TAB_BAR.children.length ||
       titles.some((title, i) => title !== this.TAB_BAR.children[i])
     ) {
       this.TAB_BAR.replaceChildren(...titles);
     }
-    this.tabList.forEach((item, index) => {
+
+    const selectedPill = this.selectedPillIndex();
+    const local = new Set(
+      this.getShownTabs()
+        .filter(({ activeLocal }) => activeLocal)
+        .map(({ tab }) => tab)
+    );
+    const grid = mobile ? undefined : this.gridFor(this.tabList[this.selectedTab]);
+    const tiled = grid !== undefined && grid.fullScreen === null;
+    const template = (sizes: number[]) => sizes.map((size) => `minmax(0, ${size}fr)`).join(" ");
+    this.RENDERER_CONTENT.classList.toggle("split-grid", tiled);
+    setStyle(this.RENDERER_CONTENT, "gridTemplateColumns", tiled ? template(grid.columns) : "");
+    setStyle(this.RENDERER_CONTENT, "gridTemplateRows", tiled ? template(grid.rows) : "");
+    this.tabList.forEach((tab, index) => {
       const selected = index === this.selectedTab;
-      const hideDoc = mobile && isHome(item) && this.tabList.length > 1;
-      setHidden(item.titleElement, hideDoc);
-      item.titleElement.classList.toggle("tab-selected", selected);
-      if (selected) {
-        item.titleElement.setAttribute("aria-current", "true");
-      } else {
-        item.titleElement.removeAttribute("aria-current");
+      if (this.pillIndices.includes(index)) {
+        this.updatePillTitle(tab);
+        const split = !mobile && tab.grid !== undefined;
+        tab.titleElement.classList.toggle("grid-pill", split);
+        tab.titleElement.title = split ? this.pillTitle(tab) : "";
       }
-      setHidden(item.sectionElement, !selected);
-      if (item.measureElement) setHidden(item.measureElement, !selected);
-      setHidden(item.rendererElement, !selected);
-      setHidden(item.controlsElement, !selected);
+      tab.titleElement.classList.toggle("tab-selected", index === selectedPill);
+      if (index === selectedPill) tab.titleElement.setAttribute("aria-current", "true");
+      else tab.titleElement.removeAttribute("aria-current");
+
+      const shown = local.has(tab);
+      const position = shown && tiled ? tab.grid : undefined;
+      setStyle(tab.sectionElement, "gridColumn", position ? `${position.col + 1} / span ${position.colSpan}` : "");
+      setStyle(tab.sectionElement, "gridRow", position ? `${position.row + 1} / span ${position.rowSpan}` : "");
+      setHidden(tab.sectionElement, !shown);
+      if (tab.measureElement) setHidden(tab.measureElement, !selected);
+      setHidden(tab.rendererElement, !shown);
+      setHidden(tab.controlsElement, !selected);
     });
     if (mobile && isMobileControlsOpen() && this.tabList[this.selectedTab]) {
       setMobileControlsOpen(true, this.tabDisplayName(this.tabList[this.selectedTab]));
@@ -1282,9 +1445,12 @@ export default class Tabs {
   private updateTimelineVisibility() {
     const tab = this.tabList[this.selectedTab];
     const mobile = isMobileLayout();
+    if (!tab) return;
     const footer = getTabDescriptor(tab.type).phoneFooter;
     const hasMobileData = mobile && footer !== "none" && window.log.getFieldKeys().length > 0;
-    const show = tab.controller.showTimeline() || (hasMobileData && footer === "timeline");
+    const show =
+      this.getShownTabs().some(({ tab, activeLocal }) => activeLocal && tab.controller.showTimeline()) ||
+      (hasMobileData && footer === "timeline");
     setRootProperty("--show-timeline", show ? "1" : "0");
     setHidden(this.TIMELINE_CONTAINER, !show);
     // The phone's footer also holds playback and the live status, so it stays while either has something to show

@@ -5,6 +5,9 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { restoreGrids } from "../hub/splitGrid";
+import type { GridPosition } from "./HubState";
+
 enum TabType {
   Documentation,
   LineGraph,
@@ -266,13 +269,25 @@ export function getTabAccelerator(type: TabType): string {
   return letter ? "Alt+" + letter : "";
 }
 
-/** Filters removed tabs and keeps the selected tab or its nearest surviving predecessor. */
-export function filterRestorableTabs<T extends { type: TabType }>(tabs: T[], selected: number) {
-  const supported = getAllTabTypes();
-  const surviving = tabs.map((tab, index) => ({ tab, index })).filter(({ tab }) => supported.includes(tab.type));
-  let selectedIndex = 0;
-  surviving.forEach(({ index }, position) => {
-    if (index <= selected) selectedIndex = position;
-  });
-  return { tabs: surviving.map(({ tab }) => tab), selected: selectedIndex };
+/**
+ * Filters removed tabs and keeps the selected tab or its nearest surviving predecessor. Types in `skip`
+ * are dropped too. `grids` are the layout's split views.
+ */
+export function filterRestorableTabs<T extends { type: TabType; controllerUUID?: string; grid?: GridPosition }>(
+  tabs: T[],
+  selected: number,
+  grids?: unknown,
+  skip: TabType[] = []
+) {
+  const supported = getAllTabTypes().filter((type) => !skip.includes(type));
+  const isKept = (tab: T) => supported.includes(tab.type);
+  const chosen = tabs.slice(0, Math.max(0, selected + 1)).findLast(isKept);
+  const restored = restoreGrids(tabs, grids, isKept, (tab) => tab.type !== TabType.Documentation);
+  let index = restored.tabs.indexOf(chosen!);
+  if (index < 0) index = restored.tabs.findIndex((tab) => chosen && tab.controllerUUID === chosen.controllerUUID);
+  return {
+    tabs: restored.tabs,
+    selected: Math.max(0, index),
+    ...(restored.grids.length > 0 ? { grids: restored.grids } : {})
+  };
 }

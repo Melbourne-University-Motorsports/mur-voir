@@ -989,7 +989,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
       break;
 
     case "move-tab":
-      window.tabs.setSelected(window.tabs.getSelectedTab() + message.data);
+      window.tabs.moveSelection(message.data);
       break;
 
     case "shift-tab":
@@ -1001,7 +1001,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
       break;
 
     case "select-tab":
-      window.tabs.setSelected(message.data);
+      window.tabs.selectPill(message.data);
       break;
 
     case "rename-tab":
