@@ -157,6 +157,14 @@ test("Cells applies a migrated limit after its source re-points to a different l
     assert.deepEqual([cell.key, cell.value, cell.high, classifyCell(cell)], [newKey, 55, 50, "limit"]);
     assert.equal(layout.getLimits(oldKey), undefined);
     assert.deepEqual(layout.getLimits(newKey), { high: 50, highUnit: "celsius" });
+
+    // Trackside saves the unit from the prompt alongside the edited bound.
+    log.putNumber(newKey, 1, 55);
+    log.setMetadataString(newKey, JSON.stringify({ unit: "degC", dbcSignal: "CellTemp" }));
+    const profile = log.getChannelProfile(newKey);
+    layout.setLimit(newKey, "high", 52, profile.to ?? profile.unit);
+    const [edited] = controller.getCommand().temperatures.cells;
+    assert.deepEqual([edited.value, edited.high, classifyCell(edited)], [55, 52, "limit"]);
   } finally {
     controller.dispose();
     Object.assign(globalThis, before);

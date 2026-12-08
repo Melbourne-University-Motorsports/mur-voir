@@ -9,6 +9,7 @@
 // limits and the lap setup. A layout saves it once, and every tab reads it.
 
 import type { CellsMode } from "./Cells";
+import { resolveUnit } from "./display/ChannelProfile";
 import type { TabState } from "./HubState";
 import type { LapConfig } from "./laps/LapEngine";
 import TabType from "./TabType";
@@ -53,10 +54,16 @@ export function limitsInUnit(
   for (const side of LIMIT_SIDES) {
     const value = limits[side];
     if (value === undefined) continue;
-    const from = limits[`${side}Unit`] ?? legacyUnit;
-    if (from === unit) converted[side] = value;
-    else if (Units.GROUP_BY_UNIT[from] && Units.GROUP_BY_UNIT[from] === Units.GROUP_BY_UNIT[unit])
-      converted[side] = Units.convert(value, from, unit);
+    const storedUnit = limits[`${side}Unit`] ?? legacyUnit;
+    if (storedUnit === unit) {
+      converted[side] = value;
+      continue;
+    }
+    const from = resolveUnit(storedUnit);
+    const to = resolveUnit(unit);
+    // Logs with incomplete unit metadata still use the saved numeric bound.
+    if (!from || !to || from === to) converted[side] = value;
+    else if (Units.GROUP_BY_UNIT[from] === Units.GROUP_BY_UNIT[to]) converted[side] = Units.convert(value, from, to);
   }
   return converted;
 }

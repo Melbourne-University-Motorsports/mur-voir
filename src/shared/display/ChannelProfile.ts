@@ -38,10 +38,17 @@ export function canonicalChannelPath(path: string): string {
   return path.replaceAll(".", "/").replace(/^\/+|\/+$/g, "");
 }
 /** DBC unit spellings the unit table doesn't know. */
-const DBC_UNIT_ALIASES: { [unit: string]: string } = { degC: "celsius" };
+const DBC_UNIT_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["degc", "celsius"],
+  ["deg c", "celsius"],
+  ["degf", "fahrenheit"],
+  ["deg f", "fahrenheit"]
+]);
 export function resolveUnit(unit: string): string | null {
-  if (unit in Units.ALL_UNITS) return unit;
-  return Units.UNIT_SUFFIXES[unit.toLowerCase()] ?? null;
+  if (Object.hasOwn(Units.ALL_UNITS, unit)) return unit;
+  const name = unit.trim().toLowerCase();
+  const match = DBC_UNIT_ALIASES.get(name) ?? Units.UNIT_SUFFIXES[name];
+  return match && Object.hasOwn(Units.ALL_UNITS, match) ? match : null;
 }
 export function channelProfile(metadata: ChannelMetadata, override: ChannelOverride = {}): ChannelProfile {
   const rawUnit = metadata.unit ?? "";
@@ -55,7 +62,7 @@ export function channelProfile(metadata: ChannelMetadata, override: ChannelOverr
   const fromDbc = metadata.dbcSignal !== undefined || metadata.dbcUnit !== undefined;
   if (from === "ratio" && !fromDbc && /soc|state_?of_?charge|duty|throttle|pedal/i.test(metadata.name)) to = "percent";
   // Show live values in the DBC's unit, so they match the dash and MF4 runs (13.9 m/s reads 50 km/h).
-  const dbcUnit = metadata.dbcUnit ? resolveUnit(DBC_UNIT_ALIASES[metadata.dbcUnit] ?? metadata.dbcUnit) : null;
+  const dbcUnit = metadata.dbcUnit ? resolveUnit(metadata.dbcUnit) : null;
   if (dbcUnit && from && Units.GROUP_BY_UNIT[dbcUnit] === Units.GROUP_BY_UNIT[from]) to = dbcUnit;
   if (override.unit !== undefined) {
     const requested = resolveUnit(override.unit);

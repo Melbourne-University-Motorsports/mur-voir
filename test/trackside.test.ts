@@ -12,6 +12,7 @@ import LayoutStore from "../src/hub/LayoutStore";
 import SourceList from "../src/hub/SourceList";
 import { updateTracksideAlerts } from "../src/hub/TracksideAlerts";
 import { channelProfile } from "../src/shared/display/ChannelProfile";
+import { limitsInUnit } from "../src/shared/LayoutState";
 import Log from "../src/shared/log/Log";
 import {
   alertLine,
@@ -108,6 +109,20 @@ test("tiles use display units for limits and do not ship numeric alarms", () => 
   assert.equal(tileState("/Motor temp", -1, profile, { low: 0 }).severity, "critical");
   assert.equal(tileState("/missing", undefined, profile).text, "—");
   assert.equal(tileState("/bool", false, profile).text, "false");
+});
+
+test("Trackside keeps a numeric limit when the channel unit is missing or unknown", () => {
+  for (const unit of [undefined, "unknown unit"]) {
+    const profile = channelProfile({ name: "ECU_AccuTempMax", unit });
+    const limits = limitsInUnit({ high: 60, highUnit: "celsius" }, profile.to ?? profile.unit);
+    assert.equal(tileState("/ECU_AccuTempMax", 70, profile, limits).severity, "critical");
+  }
+  assert.deepEqual(limitsInUnit({ high: 60, highUnit: "unknown unit" }, "celsius"), { high: 60 });
+  assert.deepEqual(limitsInUnit({ high: 60, highUnit: "volts" }, "celsius"), {});
+});
+
+test("limits saved with DBC unit spellings convert to the display unit", () => {
+  assert.deepEqual(limitsInUnit({ high: 50, highUnit: "degC" }, "deg F"), { high: 122 });
 });
 
 test("limit prompt units match the tile's display unit, even before data arrives", () => {
