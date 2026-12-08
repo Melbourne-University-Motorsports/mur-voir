@@ -44,8 +44,10 @@ export interface ViewSource {
 
 /** A Trackside tile's critical limits, offered in its field menu. */
 export interface CriticalLimitsPrompt {
-  uuid: string;
+  /** The unit shown in the editor. */
   unit: string;
+  /** The unit saved with an edited limit, empty when the channel has none. */
+  limitUnitId: string;
   limits: { low?: number; high?: number };
 }
 
@@ -216,7 +218,8 @@ export interface MainToHub {
   "rename-tab": { index: number; name: string };
   "source-list-type-response": { uuid: string; state: SourceListItemState };
   "source-list-clear-response": { uuid: string };
-  "edit-trackside-limits": { uuid: string; key: string; limits: { low?: number; high?: number } };
+  /** One side of a channel's limits. An undefined value clears it. */
+  "edit-trackside-limits": { key: string; side: "low" | "high"; value: number | undefined; unit?: string };
   "edit-axis": AxisEdit;
   "clear-axis": string;
   "add-table-range": { controllerUUID: string; rendererUUID: string; range: [number, number] | null };

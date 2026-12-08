@@ -1983,17 +1983,22 @@
       "layout": {
         "channels": {
           "/vehicles/mur27/can1/ecu_dashdata/ecu_accutempmax": {
-            "high": 60
+            "high": 60,
+            "highUnit": "celsius"
           },
           "/vehicles/mur27/can0/ennoid_summary/ennoid_cellvoltagemin": {
-            "low": 2.5
+            "low": 2.5,
+            "lowUnit": "volts"
           },
           "/vehicles/mur27/can0/ennoid_summary/ennoid_cellvoltagemax": {
-            "high": 4.2
+            "high": 4.2,
+            "highUnit": "volts"
           },
           "/vehicles/mur27/can0/ennoid_vtot/ennoid_packvoltage": {
             "low": 270,
-            "high": 453.6
+            "lowUnit": "volts",
+            "high": 453.6,
+            "highUnit": "volts"
           }
         }
       }

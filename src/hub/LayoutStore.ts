@@ -14,13 +14,15 @@ import {
   cleanLimits,
   copyCar,
   DEFAULT_CAR_PROFILE,
-  LayoutState
+  LayoutState,
+  LimitSide,
+  mergeLimits
 } from "../shared/LayoutState";
 import { LapService } from "./LapService";
 
 export default class LayoutStore {
   private car = copyCar(DEFAULT_CAR_PROFILE);
-  private channels: { [key: string]: ChannelSettings } = {};
+  private channels: { [key: string]: ChannelSettings } = Object.create(null);
   /** Lap results, selections and overlays, computed from the layout's lap setup. */
   readonly laps = new LapService(() => this.car);
   /** Changes whenever the car profile or a channel's limits change, so readers can skip unchanged state. */
@@ -68,18 +70,33 @@ export default class LayoutStore {
   setLimits(key: string, limits: ChannelSettings) {
     const clean = cleanLimits(limits);
     const current = this.channels[key];
-    if (current?.low === clean?.low && current?.high === clean?.high) return;
+    if (
+      current?.low === clean?.low &&
+      current?.high === clean?.high &&
+      current?.lowUnit === clean?.lowUnit &&
+      current?.highUnit === clean?.highUnit
+    )
+      return;
     if (clean) this.channels[key] = clean;
     else delete this.channels[key];
     this.changed();
   }
 
-  /** Moves a field's limits to its new key when the DBC fallback re-points it, unless that key has its own. */
+  setLimit(key: string, side: LimitSide, value: number | undefined, unit?: string) {
+    this.setLimits(key, { ...this.getLimits(key), [side]: value, [`${side}Unit`]: unit });
+  }
+
+  /** Moves limits with a remapped field. Existing bounds at the destination take precedence. */
   moveLimits(from: string, to: string) {
-    if (!(from in this.channels) || to in this.channels) return;
-    this.channels[to] = this.channels[from];
-    delete this.channels[from];
-    this.changed();
+    if (from === to || !Object.hasOwn(this.channels, from)) return;
+    const existing = this.getLimits(to);
+    if (existing) {
+      this.setLimits(to, mergeLimits(existing, this.channels[from]));
+    } else {
+      this.channels[to] = this.channels[from];
+      delete this.channels[from];
+      this.changed();
+    }
   }
 
   /** Adds limits for fields that have none. */
@@ -105,7 +122,7 @@ export default class LayoutStore {
 
   restore(state: LayoutState) {
     this.car = copyCar(state.car);
-    this.channels = structuredClone(state.channels);
+    this.channels = Object.assign(Object.create(null), structuredClone(state.channels));
     this.laps.restore(state.laps);
     this.changed();
   }

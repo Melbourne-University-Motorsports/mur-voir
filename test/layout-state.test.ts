@@ -7,12 +7,14 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import CellsController from "../src/hub/controllers/CellsController";
 import LapController from "../src/hub/controllers/LapController";
 import { LapSourceConfigs } from "../src/hub/controllers/LapController_Config";
 import LayoutStore from "../src/hub/LayoutStore";
+import { classifyCell } from "../src/shared/Cells";
 import { getDefaultLayout } from "../src/shared/DefaultLayouts";
 import { TabState } from "../src/shared/HubState";
-import { brokenLimit, DEFAULT_CAR_PROFILE, migrateLayoutState } from "../src/shared/LayoutState";
+import { brokenLimit, DEFAULT_CAR_PROFILE, limitsInUnit, migrateLayoutState } from "../src/shared/LayoutState";
 import Log from "../src/shared/log/Log";
 import TabType from "../src/shared/TabType";
 
@@ -65,11 +67,100 @@ test("an old layout's per-tab values lift into the layout, and the first tab in 
     overlays: [2, 3]
   });
   assert.deepEqual(layout.channels, {
-    "/temp": { high: 60 },
+    "/temp": { low: 10, lowUnit: "celsius", high: 60 },
     "/volts": { low: 2.5, high: 4.2 },
     "/soc": { low: 10 },
-    "/t1": { low: 10, high: 55 }
+    "/t1": { low: 10, lowUnit: "celsius", high: 55, highUnit: "celsius" }
   });
+  assert.equal(classifyCell({ number: 1, key: "/temp", value: 5, ...layout.channels["/temp"] }), "limit");
+});
+
+test("legacy defaults yield to edited car values", () => {
+  const layout = migrateLayoutState(undefined, [
+    tab(TabType.CarDynamics, { wheelRadius: DEFAULT_CAR_PROFILE.wheelRadius }),
+    tab(TabType.TrackMap, { settings: { radius: 0.25 } })
+  ]);
+  assert.equal(layout.car.wheelRadius, 0.25);
+  assert.equal(
+    migrateLayoutState({ car: { wheelRadius: DEFAULT_CAR_PROFILE.wheelRadius } }, [
+      tab(TabType.TrackMap, { settings: { radius: 0.25 } })
+    ]).car.wheelRadius,
+    DEFAULT_CAR_PROFILE.wheelRadius
+  );
+});
+
+test("each migrated limit keeps its unit across edits, remaps and display conversions", () => {
+  const layout = new LayoutStore();
+  layout.restore(
+    migrateLayoutState(undefined, [
+      tab(TabType.Trackside, { limits: { "/live/temp": { high: 122 } } }),
+      tab(TabType.Cells, { temperatures: { sources: [source("/live/temp")], options: { low: 10, high: 55 } } })
+    ])
+  );
+  assert.deepEqual(limitsInUnit(layout.getLimits("/live/temp"), "celsius", "fahrenheit"), { low: 10, high: 50 });
+  layout.setLimit("/live/temp", "high", 122, "fahrenheit");
+  layout.moveLimits("/live/temp", "/archive/temp");
+  assert.equal(layout.getLimits("/live/temp"), undefined);
+  const limits = migrateLayoutState(JSON.parse(JSON.stringify(layout.save())), []).channels["/archive/temp"];
+  assert.deepEqual(limits, { low: 10, lowUnit: "celsius", high: 122, highUnit: "fahrenheit" });
+  assert.deepEqual(limitsInUnit(limits, "fahrenheit"), { low: 50, high: 122 });
+  assert.equal(brokenLimit(55, limitsInUnit(limits, "celsius")), "high");
+});
+
+test("Cells applies a migrated limit after its source re-points to a different log key", () => {
+  class Element extends EventTarget {
+    style = {};
+    classList = { add() {} };
+    children: Element[] = [];
+    appendChild(child: Element) {
+      this.children.push(child);
+    }
+    replaceChildren() {
+      this.children = [];
+    }
+    querySelector() {
+      return new Element();
+    }
+    querySelectorAll() {
+      return [];
+    }
+    setAttribute() {}
+  }
+
+  const log = new Log();
+  const oldKey = "/live/pack/temp";
+  const newKey = "/archive/cell/temp";
+  log.putNumber(newKey, 1, 131);
+  log.setMetadataString(newKey, JSON.stringify({ unit: "fahrenheit", dbcSignal: "CellTemp" }));
+  const legacyView = { sources: [{ ...source(oldKey), dbcSignal: "CellTemp" }], options: { high: 50 } };
+  const legacyState = { voltages: { sources: [], options: {} }, temperatures: legacyView };
+  const layout = new LayoutStore();
+  layout.restore(migrateLayoutState(undefined, [tab(TabType.Cells, legacyState)]));
+  const before = { window: globalThis.window, document: globalThis.document };
+  (globalThis as any).document = { getElementById: () => null, createElement: () => new Element() };
+  (globalThis as any).window = Object.assign(new EventTarget(), {
+    log,
+    session: { requestSave() {} },
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {},
+    selection: { getCurrentLiveTime: () => null, getRenderTime: () => 1 }
+  });
+
+  const controller = new CellsController(new Element() as any, layout);
+  try {
+    const sourceList = (controller as any).sources.temperatures;
+    sourceList.state = legacyView.sources;
+    sourceList.updateItem = () => {};
+    sourceList.updatePreview = () => {};
+    controller.refresh();
+    const [cell] = controller.getCommand().temperatures.cells;
+    assert.deepEqual([cell.key, cell.value, cell.high, classifyCell(cell)], [newKey, 55, 50, "limit"]);
+    assert.equal(layout.getLimits(oldKey), undefined);
+    assert.deepEqual(layout.getLimits(newKey), { high: 50, highUnit: "celsius" });
+  } finally {
+    controller.dispose();
+    Object.assign(globalThis, before);
+  }
 });
 
 test("a layout's own state wins over values its tabs still carry, and invalid values fall back", () => {

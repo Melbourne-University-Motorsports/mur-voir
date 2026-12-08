@@ -137,7 +137,7 @@ export default class SourceList {
   private supplementalStateSuppliers: (() => SourceListState)[];
   /** Called when the DBC fallback re-points a field at the same signal under another key. */
   onFieldRemapped?: (from: string, to: string) => void;
-  getCriticalLimits?: (key: string) => { uuid: string; unit: string; limits: { low?: number; high?: number } };
+  getCriticalLimits?: (key: string) => { unit: string; limitUnitId: string; limits: { low?: number; high?: number } };
   private getNumberPreview: ((key: string, time: number) => string | null) | undefined;
   private mouseDownInfo: [number, number] | null = null;
 

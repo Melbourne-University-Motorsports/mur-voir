@@ -7,7 +7,7 @@
 
 import { DEFAULT_LAYOUTS } from "../shared/DefaultLayouts";
 import { TabState, TabsState } from "../shared/HubState";
-import { LayoutState, migrateLayoutState } from "../shared/LayoutState";
+import { LayoutState, LimitSide, migrateLayoutState } from "../shared/LayoutState";
 import LineGraphFilter from "../shared/LineGraphFilter";
 import { SatelliteRenderPayload, VideoData } from "../shared/MainMessages";
 import { RenderGuard, inlineStatus } from "../shared/RenderGuard";
@@ -832,8 +832,8 @@ export default class Tabs {
   }
 
   /** Limits are the channel's, so an edit from any Trackside tile shows in every tab. */
-  editChannelLimits(key: string, limits: { low?: number; high?: number }) {
-    this.layout.setLimits(key, limits);
+  editChannelLimit(key: string, side: LimitSide, value: number | undefined, unit?: string) {
+    this.layout.setLimit(key, side, value, unit);
   }
 
   /** Toggles the visibility of the tab controls. */

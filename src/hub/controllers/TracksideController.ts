@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import { GraphColors } from "../../shared/Colors";
+import { ChannelSettings, limitsInUnit } from "../../shared/LayoutState";
 import LogField from "../../shared/log/LogField";
 import { TracksideRendererCommand } from "../../shared/renderers/TracksideRenderer";
 import { SourceListItemState, SourceListState } from "../../shared/SourceListConfig";
@@ -84,8 +85,7 @@ export default class TracksideController implements TabController {
       label: string;
       definition: ReturnType<typeof dbcDefinition>;
       profile: ReturnType<typeof window.log.getChannelProfile>;
-      low: number | undefined;
-      high: number | undefined;
+      limits: ChannelSettings | undefined;
       freshness: string;
       tile: TracksideTile;
     }
@@ -105,11 +105,15 @@ export default class TracksideController implements TabController {
     }
     this.graphController = new LineGraphController(graphRoot, layout.laps);
     this.sourceList = new SourceList(root.firstElementChild as HTMLElement, TracksideController_Config, []);
-    this.sourceList.getCriticalLimits = (key) => ({
-      uuid: this.UUID,
-      unit: limitUnit(window.log.getChannelProfile(key)),
-      limits: layout.getLimits(key) ?? {}
-    });
+    this.sourceList.getCriticalLimits = (key) => {
+      const profile = window.log.getChannelProfile(key);
+      const limitUnitId = profile.to ?? profile.unit;
+      return {
+        unit: limitUnit(profile),
+        limitUnitId,
+        limits: limitsInUnit(layout.getLimits(key), limitUnitId) ?? {}
+      };
+    };
     // Limits follow a tile when the DBC fallback moves it, e.g. from a cellular path to an MF4 key.
     this.sourceList.onFieldRemapped = (from, to) => layout.moveLimits(from, to);
   }
@@ -145,7 +149,9 @@ export default class TracksideController implements TabController {
           entry.key === logKey &&
           entry.dbcSignal === dbcSignal &&
           entry.low === limits?.low &&
-          entry.high === limits?.high
+          entry.high === limits?.high &&
+          entry.lowUnit === limits?.lowUnit &&
+          entry.highUnit === limits?.highUnit
         );
       })
     )
@@ -153,8 +159,7 @@ export default class TracksideController implements TabController {
     return (this.alertConfig = sources.map(({ logKey, dbcSignal }) => ({
       key: logKey,
       dbcSignal,
-      low: this.layout.getLimits(logKey)?.low,
-      high: this.layout.getLimits(logKey)?.high
+      ...this.layout.getLimits(logKey)
     })));
   }
 
@@ -230,8 +235,7 @@ export default class TracksideController implements TabController {
       previous.discard === discard &&
       previous.time === sampleTime &&
       previous.profile === profile &&
-      previous.low === limits?.low &&
-      previous.high === limits?.high &&
+      previous.limits === limits &&
       previous.freshness === freshnessKey
     ) {
       return previous.tile;
@@ -244,7 +248,7 @@ export default class TracksideController implements TabController {
       logKey,
       value,
       profile,
-      limits,
+      limitsInUnit(limits, profile.to ?? profile.unit),
       definition,
       summary ? { summary, freshness, age } : undefined,
       label
@@ -261,8 +265,7 @@ export default class TracksideController implements TabController {
       label,
       definition,
       profile,
-      low: limits?.low,
-      high: limits?.high,
+      limits,
       freshness: freshnessKey,
       tile
     });

@@ -1027,7 +1027,7 @@ async function handleMainMessage(message: NamedMessage<MainToHub>) {
       break;
 
     case "edit-trackside-limits":
-      window.tabs.editChannelLimits(message.data.key, message.data.limits);
+      window.tabs.editChannelLimit(message.data.key, message.data.side, message.data.value, message.data.unit);
       break;
 
     case "edit-axis":

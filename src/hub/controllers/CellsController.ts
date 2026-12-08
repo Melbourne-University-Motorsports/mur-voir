@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import { CELLS_MODES, Cell, CellsCommand, CellsMode, CellsOptions, CellsView, cellsRange } from "../../shared/Cells";
+import { limitsInUnit } from "../../shared/LayoutState";
 import { SourceListConfig, SourceListState } from "../../shared/SourceListConfig";
 import { isTracksideLive } from "../../shared/Trackside";
 import { Units } from "../../shared/units";
@@ -43,6 +44,7 @@ export default class CellsController implements TabController {
   private options: Record<CellsMode, CellsOptions>;
   private syncOptions: (() => void)[] = [];
   private syncedKey = "";
+  private syncedLog?: typeof window.log;
   private unsubscribe = () => {};
   private lastCommand?: CellsCommand;
 
@@ -60,6 +62,7 @@ export default class CellsController implements TabController {
       temperatures: new SourceList(root.querySelector(".cells-temperature-sources")!, sourceConfig("Temperatures"), [])
     };
     for (const mode of CELLS_MODES) {
+      this.sources[mode].onFieldRemapped = (from, to) => layout.moveLimits(from, to);
       const section = root.querySelector<HTMLElement>('[data-cells-options="' + mode + '"]')!;
       for (const input of section.querySelectorAll<HTMLInputElement>(".cells-options input")) {
         const key = input.name as "low" | "high" | "segmentSize";
@@ -109,24 +112,45 @@ export default class CellsController implements TabController {
     return this.sources[mode].getState().map((source) => source.logKey);
   }
 
+  private limitDisplay(mode: CellsMode, key: string) {
+    const profile = window.log.getChannelProfile(key);
+    const target = mode === "temperatures" ? "celsius" : "volts";
+    const unit =
+      !profile.from || Units.GROUP_BY_UNIT[profile.from] === Units.GROUP_BY_UNIT[target] ? target : profile.from;
+    return { unit, legacyUnit: profile.to ?? (profile.unit || unit) };
+  }
+
+  private cellLimits(mode: CellsMode, key: string) {
+    const limits = this.layout.getLimits(key);
+    if (!limits) return undefined;
+    const { unit, legacyUnit } = this.limitDisplay(mode, key);
+    return limitsInUnit(limits, unit, legacyUnit);
+  }
+
   /** The limit every cell of a view shares, or undefined if they differ or have none. */
   private sharedLimit(mode: CellsMode, side: "low" | "high") {
-    const values = this.keys(mode).map((key) => this.layout.getLimits(key)?.[side]);
+    const values = this.keys(mode).map((key) => this.cellLimits(mode, key)?.[side]);
     return values.every((value) => value === values[0]) ? values[0] : undefined;
   }
 
   /** The low and high boxes set that limit on every cell of the view, keeping each cell's other limit. */
   private setSharedLimit(mode: CellsMode, side: "low" | "high", value: number | undefined) {
     const keys = this.keys(mode);
-    const limits = keys.map((key) => ({ ...this.layout.getLimits(key), [side]: value }));
+    const limits = keys.map((key) => ({ ...this.cellLimits(mode, key), [side]: value }));
     if (limits.some(({ low, high }) => low !== undefined && high !== undefined && low > high)) return;
-    keys.forEach((key, i) => this.layout.setLimits(key, limits[i]));
+    keys.forEach((key) => this.layout.setLimit(key, side, value, this.limitDisplay(mode, key).unit));
   }
 
   /** Shows layout edits made elsewhere, and limits for fields just added to the lists. */
   private syncLayout() {
-    const key = JSON.stringify([this.layout.version, this.keys("voltages"), this.keys("temperatures")]);
-    if (key === this.syncedKey) return;
+    const key = JSON.stringify([
+      this.layout.version,
+      window.log.getMetadataVersion(),
+      this.keys("voltages"),
+      this.keys("temperatures")
+    ]);
+    if (key === this.syncedKey && window.log === this.syncedLog) return;
+    this.syncedLog = window.log;
     this.syncedKey = key;
     const segments = this.layout.getCar().cellSegmentSize;
     for (const mode of CELLS_MODES)
@@ -214,7 +238,7 @@ export default class CellsController implements TabController {
         if (!source.visible) return [];
         const key = source.logKey;
         const sample = read(key, mode === "temperatures");
-        const limits = this.layout.getLimits(key);
+        const limits = this.cellLimits(mode, key);
         return [{ number: index + 1, key, ...sample, ...limits }];
       });
       const options = this.options[mode];

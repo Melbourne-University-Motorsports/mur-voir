@@ -135,10 +135,10 @@ function lineGraph(title, { left = [], right = [], discrete = [], leftUnit = nul
 
 // Limits come from firmware, not guesses: TTCS ttcs/src/main.c gs_batt_cal and gs_current_cal.
 const ACCU_LIMITS = {
-  ECU_AccuTempMax: { high: 60 },
-  ENNOID_CellVoltageMin: { low: 2.5 },
-  ENNOID_CellVoltageMax: { high: 4.2 },
-  ENNOID_PackVoltage: { low: 270, high: 453.6 }
+  ECU_AccuTempMax: { high: 60, highUnit: "celsius" },
+  ENNOID_CellVoltageMin: { low: 2.5, lowUnit: "volts" },
+  ENNOID_CellVoltageMax: { high: 4.2, highUnit: "volts" },
+  ENNOID_PackVoltage: { low: 270, lowUnit: "volts", high: 453.6, highUnit: "volts" }
 };
 
 // One default layout. Values shared between the earlier per-view drafts appear once: car state

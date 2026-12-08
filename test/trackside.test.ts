@@ -425,6 +425,7 @@ test("standing alerts reuse their value and label until the sample, freshness or
   const before = { window: globalThis.window, document: globalThis.document };
   const log = new Log();
   log.putNumber("/temp", 0, 112);
+  log.setMetadataString("/temp", JSON.stringify({ unit: "celsius" }));
   const element = { hidden: true, textContent: "", title: "", dataset: {} } as any;
   const classes = new Set<string>();
   let reads = 0;
@@ -456,7 +457,7 @@ test("standing alerts reuse their value and label until the sample, freshness or
     }
   } as any;
   try {
-    const config = [[{ key: "/temp", dbcSignal: "Inverter temp", high: 100 }]];
+    const config = [[{ key: "/temp", dbcSignal: "Inverter temp", high: 212, highUnit: "fahrenheit" }]];
     updateTracksideAlerts(element, config, (globalThis as any).window.session);
     assert.match(element.textContent, /Inverter temp .*above 100/);
     time = 2;

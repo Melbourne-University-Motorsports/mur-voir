@@ -12,6 +12,7 @@ import type { CellsMode } from "./Cells";
 import type { TabState } from "./HubState";
 import type { LapConfig } from "./laps/LapEngine";
 import TabType from "./TabType";
+import { Units } from "./units";
 
 export type CarProfile = {
   /** Rolling radius of the wheels, in metres. */
@@ -36,8 +37,41 @@ export const DEFAULT_CAR_PROFILE: Readonly<CarProfile> = Object.freeze({
   cellSegmentSize: Object.freeze({ voltages: DEFAULT_CELL_SEGMENT_SIZE, temperatures: DEFAULT_CELL_SEGMENT_SIZE })
 });
 
-/** A channel's critical limits, in the channel's display unit. A missing side has no limit. */
-export type ChannelSettings = { low?: number; high?: number };
+/** Each bound keeps the unit it was entered in. Legacy Trackside bounds may lack a unit. */
+export type ChannelSettings = { low?: number; high?: number; lowUnit?: string; highUnit?: string };
+
+const LIMIT_SIDES = ["low", "high"] as const;
+export type LimitSide = (typeof LIMIT_SIDES)[number];
+
+export function limitsInUnit(
+  limits: ChannelSettings | undefined,
+  unit: string,
+  legacyUnit = unit
+): Pick<ChannelSettings, LimitSide> | undefined {
+  if (!limits) return undefined;
+  const converted: Pick<ChannelSettings, LimitSide> = {};
+  for (const side of LIMIT_SIDES) {
+    const value = limits[side];
+    if (value === undefined) continue;
+    const from = limits[`${side}Unit`] ?? legacyUnit;
+    if (from === unit) converted[side] = value;
+    else if (Units.GROUP_BY_UNIT[from] && Units.GROUP_BY_UNIT[from] === Units.GROUP_BY_UNIT[unit])
+      converted[side] = Units.convert(value, from, unit);
+  }
+  return converted;
+}
+
+/** The preferred bound wins on each side, together with its unit. */
+export function mergeLimits(preferred: ChannelSettings, fallback: ChannelSettings): ChannelSettings {
+  const merged: ChannelSettings = {};
+  for (const side of LIMIT_SIDES) {
+    const source = preferred[side] !== undefined ? preferred : fallback;
+    const unitKey = `${side}Unit` as const;
+    if (source[side] !== undefined) merged[side] = source[side];
+    if (source[unitKey] !== undefined) merged[unitKey] = source[unitKey];
+  }
+  return merged;
+}
 
 /** The lap setup: source fields by role, timing config, the reference lap and the overlaid laps. */
 export type LapLayoutState = {
@@ -81,8 +115,12 @@ const record = (value: unknown): value is Record<string, unknown> =>
 export function cleanLimits(value: unknown): ChannelSettings | undefined {
   if (!record(value)) return undefined;
   const limits: ChannelSettings = {};
-  if (finite(value.low)) limits.low = value.low;
-  if (finite(value.high)) limits.high = value.high;
+  for (const side of LIMIT_SIDES) {
+    if (!finite(value[side])) continue;
+    limits[side] = value[side];
+    const unitKey = `${side}Unit` as const;
+    if (typeof value[unitKey] === "string") limits[unitKey] = value[unitKey];
+  }
   return limits.low === undefined && limits.high === undefined ? undefined : limits;
 }
 
@@ -102,25 +140,27 @@ function cleanLaps(value: unknown): LapLayoutState | undefined {
 /**
  * Builds the layout state for a saved layout. Values the layout saved come first. Layouts from before
  * layout-level state kept these values in each tab, so the tabs fill whatever is still missing, in
- * tab order: when two tabs disagree, the first one wins.
+ * tab order. Legacy car defaults fill no gaps, and the first bound on each side wins.
  */
 export function migrateLayoutState(saved: unknown, tabs: TabState[]): LayoutState {
   const layout = defaultLayoutState();
   type Constant = Exclude<keyof CarProfile, "cellSegmentSize">;
   const car: Partial<Record<Constant, number>> = {};
   const cellSegmentSize: Partial<Record<CellsMode, number>> = {};
-  const channels: { [key: string]: ChannelSettings } = {};
+  const channels: { [key: string]: ChannelSettings } = Object.create(null);
   let laps: LapLayoutState | undefined;
 
-  const setCar = (key: Constant, value: unknown) => {
-    if (car[key] === undefined && positive(value)) car[key] = value;
+  const setCar = (key: Constant, value: unknown, legacy = false) => {
+    if (car[key] === undefined && positive(value) && (!legacy || value !== DEFAULT_CAR_PROFILE[key])) car[key] = value;
   };
-  const setSegment = (mode: CellsMode, value: unknown) => {
-    if (cellSegmentSize[mode] === undefined && positive(value)) cellSegmentSize[mode] = Math.max(1, Math.floor(value));
+  const setSegment = (mode: CellsMode, value: unknown, legacy = false) => {
+    if (!positive(value) || cellSegmentSize[mode] !== undefined) return;
+    const size = Math.max(1, Math.floor(value));
+    if (!legacy || size !== DEFAULT_CAR_PROFILE.cellSegmentSize[mode]) cellSegmentSize[mode] = size;
   };
   const setLimits = (key: string, value: unknown) => {
     const limits = cleanLimits(value);
-    if (limits && !(key in channels)) channels[key] = limits;
+    if (limits) channels[key] = mergeLimits(channels[key] ?? {}, limits);
   };
 
   if (record(saved)) {
@@ -138,18 +178,18 @@ export function migrateLayoutState(saved: unknown, tabs: TabState[]): LayoutStat
     if (!record(state)) continue;
     switch (tab.type) {
       case TabType.CarDynamics:
-        setCar("wheelRadius", state.wheelRadius);
-        setCar("steeringRatio", state.steeringRatio);
+        setCar("wheelRadius", state.wheelRadius, true);
+        setCar("steeringRatio", state.steeringRatio, true);
         break;
       case TabType.DriverInputs:
-        setCar("brakeScale", state.brakeScale);
+        setCar("brakeScale", state.brakeScale, true);
         break;
       case TabType.TrackMap:
       case TabType.Laps: {
         if (!record(state.settings)) break;
         const { radius, ratio, config, ...sources } = state.settings;
-        setCar("wheelRadius", radius);
-        setCar("finalDrive", ratio);
+        setCar("wheelRadius", radius, true);
+        setCar("finalDrive", ratio, true);
         laps ??= cleanLaps({ sources, config, reference: state.reference, overlays: state.overlays });
         break;
       }
@@ -160,12 +200,17 @@ export function migrateLayoutState(saved: unknown, tabs: TabState[]): LayoutStat
         for (const mode of ["voltages", "temperatures"] as const) {
           const view = state[mode];
           if (!record(view) || !record(view.options)) continue;
-          setSegment(mode, view.options.segmentSize);
+          setSegment(mode, view.options.segmentSize, true);
           // Cells had one low and high for every temperature cell. They become each cell's own limits.
           if (mode === "temperatures" && Array.isArray(view.sources))
             for (const source of view.sources)
               if (record(source) && typeof source.logKey === "string")
-                setLimits(source.logKey, { low: view.options.low, high: view.options.high });
+                setLimits(source.logKey, {
+                  low: view.options.low,
+                  lowUnit: "celsius",
+                  high: view.options.high,
+                  highUnit: "celsius"
+                });
         }
         break;
     }
@@ -173,7 +218,7 @@ export function migrateLayoutState(saved: unknown, tabs: TabState[]): LayoutStat
 
   Object.assign(layout.car, car);
   Object.assign(layout.car.cellSegmentSize, cellSegmentSize);
-  layout.channels = channels;
+  layout.channels = { ...channels };
   if (laps) layout.laps = laps;
   return layout;
 }

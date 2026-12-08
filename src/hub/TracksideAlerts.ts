@@ -7,6 +7,7 @@
 
 import { connectionState } from "../shared/ConnectionStatus";
 import { ActiveFaultBit, classifyDBCFault } from "../shared/DBCFault";
+import { ChannelSettings, limitsInUnit } from "../shared/LayoutState";
 import { SelectionMode } from "../shared/Selection";
 import {
   AlertItem,
@@ -22,7 +23,7 @@ import { setHidden, setText } from "../shared/domWrite";
 import { isMobileLayout } from "./MobileLayout";
 import type Session from "./Session";
 
-export type TracksideAlertSource = { key: string; dbcSignal?: string; low?: number; high?: number };
+export type TracksideAlertSource = { key: string; dbcSignal?: string } & ChannelSettings;
 
 type Entry = {
   key: string;
@@ -65,27 +66,28 @@ function alertEntries(configs: TracksideAlertSource[][]) {
     return cache;
   }
   const signals = new Map<string, string>();
-  const limits: (TracksideAlertSource & Limits)[] = [];
+  const limits: TracksideAlertSource[] = [];
   // The same limits on a field alert once, whether two tiles or two tabs carry them
   const limited = new Set<string>();
   for (const config of configs) {
     for (const source of config) {
       if (source.dbcSignal) signals.set(source.key, source.dbcSignal);
       if (source.low === undefined && source.high === undefined) continue;
-      const id = JSON.stringify([source.key, source.low, source.high]);
+      const id = JSON.stringify([source.key, source.low, source.high, source.lowUnit, source.highUnit]);
       if (limited.has(id)) continue;
       limited.add(id);
       limits.push(source);
     }
   }
   const entries: Entry[] = [];
-  const add = (key: string, definition: Entry["definition"], limits?: Limits) => {
+  const add = (key: string, definition: Entry["definition"], limits?: ChannelSettings) => {
+    const profile = log.getChannelProfile(key);
     entries.push({
       key,
       label: tileLabel(log.getMetadataString(key), key, signals.get(key)),
-      profile: log.getChannelProfile(key),
+      profile,
       definition,
-      limits,
+      limits: limitsInUnit(limits, profile.to ?? profile.unit),
       field: log.getField(key)
     });
   };
@@ -93,7 +95,7 @@ function alertEntries(configs: TracksideAlertSource[][]) {
     const definition = dbcDefinition(log.getMetadataString(key), key);
     if (definition) add(key, definition);
   }
-  for (const { key, low, high } of limits) add(key, null, { low, high });
+  for (const source of limits) add(source.key, null, source);
   return (cache = { log, fields, metadata, configs, entries });
 }
 
