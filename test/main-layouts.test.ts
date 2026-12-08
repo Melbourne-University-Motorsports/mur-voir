@@ -86,9 +86,9 @@ test("a layout file whose hub lacks a sidebar or its fields is refused, not half
   delete noSidebar.sidebar;
   for (const broken of [
     noSidebar,
-    { ...hub("a"), sidebar: { expanded: [] } },
-    { ...hub("a"), sidebar: { width: 300 } },
-    { ...hub("a"), tabs: { tabs: [] } },
+    { ...hub("a"), sidebar: { width: "300", expanded: [] } },
+    { ...hub("a"), sidebar: { width: 300, expanded: 1 } },
+    { ...hub("a"), tabs: { selected: 0 } },
     { ...hub("a"), tabs: { selected: 0, tabs: [null] } }
   ]) {
     assert.ok("error" in parseLayoutFile({ version: "1", hubs: [{ state: broken }], satellites: [] }));
@@ -100,6 +100,28 @@ test("a layout file whose hub lacks a sidebar or its fields is refused, not half
       parseLayoutFile({ version: "1", hubs: [{ state: getDefaultLayout("default")!.state }], satellites: [] })
     )
   );
+});
+
+test("a hub saved without its optional fields gets their defaults", () => {
+  const { tabs } = hub("a").tabs;
+  const sparse = { sidebar: {}, tabs: { tabs } };
+  const filled = { sidebar: { width: 300, expanded: [] }, tabs: { selected: 0, tabs } };
+  for (const file of [{ hubs: [{ state: sparse }] }, { version: "1", hubs: [sparse], satellites: [] }]) {
+    assert.deepEqual((parseLayoutFile(file) as LayoutFile).hubs[0].state, filled);
+  }
+  const store = memoryStore();
+  for (const saved of [sparse, { hubs: [{ state: sparse }], satellites: [] }]) {
+    store.write("state", saved);
+    assert.deepEqual(readHubState(store), filled);
+  }
+});
+
+test("a malformed pop-out entry sets the whole saved state aside", () => {
+  const store = memoryStore();
+  for (const satellites of [[null], [{}], [{ state: null }], null, {}]) {
+    store.write("state", { hubs: [{ state: hub("a") }], satellites });
+    assert.ok("error" in (readSavedState(store) as object), JSON.stringify(satellites));
+  }
 });
 
 function memoryStore(): MainStore {

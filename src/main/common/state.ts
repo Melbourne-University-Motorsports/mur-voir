@@ -10,7 +10,7 @@
 // tools read it there. Both read back through the same code, which takes either form.
 
 import { HubState } from "../../shared/HubState";
-import { isHubState, LayoutFile, LayoutHub, LayoutSatellite, parseLayoutFile, singleHubLayout } from "./layouts";
+import { LayoutFile, LayoutHub, LayoutSatellite, parseHubState, parseLayoutFile, singleHubLayout } from "./layouts";
 import { MainStore } from "./store";
 
 /** The saved state: a layout file without a version. Desktop writes every window; Lite writes its hub. */
@@ -34,8 +34,8 @@ export function saveHubState(store: MainStore, state: HubState) {
 export function readSavedState(store: MainStore): LayoutFile | { error: string } | null {
   const saved = store.read("state");
   if (saved === null) return null;
-  if (isHubState(saved)) return singleHubLayout("", saved);
-  return parseLayoutFile(saved);
+  const bare = parseHubState(saved);
+  return bare === null ? parseLayoutFile(saved) : singleHubLayout("", bare);
 }
 
 /** The first hub's saved state, or null when nothing usable is saved. */

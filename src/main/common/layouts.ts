@@ -39,55 +39,59 @@ export function singleHubLayout(version: string, state: HubState): LayoutFile {
   return { version, hubs: [{ state }], satellites: [] };
 }
 
+/** The width of a sidebar that was saved without one. */
+const DEFAULT_SIDEBAR_WIDTH = 300;
+
 /**
- * Whether a value has the shape of a hub's saved state. The hub reads the sidebar's width and expanded fields and
- * each tab's type when it restores, so a file missing them is refused here instead of throwing there.
+ * Reads a hub's saved state, or returns null for anything else. A hub cannot restore without a sidebar and a list of
+ * tabs, so a value missing either is refused here instead of throwing there. Other missing fields get their
+ * defaults. The hub drops tabs whose type it does not know.
  */
-export function isHubState(value: unknown): value is HubState {
+export function parseHubState(value: unknown): HubState | null {
   const state = value as Partial<HubState> | null;
-  if (typeof state !== "object" || state === null) return false;
+  if (typeof state !== "object" || state === null) return null;
   const { sidebar, tabs } = state;
-  return (
-    typeof sidebar === "object" &&
-    sidebar !== null &&
-    typeof sidebar.width === "number" &&
-    Array.isArray(sidebar.expanded) &&
-    typeof tabs === "object" &&
-    tabs !== null &&
-    typeof tabs.selected === "number" &&
-    Array.isArray(tabs.tabs) &&
-    tabs.tabs.every((tab) => typeof tab === "object" && tab !== null && typeof tab.type === "number")
-  );
+  if (typeof sidebar !== "object" || sidebar === null) return null;
+  if (typeof tabs !== "object" || tabs === null || !Array.isArray(tabs.tabs)) return null;
+  if (tabs.tabs.some((tab) => tab === null || tab === undefined)) return null;
+  const width = sidebar.width ?? DEFAULT_SIDEBAR_WIDTH;
+  const expanded = sidebar.expanded ?? [];
+  if (typeof width !== "number" || !Array.isArray(expanded)) return null;
+  return {
+    ...state,
+    sidebar: { ...sidebar, width, expanded },
+    tabs: { ...tabs, selected: tabs.selected ?? 0 }
+  };
 }
 
 /**
  * Reads a layout file. Returns an error message for anything else. Lite used to write each hub as its bare state,
- * which still reads.
+ * which still reads. A file may omit its pop-outs, but each one it lists must have its state.
  */
 export function parseLayoutFile(data: unknown): LayoutFile | { error: string } {
+  const unrecognized = { error: "The selected layout file was not a recognized format." };
   const file = data as { version?: unknown; hubs?: unknown; satellites?: unknown; layout?: unknown } | null;
-  if (typeof file !== "object" || file === null)
-    return { error: "The selected layout file was not a recognized format." };
+  if (typeof file !== "object" || file === null) return unrecognized;
   if (Array.isArray(file.layout)) {
     return {
       error:
         "The selected layout file uses an older format which is not compatible with the current version of mur-voir."
     };
   }
-  if (!Array.isArray(file.hubs) || file.hubs.length === 0) {
-    return { error: "The selected layout file was not a recognized format." };
-  }
+  if (!Array.isArray(file.hubs) || file.hubs.length === 0) return unrecognized;
   const hubs: LayoutHub[] = [];
   for (const hub of file.hubs) {
-    if (isHubState(hub?.state)) hubs.push(hub);
-    else if (isHubState(hub)) hubs.push({ state: hub });
-    else return { error: "The selected layout file was not a recognized format." };
+    const wrapped = parseHubState(hub?.state);
+    const bare = wrapped === null ? parseHubState(hub) : null;
+    if (wrapped !== null) hubs.push({ ...hub, state: wrapped });
+    else if (bare !== null) hubs.push({ state: bare });
+    else return unrecognized;
   }
-  return {
-    version: typeof file.version === "string" ? file.version : "",
-    hubs,
-    satellites: Array.isArray(file.satellites) ? file.satellites : []
-  };
+  const satellites = file.satellites === undefined ? [] : file.satellites;
+  if (!Array.isArray(satellites) || !satellites.every((satellite) => (satellite?.state ?? null) !== null)) {
+    return unrecognized;
+  }
+  return { version: typeof file.version === "string" ? file.version : "", hubs, satellites };
 }
 
 /** The index in `hubs` of a pop-out's hub, or -1. */
