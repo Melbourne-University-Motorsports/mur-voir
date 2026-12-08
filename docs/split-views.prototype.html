@@ -1,0 +1,1039 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway. Split views user flow for docs/split-views.md. Not part of the app build. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Split views prototype</title>
+<style>
+  :root {
+    --page: #161617;
+    --bg: #222222;
+    --side: #2b2b2b;
+    --line: #3a3a3a;
+    --track: #363638;
+    --tab-selected: #68686a;
+    --text: #e6e6e6;
+    --muted: #9a9a9a;
+    --accent: #0a84ff;
+    --live: #32d74b;
+    --refuse: #ff9f0a;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { background: var(--background, #161617); }
+  body { margin: 0; color: var(--foreground, #e6e6e6); }
+  .stage { position: relative; max-width: 1200px; margin: 0 auto; }
+  .intro { max-width: 1200px; margin: 0 auto 12px; }
+  .intro h1 { font-size: 17px; margin: 0 0 4px; font-weight: 600; }
+  .intro p { margin: 0; color: var(--muted-foreground, #9a9a9a); font-size: 13px; line-height: 1.5; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: #000; background: var(--refuse); border-radius: 4px; padding: 1px 6px; margin-right: 6px; vertical-align: 2px; }
+
+  /* App frame */
+  .app { position: absolute; left: 0; top: 0; width: 1200px; height: 700px; transform-origin: 0 0; color: var(--text); display: flex; background: var(--bg); border: 1px solid #000; border-radius: 10px; overflow: hidden; user-select: none; }
+  .sidebar { width: 210px; flex: none; background: var(--side); border-right: 1px solid #1a1a1a; padding: 12px; font-size: 13px; }
+  .sidebar .meta { text-align: center; color: var(--muted); font-size: 12px; font-weight: 600; margin: 6px 0 12px; }
+  .sidebar .search { height: 26px; border: 1px solid #555; border-radius: 5px; color: var(--muted); padding: 4px 8px; font-size: 12px; margin-bottom: 10px; }
+  .sidebar .tree div { padding: 3px 0; color: #ccc; }
+  .sidebar .tree .child { padding-left: 16px; color: #aaa; }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .title-row { height: 38px; flex: none; display: flex; align-items: center; padding: 0 8px; gap: 8px; }
+  .tabbar { display: flex; gap: 2px; padding: 2px; background: var(--track); border-radius: 7px; position: relative; min-width: 0; overflow: hidden; }
+  .tab { height: 26px; padding: 0 12px; border-radius: 5px; font-size: 13.5px; font-weight: 500; display: flex; align-items: center; gap: 5px; white-space: nowrap; cursor: default; color: #ddd; }
+  .tab:hover { background: #ffffff10; }
+  .tab.selected { background: var(--tab-selected); box-shadow: 0 1px 2px #0003; }
+  .tab.group { padding: 0 3px; gap: 0; }
+  .seg { height: 20px; padding: 0 7px; display: flex; align-items: center; gap: 4px; border-radius: 4px; }
+  .seg + .seg { border-left: 1px solid #ffffff30; border-radius: 0 4px 4px 0; }
+  .tab.selected .seg.focus { background: #ffffff1c; }
+  .insert-line { position: absolute; top: 0; bottom: 0; width: 6px; transform: translateX(-50%); background: lightgreen; opacity: .75; border-radius: 3px; pointer-events: none; }
+  .title-controls { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+  .icon-btn { width: 28px; height: 28px; border: 0; background: none; border-radius: 6px; display: grid; place-items: center; padding: 0; cursor: default; }
+  .icon-btn:hover { background: #ffffff14; }
+  .icon-btn svg { width: 22px; height: 22px; fill: #fff; fill-opacity: .85; }
+  .icon-btn.on { background: #ffffff22; }
+  .live { display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid var(--live); border-radius: 5px; color: var(--live); font-size: 11px; font-weight: 700; }
+  .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--live); }
+
+  .area { position: relative; flex: 1; min-height: 0; margin: 0 8px 6px; }
+  .grid { position: absolute; inset: 0; display: grid; gap: 1px; background: var(--line); }
+  .grid.single { background: none; }
+  .view { position: relative; background: var(--bg); min-width: 0; min-height: 0; overflow: hidden; }
+  .view.lifted { opacity: .35; }
+  .view.focus::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--accent); pointer-events: none; }
+  .view .body { position: absolute; inset: 8px; }
+  .view .body svg { width: 100%; height: 100%; display: block; }
+  .docs { padding: 30px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+  .docs h2 { color: var(--text); font-size: 20px; margin: 0 0 8px; }
+
+  .handle { position: absolute; top: 4px; left: 50%; transform: translate(-50%, -6px); display: flex; gap: 2px; padding: 2px; background: #4a4a4c; border: 1px solid #ffffff22; border-radius: 6px; box-shadow: 0 2px 6px #0006; opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; z-index: 5; }
+  .view.hot .handle { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .handle button { width: 26px; height: 20px; border: 0; background: none; border-radius: 4px; display: grid; place-items: center; padding: 0; }
+  .handle button:hover { background: #ffffff1f; }
+  .handle svg { width: 16px; height: 16px; fill: #fff; fill-opacity: .85; }
+  .handle .grip { cursor: grab; }
+
+  .preview { position: absolute; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 4px; display: grid; place-items: center; pointer-events: none; transition: left .08s, top .08s, width .08s, height .08s; z-index: 6; }
+  .refuse { position: fixed; z-index: 30; pointer-events: none; background: #2c2c2e; border: 1px solid var(--refuse); color: var(--refuse); font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 5px; transform: translate(14px, 18px); }
+  .ghost { position: fixed; z-index: 31; color: #fff; pointer-events: none; height: 26px; padding: 0 12px; border-radius: 5px; border: 1px solid #8888; background: var(--tab-selected); opacity: .8; font-size: 13.5px; font-weight: 500; display: flex; align-items: center; gap: 5px; transform: translate(-30%, -50%); white-space: nowrap; }
+
+  .controls { height: 150px; flex: none; border-top: 1px solid #1a1a1a; display: flex; }
+  .controls .col { flex: 1; border-right: 1px solid var(--line); padding: 8px; }
+  .controls .col:last-child { border-right: 0; }
+  .controls h4 { margin: 0; text-align: center; font-size: 14px; font-weight: 600; }
+  .controls .hint { margin-top: 30px; text-align: center; color: #666; font-size: 12px; }
+  .controls .who { position: absolute; }
+
+  .picker { position: absolute; z-index: 20; width: 240px; background: #2c2c2e; border: 1px solid #ffffff22; border-radius: 8px; box-shadow: 0 8px 24px #0008; padding: 5px; }
+  .picker .row { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; border-radius: 4px; font-size: 13px; cursor: default; }
+  .picker .row:nth-child(even) { background: #ffffff08; }
+  .picker .row:hover { background: var(--accent); }
+  .picker .row .key { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .picker .row:hover .key { color: #fff; }
+  .picker .tip { color: var(--muted); font-size: 11.5px; padding: 6px 8px 3px; border-top: 1px solid #ffffff14; margin-top: 4px; }
+
+  /* Below the app */
+  .below { max-width: 1200px; margin: 14px auto 0; display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+  @media (max-width: 900px) { .below { grid-template-columns: 1fr; } }
+  .panel { background: var(--card, #1f1f20); color: var(--card-foreground, #e6e6e6); border: 1px solid var(--border, #2e2e30); border-radius: 10px; padding: 14px; }
+  .panel h3 { margin: 0 0 10px; font-size: 14px; }
+  .scen-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+  .scen-tabs button { border: 1px solid var(--border, #3a3a3c); background: none; color: inherit; font: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 6px; }
+  .scen-tabs button.on { background: var(--primary, #68686a); color: var(--primary-foreground, #fff); border-color: transparent; }
+  .scen-desc { font-size: 13px; color: inherit; opacity: .85; line-height: 1.5; margin: 0 0 10px; }
+  .steps { display: flex; flex-direction: column; gap: 6px; }
+  .steps button { text-align: left; border: 1px solid var(--border, #3a3a3c); background: var(--secondary, #2a2a2c); color: var(--secondary-foreground, #e6e6e6); font: inherit; font-size: 13px; padding: 7px 10px; border-radius: 6px; display: flex; gap: 8px; }
+  .steps button .n { opacity: .6; width: 16px; flex: none; }
+  .steps button.next { border-color: var(--accent); }
+  .steps button.done { opacity: .5; }
+  .steps button:disabled { opacity: .35; }
+  .free { font-size: 12.5px; color: var(--muted-foreground, #9a9a9a); line-height: 1.6; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--border, #2e2e30); }
+  .free b { color: var(--foreground, #ccc); font-weight: 600; }
+  .reset { margin-top: 8px; border: 1px solid var(--border, #3a3a3c); background: none; color: inherit; font: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 6px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 10px; font-size: 13px; }
+  dt { color: var(--muted-foreground, #9a9a9a); }
+  dd { margin: 0; }
+  .mini { display: grid; gap: 2px; width: 180px; height: 110px; margin: 4px 0 10px; }
+  .mini div { background: var(--secondary, #333); color: var(--secondary-foreground, #ccc); border-radius: 3px; font-size: 10.5px; display: grid; place-items: center; text-align: center; padding: 2px; }
+  .mini div.f { outline: 2px solid var(--accent); }
+  .log { font-size: 12.5px; opacity: .8; margin: 0; padding-left: 18px; line-height: 1.55; }
+  .log li:first-child { font-weight: 600; }
+  .changed { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1><span class="badge">PROTOTYPE</span>Split views: user flow</h1>
+  <p>Does the flow in <code>docs/split-views.md</code> feel right? Drag tabs or tab types into the view, watch the preview claim space, then move, swap, full screen and close views. The grid rules (6 views, 3 columns, 3 rows, 200 × 140 px cells) are the real rules from the spec. Views are drawn as placeholders.</p>
+</div>
+
+<div class="stage" id="stage"><div class="app" id="app">
+  <aside class="sidebar">
+    <div class="meta">175 · 3s</div>
+    <div class="search">Search</div>
+    <div class="tree">
+      <div>▾ mur27</div>
+      <div class="child">▸ BMS</div>
+      <div class="child">▸ Inverter</div>
+      <div class="child">▸ Pedals</div>
+      <div class="child">▸ SBG</div>
+    </div>
+  </aside>
+  <div class="main">
+    <div class="title-row">
+      <div class="tabbar" id="tabbar"></div>
+      <div class="title-controls">
+        <button class="icon-btn" title="Pause"><svg viewBox="0 -960 960 960"><path d="M560-200v-560h160v560H560Zm-320 0v-560h160v560H240Z"/></svg></button>
+        <span class="live">LIVE</span>
+        <button class="icon-btn" id="btn-close" title="Close view"><svg viewBox="0 -960 960 960"><path d="M330-120 120-330v-300l210-210h300l210 210v300L630-120H330Zm36-190 114-114 114 114 56-56-114-114 114-114-56-56-114 114-114-114-56 56 114 114-114 114 56 56Zm-2 110h232l164-164v-232L596-760H364L200-596v232l164 164Zm116-280Z"/></svg></button>
+        <button class="icon-btn" id="btn-pop" title="Pop out view"><svg viewBox="0 -960 960 960"><path d="M520-400v-120H400v-80h120v-120h80v120h120v80H600v120h-80ZM160-80q-33 0-56.5-23.5T80-160v-480q0-33 23.5-56.5T160-720h80v-80q0-33 23.5-56.5T320-880h480q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240h-80v80q0 33-23.5 56.5T640-80H160Zm160-240h480v-480H320v480Z"/></svg></button>
+        <button class="icon-btn" id="btn-add" title="Add tab"><svg viewBox="0 -960 960 960"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg></button>
+      </div>
+    </div>
+    <div class="area" id="area"><div class="grid" id="grid"></div></div>
+    <div class="controls" id="controls"></div>
+  </div>
+</div></div>
+
+<div class="below">
+  <div class="panel">
+    <h3>Walkthroughs</h3>
+    <div class="scen-tabs" id="scen-tabs"></div>
+    <p class="scen-desc" id="scen-desc"></p>
+    <div class="steps" id="steps"></div>
+    <p class="free"><b>Free play.</b> Drag a tab pill down into the view. Press + and drag a type into the view, or click one for a new tab. Move the pointer to the top edge of a view in a split for its handle: drag the grip to move or swap, drag it onto the tab bar to take the view out, or press full screen. Click a view to focus it. Close acts on the focused view. Escape cancels a drag or leaves full screen.</p>
+    <button class="reset" id="reset">Reset to three tabs</button>
+  </div>
+  <div class="panel">
+    <h3>State</h3>
+    <div id="state"></div>
+  </div>
+</div>
+
+<script>
+/* ---------- Grid rules: pure, no DOM. This part could lift into src/hub/splitGrid.ts ---------- */
+const SplitGrid = (() => {
+  const LIMITS = { views: 6, cols: 3, rows: 3, minW: 200, minH: 140 };
+  const K = {
+    x: { p: "col", s: "cs", n: "cols", z: "colSizes", word: "column" },
+    y: { p: "row", s: "rs", n: "rows", z: "rowSizes", word: "row" }
+  };
+  const axisOf = (side) => (side === "left" || side === "right" ? "x" : "y");
+  const other = (axis) => (axis === "x" ? "y" : "x");
+  const clone = (g) => ({ cols: g.cols, rows: g.rows, colSizes: [...g.colSizes], rowSizes: [...g.rowSizes], views: g.views.map((v) => ({ ...v })) });
+  const equal = (n) => Array(n).fill(1 / n);
+  const sum = (a, from, to) => a.slice(from, to).reduce((s, x) => s + x, 0);
+
+  function single(view) {
+    return { cols: 1, rows: 1, colSizes: [1], rowSizes: [1], views: [{ ...view, col: 0, row: 0, cs: 1, rs: 1 }] };
+  }
+  function make(cols, rows, views) {
+    return { cols, rows, colSizes: equal(cols), rowSizes: equal(rows), views };
+  }
+
+  /** Why a grid is not allowed, or null. `area` is the grid's size in px. */
+  function refusal(g, area) {
+    if (g.views.length > LIMITS.views) return "Up to 6 views";
+    if (g.cols > LIMITS.cols) return "Up to 3 columns";
+    if (g.rows > LIMITS.rows) return "Up to 3 rows";
+    if (area && (Math.min(...g.colSizes) * area.w < LIMITS.minW - 0.5 || Math.min(...g.rowSizes) * area.h < LIMITS.minH - 0.5)) return "Window too small";
+    return null;
+  }
+  const ROOM = new Set(["Up to 3 columns", "Up to 3 rows", "Window too small"]);
+
+  /** Cut track c in half where it is. Views crossing it widen by a track but keep their size. */
+  function cutTrack(g, axis, c) {
+    const k = K[axis];
+    g[k.n]++;
+    const half = g[k.z][c] / 2;
+    g[k.z].splice(c, 1, half, half);
+    for (const v of g.views) {
+      if (v[k.p] > c) v[k.p]++;
+      else if (v[k.p] + v[k.s] - 1 >= c) v[k.s]++;
+    }
+  }
+
+  /**
+   * Split the target where it is. A target one track wide is cut through its middle. A wider target is cut
+   * at its existing line nearest its middle; on a tie the new view gets the smaller part.
+   */
+  function splitInPlace(g0, targetId, side, view) {
+    const g = clone(g0);
+    const t = g.views.find((v) => v.id === targetId);
+    const axis = axisOf(side), k = K[axis], o = K[other(axis)];
+    const before = side === "left" || side === "top";
+    const nv = { ...view, [o.p]: t[o.p], [o.s]: t[o.s] };
+    if (t[k.s] >= 2) {
+      const start = t[k.p], end = t[k.p] + t[k.s];
+      const mid = (sum(g[k.z], 0, start) + sum(g[k.z], 0, end)) / 2;
+      let line = null, best = Infinity;
+      for (let L = start + 1; L < end; L++) {
+        const d = Math.abs(sum(g[k.z], 0, L) - mid);
+        const tie = Math.abs(d - best) < 1e-9;
+        if ((!tie && d < best) || (tie && (before ? L < line : L > line))) { best = d; line = L; }
+      }
+      if (before) { nv[k.p] = start; nv[k.s] = line - start; t[k.p] = line; t[k.s] = end - line; }
+      else { nv[k.p] = line; nv[k.s] = end - line; t[k.s] = line - start; }
+      g.views.push(nv);
+      return { grid: g, how: "line" };
+    }
+    const c = t[k.p];
+    cutTrack(g, axis, c);
+    t[k.s] = 1;
+    nv[k.s] = 1;
+    if (before) { nv[k.p] = c; t[k.p] = c + 1; }
+    else nv[k.p] = c + 1;
+    g.views.push(nv);
+    return { grid: g, how: "cut" };
+  }
+
+  /**
+   * Halving the target would leave no room: the neighbour on the drop side gives up space instead. If every
+   * view there is more than one track wide, the new view takes the track next to the target. Otherwise that
+   * track is cut in half and the new view takes the half next to the target. The neighbours must sit within
+   * the target's span, so they stay rectangles.
+   */
+  function splitBorrow(g0, targetId, side, view) {
+    const g = clone(g0);
+    const t = g.views.find((v) => v.id === targetId);
+    const axis = axisOf(side), k = K[axis], o = K[other(axis)];
+    const before = side === "left" || side === "top";
+    if (t[k.s] !== 1) return null;
+    const c = before ? t[k.p] - 1 : t[k.p] + 1;
+    if (c < 0 || c >= g[k.n]) return null;
+    const lo = t[o.p], hi = t[o.p] + t[o.s];
+    const hits = g.views.filter((v) => v !== t && v[k.p] <= c && v[k.p] + v[k.s] > c && v[o.p] < hi && v[o.p] + v[o.s] > lo);
+    if (hits.length === 0 || hits.some((v) => v[o.p] < lo || v[o.p] + v[o.s] > hi)) return null;
+    let at = c;
+    if (hits.some((v) => v[k.s] < 2)) {
+      cutTrack(g, axis, c);
+      at = before ? c + 1 : c;
+    }
+    for (const v of hits) {
+      if (!before) v[k.p]++;
+      v[k.s]--;
+    }
+    g.views.push({ ...view, [k.p]: at, [k.s]: 1, [o.p]: lo, [o.s]: hi - lo });
+    return { grid: g, how: "borrow", from: hits.map((v) => v.id) };
+  }
+
+  /** A full-height column or full-width row on one edge of the grid. It gets an equal share. */
+  function addEdge(g0, side, view) {
+    const g = clone(g0);
+    const axis = axisOf(side), k = K[axis], o = K[other(axis)];
+    const n = g[k.n];
+    g[k.z] = g[k.z].map((s) => (s * n) / (n + 1));
+    const nv = { ...view, [o.p]: 0, [o.s]: g[o.n], [k.s]: 1 };
+    if (side === "left" || side === "top") {
+      for (const v of g.views) v[k.p]++;
+      nv[k.p] = 0;
+      g[k.z].unshift(1 / (n + 1));
+    } else {
+      nv[k.p] = n;
+      g[k.z].push(1 / (n + 1));
+    }
+    g[k.n]++;
+    g.views.push(nv);
+    return { grid: g, how: "edge" };
+  }
+
+  /** Remove a view. Neighbours that exactly cover one side stretch into the space: left, top, right, bottom. */
+  function remove(g0, id) {
+    const g = clone(g0);
+    const r = g.views.find((v) => v.id === id);
+    g.views = g.views.filter((v) => v !== r);
+    if (g.views.length === 0) return { cols: 1, rows: 1, colSizes: [1], rowSizes: [1], views: [] };
+    for (const side of ["left", "top", "right", "bottom"]) {
+      const axis = axisOf(side), k = K[axis], o = K[other(axis)];
+      const touching =
+        side === "left" || side === "top"
+          ? g.views.filter((v) => v[k.p] + v[k.s] === r[k.p])
+          : g.views.filter((v) => v[k.p] === r[k.p] + r[k.s]);
+      const lo = r[o.p], hi = r[o.p] + r[o.s];
+      const hits = touching.filter((v) => v[o.p] < hi && v[o.p] + v[o.s] > lo);
+      if (hits.length === 0) continue;
+      if (hits.some((v) => v[o.p] < lo || v[o.p] + v[o.s] > hi)) continue;
+      if (hits.reduce((s, v) => s + v[o.s], 0) !== hi - lo) continue;
+      for (const v of hits) {
+        if (side === "right" || side === "bottom") v[k.p] = r[k.p];
+        v[k.s] += r[k.s];
+      }
+      return collapse(g);
+    }
+    return collapse(g);
+  }
+
+  /** Drop lines that no longer separate two views. The tracks either side merge and keep their total size. */
+  function collapse(g) {
+    for (const axis of ["x", "y"]) {
+      const k = K[axis];
+      for (let i = g[k.n] - 1; i >= 1; i--) {
+        if (g.views.some((v) => v[k.p] === i)) continue;
+        for (const v of g.views) {
+          if (v[k.p] > i) v[k.p]--;
+          else if (v[k.p] < i && v[k.p] + v[k.s] > i) v[k.s]--;
+        }
+        g[k.z][i - 1] += g[k.z][i];
+        g[k.z].splice(i, 1);
+        g[k.n]--;
+      }
+    }
+    return g;
+  }
+
+  function swap(g0, a, b) {
+    const g = clone(g0);
+    const va = g.views.find((v) => v.id === a), vb = g.views.find((v) => v.id === b);
+    for (const f of ["col", "row", "cs", "rs"]) [va[f], vb[f]] = [vb[f], va[f]];
+    return g;
+  }
+
+  function rename(g, from, to) {
+    const c = clone(g);
+    c.views.forEach((v) => { if (v.id === from) v.id = to; });
+    return c;
+  }
+
+  /**
+   * What a drop does. `op` is { kind: "split" | "edge" | "swap", targetId, side, view, movedId }.
+   * `shown` is the grid as the user sees it with the new view added (the moved view still in its old place),
+   * so the preview sits where the cursor is. `grid` is the result after the moved view leaves its old place.
+   */
+  function place(g, op, area) {
+    if (op.kind === "swap") {
+      const r = swap(g, op.movedId, op.targetId);
+      return { grid: r, shown: r, previewId: op.movedId, how: "swap" };
+    }
+    const incoming = { id: "__incoming", type: op.view.type };
+    const tries = op.kind === "edge"
+      ? [() => addEdge(g, op.side, incoming)]
+      : [() => splitInPlace(g, op.targetId, op.side, incoming), () => splitBorrow(g, op.targetId, op.side, incoming)];
+    let first = null;
+    for (const attempt of tries) {
+      const r = attempt();
+      if (!r) continue;
+      let grid = op.movedId ? remove(r.grid, op.movedId) : r.grid;
+      grid = rename(grid, "__incoming", op.view.id);
+      const why = refusal(grid, area);
+      if (!why) return { ...r, grid, shown: r.grid, previewId: "__incoming" };
+      first = first || why;
+      if (!ROOM.has(why)) break;
+    }
+    return { refuse: first };
+  }
+
+  /** Left to right, then top to bottom. What a phone shows as separate tabs. */
+  function readingOrder(g) {
+    return [...g.views].sort((a, b) => a.row - b.row || a.col - b.col);
+  }
+
+  function rect(g, v, area) {
+    return {
+      x: sum(g.colSizes, 0, v.col) * area.w,
+      y: sum(g.rowSizes, 0, v.row) * area.h,
+      w: sum(g.colSizes, v.col, v.col + v.cs) * area.w,
+      h: sum(g.rowSizes, v.row, v.row + v.rs) * area.h
+    };
+  }
+
+  return { LIMITS, single, make, refusal, place, remove, readingOrder, rect };
+})();
+
+/* ---------- Page shell ---------- */
+const TYPES = {
+  LineGraph: { icon: "📉", title: "Line Graph", key: "⌥G" },
+  TrackMap: { icon: "🏁", title: "Track and laps", key: "" },
+  Table: { icon: "🔢", title: "Table", key: "⌥T" },
+  Statistics: { icon: "📊", title: "Statistics", key: "⌥S" },
+  Console: { icon: "💬", title: "Console", key: "⌥C" },
+  Video: { icon: "🎬", title: "Video", key: "⌥V" },
+  Trackside: { icon: "🚦", title: "Trackside", key: "" },
+  Cells: { icon: "🔋", title: "Cells", key: "⌥B" },
+  Points: { icon: "📍", title: "Points", key: "⌥P" },
+  DriverInputs: { icon: "🎮", title: "Driver Inputs", key: "⌥J" },
+  CarDynamics: { icon: "🏎", title: "Car Dynamics", key: "⌥D" },
+  Metadata: { icon: "🔍", title: "Metadata", key: "⌥I" }
+};
+const ICONS = {
+  grip: '<svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>',
+  full: '<svg viewBox="0 -960 960 960"><path d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z"/></svg>',
+  restore: '<svg viewBox="0 -960 960 960"><path d="m136-80-56-56 264-264H160v-80h320v320h-80v-184L136-80Zm344-400v-320h80v184l264-264 56 56-264 264h184v80H480Z"/></svg>'
+};
+
+let S; // page state
+let viewSeq = 0, tabSeq = 0;
+const log = [];
+
+function newView(type) { return { id: "v" + ++viewSeq, type }; }
+function newTab(type) { const v = newView(type); return { id: "t" + ++tabSeq, grid: SplitGrid.single(v), focused: v.id, full: null }; }
+function docsTab() { return { id: "docs", docs: true }; }
+const selTab = () => S.tabs[S.sel];
+const viewTitle = (v) => TYPES[v.type].title;
+const viewName = (v) => TYPES[v.type].icon + " " + TYPES[v.type].title;
+function findView(id) { for (const t of S.tabs) if (!t.docs) { const v = t.grid.views.find((x) => x.id === id); if (v) return { tab: t, view: v }; } return null; }
+
+function note(msg) { log.unshift(msg); log.length = Math.min(log.length, 7); }
+
+function reset(types = ["LineGraph", "TrackMap", "Trackside"], sel = 1) {
+  viewSeq = 0; tabSeq = 0; log.length = 0;
+  const tabs = [docsTab(), ...types.map(newTab)];
+  S = { tabs, sel: Math.min(sel, tabs.length - 1), picker: false };
+  note("Reset.");
+  render();
+}
+
+/* Build a grid tab directly from a spec, for walkthrough starting points */
+function gridTab(cols, rows, cells) {
+  const views = cells.map(([type, col, row, cs = 1, rs = 1]) => ({ ...newView(type), col, row, cs, rs }));
+  return { id: "t" + ++tabSeq, grid: SplitGrid.make(cols, rows, views), focused: views[0].id, full: null };
+}
+
+/* ---------- Rendering ---------- */
+const $ = (id) => document.getElementById(id);
+const area = $("area"), gridEl = $("grid"), tabbar = $("tabbar");
+
+function areaSize() { const r = area.getBoundingClientRect(); return { w: area.offsetWidth, h: area.offsetHeight, x: r.left, y: r.top, k: r.width / area.offsetWidth }; }
+
+/* The app is drawn at 1200 × 700 and scaled to fit, so grid limits use its real size */
+function fit() {
+  const k = Math.min(1, $("stage").clientWidth / 1200);
+  $("app").style.transform = `scale(${k})`;
+  $("stage").style.height = 700 * k + "px";
+}
+window.addEventListener("resize", fit);
+
+function body(type) {
+  switch (type) {
+    case "LineGraph":
+      return `<svg viewBox="0 0 400 200" preserveAspectRatio="none">${[40, 80, 120, 160].map((y) => `<line x1="0" x2="400" y1="${y}" y2="${y}" stroke="#333" vector-effect="non-scaling-stroke"/>`).join("")}${[80, 160, 240, 320].map((x) => `<line y1="0" y2="200" x1="${x}" x2="${x}" stroke="#333" vector-effect="non-scaling-stroke"/>`).join("")}<polyline fill="none" stroke="#ff9f0a" stroke-width="2" vector-effect="non-scaling-stroke" points="${Array.from({ length: 41 }, (_, i) => `${i * 10},${100 - 60 * Math.sin(i / 5)}`).join(" ")}"/><polyline fill="none" stroke="#64d2ff" stroke-width="2" vector-effect="non-scaling-stroke" points="${Array.from({ length: 41 }, (_, i) => `${i * 10},${110 - 35 * Math.cos(i / 3.3)}`).join(" ")}"/></svg>`;
+    case "TrackMap":
+      return `<svg viewBox="0 0 220 140"><path d="M30 100 C 20 40, 80 20, 110 45 S 170 20, 195 50 S 180 125, 120 115 S 45 135, 30 100 Z" fill="none" stroke="#777" stroke-width="7" stroke-linejoin="round"/><path d="M30 100 C 20 40, 80 20, 110 45" fill="none" stroke="#32d74b" stroke-width="3"/><circle cx="110" cy="45" r="5" fill="#fff"/></svg>`;
+    case "Trackside":
+      return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;height:100%;align-content:start">${[["Speed", "84", "km/h"], ["SoC", "72", "%"], ["Pack", "512", "V"], ["Max cell", "41", "°C"], ["Motor", "63", "°C"], ["Lap", "1:12.4", ""]].map(([l, n, u]) => `<div style="background:#2c2c2e;border-radius:6px;padding:8px"><div style="color:#999;font-size:11px">${l}</div><div style="font-size:24px;font-weight:600">${n}<span style="font-size:12px;color:#999"> ${u}</span></div></div>`).join("")}</div>`;
+    case "Cells":
+      return `<div style="display:grid;grid-template-columns:repeat(18,1fr);gap:2px;height:100%">${Array.from({ length: 108 }, (_, i) => `<div style="background:hsl(${120 - ((i * 37) % 50)},45%,${28 + ((i * 13) % 9)}%);border-radius:2px"></div>`).join("")}</div>`;
+    case "DriverInputs":
+      return `<svg viewBox="0 0 200 120"><rect x="30" y="15" width="26" height="90" rx="3" fill="#333"/><rect x="30" y="45" width="26" height="60" rx="3" fill="#32d74b"/><rect x="70" y="15" width="26" height="90" rx="3" fill="#333"/><rect x="70" y="95" width="26" height="10" rx="3" fill="#ff453a"/><path d="M120 85 A 40 40 0 0 1 190 85" fill="none" stroke="#555" stroke-width="6"/><line x1="155" y1="85" x2="168" y2="52" stroke="#fff" stroke-width="3"/></svg>`;
+    case "CarDynamics":
+      return `<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" fill="none" stroke="#444"/><circle cx="60" cy="60" r="25" fill="none" stroke="#333"/><line x1="10" x2="110" y1="60" y2="60" stroke="#333"/><line y1="10" y2="110" x1="60" x2="60" stroke="#333"/><circle cx="74" cy="44" r="5" fill="#64d2ff"/></svg>`;
+    case "Statistics":
+      return `<svg viewBox="0 0 200 100" preserveAspectRatio="none">${[10, 25, 45, 70, 85, 60, 40, 22, 12, 6].map((h, i) => `<rect x="${i * 20 + 2}" y="${100 - h}" width="16" height="${h}" fill="#5e5ce6"/>`).join("")}</svg>`;
+    default:
+      return `<div style="height:100%;display:grid;place-items:center;color:#666;font-size:13px">${TYPES[type].icon} ${TYPES[type].title}</div>`;
+  }
+}
+
+function renderTabbar(dragInsertX) {
+  tabbar.innerHTML = "";
+  S.tabs.forEach((t, i) => {
+    const el = document.createElement("div");
+    el.className = "tab" + (i === S.sel ? " selected" : "");
+    el.dataset.index = i;
+    if (t.docs) el.textContent = "📖";
+    else if (t.grid.views.length === 1) {
+      el.textContent = viewName(t.grid.views[0]);
+    } else {
+      el.classList.add("group");
+      for (const v of SplitGrid.readingOrder(t.grid)) {
+        const seg = document.createElement("span");
+        seg.className = "seg" + (v.id === t.focused ? " focus" : "");
+        seg.textContent = v.id === t.focused ? viewName(v) : TYPES[v.type].icon;
+        seg.title = viewTitle(v);
+        seg.dataset.view = v.id;
+        el.appendChild(seg);
+      }
+    }
+    el.addEventListener("pointerdown", (e) => onTabDown(e, i));
+    tabbar.appendChild(el);
+  });
+  if (dragInsertX !== undefined) {
+    const line = document.createElement("div");
+    line.className = "insert-line";
+    line.style.left = dragInsertX + "px";
+    tabbar.appendChild(line);
+  }
+}
+
+function renderGrid() {
+  const t = selTab();
+  gridEl.innerHTML = "";
+  if (t.docs) {
+    gridEl.className = "grid single";
+    gridEl.style.gridTemplateColumns = "1fr";
+    gridEl.style.gridTemplateRows = "1fr";
+    gridEl.innerHTML = `<div class="view docs"><h2>Documentation</h2>The docs tab never joins a split. Select another tab to try split views.</div>`;
+    return;
+  }
+  const g = t.grid;
+  const multi = g.views.length > 1;
+  gridEl.className = "grid" + (multi && !t.full ? "" : " single");
+  const shown = t.full ? g.views.filter((v) => v.id === t.full) : g.views;
+  gridEl.style.gridTemplateColumns = t.full ? "1fr" : g.colSizes.map((x) => x + "fr").join(" ");
+  gridEl.style.gridTemplateRows = t.full ? "1fr" : g.rowSizes.map((x) => x + "fr").join(" ");
+  for (const v of shown) {
+    const el = document.createElement("div");
+    el.className = "view" + (multi && v.id === t.focused ? " focus" : "");
+    el.dataset.view = v.id;
+    if (!t.full) {
+      el.style.gridColumn = `${v.col + 1} / span ${v.cs}`;
+      el.style.gridRow = `${v.row + 1} / span ${v.rs}`;
+    }
+    el.innerHTML = `<div class="body">${body(v.type)}</div>`;
+    if (multi) {
+      const h = document.createElement("div");
+      h.className = "handle";
+      h.innerHTML = `<button class="grip" title="Drag to move">${ICONS.grip}</button><button class="fs" title="${t.full ? "Restore" : "Full screen"}">${t.full ? ICONS.restore : ICONS.full}</button>`;
+      h.querySelector(".grip").addEventListener("pointerdown", (e) => onGripDown(e, v.id));
+      h.querySelector(".grip").addEventListener("dblclick", () => toggleFull(v.id));
+      h.querySelector(".fs").addEventListener("click", () => toggleFull(v.id));
+      el.appendChild(h);
+    }
+    el.addEventListener("pointerdown", (e) => { if (!e.target.closest(".handle")) focusView(v.id); });
+    gridEl.appendChild(el);
+  }
+}
+
+function renderControls() {
+  const c = $("controls");
+  const t = selTab();
+  if (t.docs) { c.innerHTML = ""; return; }
+  const v = t.grid.views.find((x) => x.id === t.focused);
+  const cols = v.type === "LineGraph" ? ["Left Axis", "Discrete Fields", "Right Axis"] : v.type === "Trackside" ? ["Tiles", "Limits"] : [TYPES[v.type].title + " sources"];
+  c.innerHTML = cols.map((h) => `<div class="col"><h4>${h}</h4><div class="hint">Drag fields here</div></div>`).join("");
+  if (t.grid.views.length > 1) c.firstChild.querySelector("h4").insertAdjacentHTML("beforebegin", `<div style="font-size:11px;color:var(--accent);margin-bottom:2px">${viewName(v)} (focused)</div>`);
+}
+
+function renderState() {
+  const t = selTab();
+  const el = $("state");
+  if (t.docs) { el.innerHTML = `<dl><dt>Selected tab</dt><dd>Documentation</dd></dl>` + logHtml(); return; }
+  const g = t.grid;
+  const range = (p, s) => (s === 1 ? `${p + 1}` : `${p + 1} to ${p + s}`);
+  const focus = g.views.find((v) => v.id === t.focused);
+  const full = t.full ? g.views.find((v) => v.id === t.full) : null;
+  const mini = `<div class="mini" style="grid-template-columns:${g.colSizes.map((x) => x + 'fr').join(' ')};grid-template-rows:${g.rowSizes.map((x) => x + 'fr').join(' ')}">${g.views.map((v) => `<div class="${v.id === t.focused ? "f" : ""}" style="grid-column:${v.col + 1}/span ${v.cs};grid-row:${v.row + 1}/span ${v.rs}">${TYPES[v.type].icon}<br>${viewTitle(v)}</div>`).join("")}</div>`;
+  el.innerHTML = `<dl>
+    <dt>Selected tab</dt><dd>${g.views.length === 1 ? viewName(g.views[0]) : "Split, " + g.views.length + " of 6 views"}</dd>
+    <dt>Grid</dt><dd>${g.cols} column${g.cols > 1 ? "s" : ""} (${pct(g.colSizes)}) × ${g.rows} row${g.rows > 1 ? "s" : ""} (${pct(g.rowSizes)})</dd>
+    <dt>Focused</dt><dd>${viewName(focus)}</dd>
+    <dt>Full screen</dt><dd>${full ? viewName(full) : "No"}</dd>
+    <dt>Tab bar</dt><dd>${S.tabs.map((x) => (x.docs ? "📖" : x.grid.views.length === 1 ? viewTitle(x.grid.views[0]) : "[" + SplitGrid.readingOrder(x.grid).map(viewTitle).join(" | ") + "]")).join(", ")}</dd>
+  </dl>
+  ${mini}
+  <dl>${SplitGrid.readingOrder(g).map((v) => `<dt>${viewName(v)}</dt><dd>column ${range(v.col, v.cs)}, row ${range(v.row, v.rs)}</dd>`).join("")}</dl>
+  <dl><dt>On a phone</dt><dd>${g.views.length > 1 ? SplitGrid.readingOrder(g).map(viewTitle).join(", ") + " as separate tabs" : "Same tab"}</dd></dl>` + logHtml();
+}
+function pct(sizes) { return sizes.map((x) => Math.round(x * 100) + "%").join(", "); }
+function howNote(h) {
+  const word = h.side === "left" || h.side === "right" ? "column" : "row";
+  if (h.how === "line") return ` It split at the existing ${word} line, so the grid kept its ${word}s.`;
+  if (h.how === "borrow") return ` Halving the target would not fit, so ${h.from.map((id) => viewTitle(findView(id).view)).join(" and ")} gave up space instead.`;
+  return "";
+}
+function logHtml() { return `<h3 style="margin-top:6px">What happened</h3><ol class="log">${log.map((l) => `<li>${l}</li>`).join("")}</ol>`; }
+
+function render() {
+  renderTabbar();
+  renderGrid();
+  renderControls();
+  renderState();
+  $("btn-add").classList.toggle("on", S.picker);
+}
+
+/* ---------- Actions ---------- */
+function focusView(id) {
+  const t = selTab();
+  if (t.focused === id) return;
+  t.focused = id;
+  const f = findView(id);
+  note(`Focused ${viewName(f.view)}. The controls panel shows its controls.`);
+  render();
+}
+function toggleFull(id) {
+  const t = selTab();
+  const v = findView(id).view;
+  if (t.full) { t.full = null; note(`Restored the split.`); }
+  else { t.full = id; t.focused = id; note(`${viewName(v)} is full screen. The other views stop drawing.`); }
+  render();
+}
+function closeFocused() {
+  const t = selTab();
+  if (t.docs) return;
+  const v = t.grid.views.find((x) => x.id === t.focused);
+  if (t.grid.views.length === 1) {
+    S.tabs.splice(S.sel, 1);
+    S.sel = Math.min(S.sel, S.tabs.length - 1);
+    note(`Closed the ${viewName(v)} tab.`);
+  } else {
+    t.grid = SplitGrid.remove(t.grid, v.id);
+    if (t.full === v.id) t.full = null;
+    t.focused = SplitGrid.readingOrder(t.grid)[0].id;
+    note(`Closed ${viewName(v)}. Its neighbours stretched into the space.`);
+  }
+  render();
+}
+
+/* ---------- Picker ---------- */
+let pickerEl = null;
+function openPicker() {
+  closePicker();
+  S.picker = true;
+  const app = $("app").getBoundingClientRect();
+  const k = app.width / 1200;
+  const b = $("btn-add").getBoundingClientRect();
+  pickerEl = document.createElement("div");
+  pickerEl.className = "picker";
+  pickerEl.style.top = (b.bottom - app.top) / k + 4 + "px";
+  pickerEl.style.right = (app.right - b.right) / k + "px";
+  pickerEl.innerHTML = Object.entries(TYPES).map(([k, t]) => `<div class="row" data-type="${k}"><span>${t.icon}</span><span>${t.title}</span><span class="key">${t.key}</span></div>`).join("") + `<div class="tip">Click for a new tab. Drag into the view to split it.</div>`;
+  pickerEl.querySelectorAll(".row").forEach((row) => row.addEventListener("pointerdown", (e) => onTypeDown(e, row.dataset.type)));
+  $("app").appendChild(pickerEl);
+  $("btn-add").classList.add("on");
+}
+function closePicker() {
+  if (pickerEl) pickerEl.remove();
+  pickerEl = null;
+  if (S) S.picker = false;
+  $("btn-add").classList.remove("on");
+}
+
+/* ---------- Dragging ---------- */
+let drag = null; // { kind: "tab" | "type" | "view", tabIndex?, type?, viewId?, x, y, started }
+const ghost = document.createElement("div"); ghost.className = "ghost"; ghost.hidden = true; document.body.appendChild(ghost);
+const refuseEl = document.createElement("div"); refuseEl.className = "refuse"; refuseEl.hidden = true; document.body.appendChild(refuseEl);
+let previewEl = null;
+
+function dragLabel(d) {
+  if (d.kind === "tab") { const t = S.tabs[d.tabIndex]; return t.grid.views.length === 1 ? viewName(t.grid.views[0]) : "Split tab"; }
+  if (d.kind === "type") return TYPES[d.type].icon + " " + TYPES[d.type].title;
+  return viewName(findView(d.viewId).view);
+}
+
+function onTabDown(e, i) {
+  if (e.button !== 0) return;
+  const seg = e.target.closest(".seg");
+  drag = { kind: "tab", tabIndex: i, x: e.clientX, y: e.clientY, started: false, clickSeg: seg ? seg.dataset.view : null };
+  if (S.tabs[i].docs) drag.noDrag = true;
+}
+function onTypeDown(e, type) {
+  drag = { kind: "type", type, x: e.clientX, y: e.clientY, started: false };
+  e.stopPropagation();
+}
+function onGripDown(e, id) {
+  e.stopPropagation();
+  drag = { kind: "view", viewId: id, x: e.clientX, y: e.clientY, started: false };
+}
+
+/** What dropping at (cx, cy) would do. Returns { op, grid?, rect?, label?, refuse?, insert? } */
+function hitTest(d, cx, cy) {
+  const bar = tabbar.getBoundingClientRect();
+  const a = areaSize();
+  const t = selTab();
+
+  // Over the tab bar: reorder, or take a view out, or add a new tab there
+  if (cy < bar.bottom + 12) {
+    if (d.kind === "tab" && S.tabs[d.tabIndex].docs) return { op: "none" };
+    const pills = [...tabbar.querySelectorAll(".tab")];
+    let best = 0, bestDist = Infinity;
+    pills.forEach((p, i) => { const dist = Math.abs(cx - p.getBoundingClientRect().right); if (dist < bestDist) { bestDist = dist; best = i; } });
+    return { op: "bar", insertAfter: best, insertX: pills[best].getBoundingClientRect().right - bar.left + 1 };
+  }
+
+  if (cx < a.x || cx > a.x + a.w * a.k || cy < a.y || cy > a.y + a.h * a.k) return { op: "none" };
+  if (t.docs) return { op: "refuse", refuse: "Docs tab can't split" };
+  if (d.kind === "tab") {
+    if (d.tabIndex === S.sel) return { op: "refuse", refuse: "Already in this tab" };
+    if (S.tabs[d.tabIndex].grid.views.length > 1) return { op: "refuse", refuse: "Move views one at a time" };
+  }
+
+  const incoming = d.kind === "tab" ? S.tabs[d.tabIndex].grid.views[0] : d.kind === "type" ? { id: "__type", type: d.type } : findView(d.viewId).view;
+  const movedId = d.kind === "view" ? d.viewId : null;
+  const strip = 24;
+  const lx = (cx - a.x) / a.k, ly = (cy - a.y) / a.k;
+
+  let op = null;
+  if (t.grid.views.length > 1) {
+    const side = lx < strip ? "left" : lx > a.w - strip ? "right" : ly < strip ? "top" : ly > a.h - strip ? "bottom" : null;
+    if (side) op = { kind: "edge", side };
+  }
+  if (!op) {
+    const viewEl = document.elementsFromPoint(cx, cy).map((n) => n.closest && n.closest(".view")).find((n) => n && n.dataset.view);
+    if (!viewEl) return { op: "none" };
+    const targetId = viewEl.dataset.view;
+    if (targetId === movedId) return { op: "none" };
+    const r = viewEl.getBoundingClientRect();
+    const nx = (cx - r.left) / r.width - 0.5, ny = (cy - r.top) / r.height - 0.5;
+    if (movedId && Math.abs(nx) < 0.2 && Math.abs(ny) < 0.2) op = { kind: "swap", targetId };
+    else op = { kind: "split", targetId, side: Math.abs(nx) > Math.abs(ny) ? (nx < 0 ? "left" : "right") : ny < 0 ? "top" : "bottom" };
+  }
+  const res = SplitGrid.place(t.grid, { ...op, view: { id: incoming.id, type: incoming.type }, movedId }, a);
+  if (res.refuse) return { op: "refuse", refuse: res.refuse };
+  const shownView = res.shown.views.find((v) => v.id === res.previewId);
+  return { op: op.kind, side: op.side, targetId: op.targetId, grid: res.grid, how: res.how, from: res.from, rect: SplitGrid.rect(res.shown, shownView, a) };
+}
+
+function showHit(d, h, cx, cy) {
+  ghost.hidden = false;
+  ghost.textContent = dragLabel(d);
+  ghost.style.left = cx + "px";
+  ghost.style.top = cy + "px";
+  refuseEl.hidden = h.op !== "refuse";
+  if (h.op === "refuse") { refuseEl.textContent = h.refuse; refuseEl.style.left = cx + "px"; refuseEl.style.top = cy + "px"; }
+  renderTabbar(h.op === "bar" ? h.insertX : undefined);
+  if (h.rect) {
+    if (!previewEl) { previewEl = document.createElement("div"); previewEl.className = "preview"; area.appendChild(previewEl); }
+    Object.assign(previewEl.style, { left: h.rect.x + 2 + "px", top: h.rect.y + 2 + "px", width: h.rect.w - 4 + "px", height: h.rect.h - 4 + "px" });
+  } else if (previewEl) { previewEl.remove(); previewEl = null; }
+}
+function clearHit() {
+  ghost.hidden = true;
+  refuseEl.hidden = true;
+  if (previewEl) { previewEl.remove(); previewEl = null; }
+  gridEl.querySelectorAll(".lifted").forEach((el) => el.classList.remove("lifted"));
+  renderTabbar();
+}
+
+function startDrag(d) {
+  d.started = true;
+  closePicker();
+  // Dragging into a full-screen grid shows the split again
+  const t = selTab();
+  if (!t.docs && t.full) { t.full = null; renderGrid(); }
+  // A moved view stays in place, dimmed, so the preview is drawn against what you see
+  if (d.kind === "view") gridEl.querySelector(`.view[data-view="${d.viewId}"]`)?.classList.add("lifted");
+}
+
+function drop(d, h) {
+  const t = selTab();
+  if (h.op === "bar") {
+    if (d.kind === "tab") {
+      const [moved] = S.tabs.splice(d.tabIndex, 1);
+      let at = h.insertAfter + (h.insertAfter >= d.tabIndex ? 0 : 1);
+      at = Math.max(1, at);
+      S.tabs.splice(at, 0, moved);
+      S.sel = S.tabs.indexOf(t);
+      note(`Reordered tabs.`);
+    } else if (d.kind === "type") {
+      const nt = newTab(d.type);
+      S.tabs.splice(Math.max(1, h.insertAfter + 1), 0, nt);
+      S.sel = S.tabs.indexOf(nt);
+      note(`New ${TYPES[d.type].title} tab.`);
+    } else {
+      const v = findView(d.viewId).view;
+      t.grid = SplitGrid.remove(t.grid, d.viewId);
+      if (t.focused === d.viewId) t.focused = SplitGrid.readingOrder(t.grid)[0].id;
+      const nt = { id: "t" + ++tabSeq, grid: SplitGrid.single(v), focused: v.id, full: null };
+      S.tabs.splice(Math.max(1, h.insertAfter + 1), 0, nt);
+      S.sel = S.tabs.indexOf(t);
+      note(`Took ${viewName(v)} out into its own tab. The split filled the gap.`);
+    }
+    return render();
+  }
+  if (!h.grid) return;
+  if (d.kind === "tab") {
+    const src = S.tabs[d.tabIndex];
+    const v = src.grid.views[0];
+    S.tabs.splice(d.tabIndex, 1);
+    S.sel = S.tabs.indexOf(t);
+    t.grid = h.grid;
+    t.focused = v.id;
+    note(`Dropped the ${viewName(v)} tab ${h.op === "edge" ? "on the " + h.side + " edge of the split" : "on the " + h.side + " of " + viewTitle(findView(h.targetId).view)}. It left the tab bar.${howNote(h)}`);
+  } else if (d.kind === "type") {
+    const nv = newView(d.type);
+    t.grid = { ...h.grid, views: h.grid.views.map((v) => (v.id === "__type" ? { ...v, id: nv.id } : v)) };
+    t.focused = nv.id;
+    note(`Added a new ${TYPES[d.type].title} view ${h.op === "edge" ? "along the " + h.side + " edge" : "on the " + h.side + " of " + viewTitle(findView(h.targetId).view)}.${howNote(h)}`);
+  } else {
+    const v = findView(d.viewId).view;
+    t.grid = h.grid;
+    t.focused = v.id;
+    note(h.op === "swap" ? `Swapped ${viewTitle(v)} and ${viewTitle(findView(h.targetId).view)}.` : `Moved ${viewName(v)} ${h.op === "edge" ? "to the " + h.side + " edge" : "to the " + h.side + " of " + viewTitle(findView(h.targetId).view)}.${howNote(h)}`);
+  }
+  render();
+}
+
+window.addEventListener("pointermove", (e) => {
+  if (drag) {
+    if (!drag.started) {
+      if (drag.noDrag || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+      startDrag(drag);
+    }
+    drag.hit = hitTest(drag, e.clientX, e.clientY);
+    showHit(drag, drag.hit, e.clientX, e.clientY);
+    return;
+  }
+  updateHot(e.clientX, e.clientY);
+});
+window.addEventListener("pointerup", () => {
+  const d = drag;
+  drag = null;
+  if (!d) return;
+  if (!d.started) {
+    if (d.kind === "tab") {
+      S.sel = d.tabIndex;
+      if (d.clickSeg) S.tabs[d.tabIndex].focused = d.clickSeg;
+      render();
+    } else if (d.kind === "type") {
+      const nt = newTab(d.type);
+      S.tabs.push(nt);
+      S.sel = S.tabs.length - 1;
+      closePicker();
+      note(`Clicked ${TYPES[d.type].title} in the picker: a new tab, as today.`);
+      render();
+    }
+    return;
+  }
+  clearHit();
+  if (d.hit && d.hit.op !== "refuse" && d.hit.op !== "none") drop(d, d.hit);
+  else if (d.hit && d.hit.op === "refuse") { note(`Refused: ${d.hit.refuse}. Nothing changed.`); renderState(); }
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (drag) { drag = null; clearHit(); note("Escape cancelled the drag."); renderState(); return; }
+  if (S.picker) return closePicker();
+  const t = selTab();
+  if (!t.docs && t.full) toggleFull(t.full);
+});
+document.addEventListener("pointerdown", (e) => { if (pickerEl && !e.target.closest(".picker") && !e.target.closest("#btn-add")) closePicker(); });
+
+/* Handle shows within 24 px of a view's top edge, fades 1 s after leaving */
+let hotTimer = null, hotId = null;
+function updateHot(cx, cy) {
+  const views = [...gridEl.querySelectorAll(".view[data-view]")];
+  let found = null;
+  for (const v of views) {
+    const r = v.getBoundingClientRect();
+    const overHandle = v.querySelector(".handle")?.matches(":hover");
+    if ((cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.top + 24) || overHandle) found = v;
+  }
+  if (found) {
+    clearTimeout(hotTimer);
+    views.forEach((v) => v.classList.toggle("hot", v === found));
+    hotId = found.dataset.view;
+  } else if (hotId) {
+    clearTimeout(hotTimer);
+    const id = hotId;
+    hotTimer = setTimeout(() => { gridEl.querySelector(`.view[data-view="${id}"]`)?.classList.remove("hot"); if (hotId === id) hotId = null; }, 1000);
+  }
+}
+
+$("btn-add").addEventListener("click", () => (S.picker ? closePicker() : openPicker()));
+$("btn-close").addEventListener("click", closeFocused);
+$("btn-pop").addEventListener("click", () => { const t = selTab(); if (t.docs) return; note(`Popped out ${viewName(t.grid.views.find((v) => v.id === t.focused))} (the focused view).`); renderState(); });
+$("reset").addEventListener("click", () => { activeScenario = -1; renderScenarios(); reset(); });
+
+/* ---------- Guided walkthroughs: each step runs the real hit test at a computed point ---------- */
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function pointIn(viewId, fx, fy) {
+  const el = gridEl.querySelector(`.view[data-view="${viewId}"]`);
+  const r = el.getBoundingClientRect();
+  return [r.left + r.width * fx, r.top + r.height * fy];
+}
+function edgePoint(side) {
+  const a = areaSize();
+  const w = a.w * a.k, h = a.h * a.k;
+  return side === "left" ? [a.x + 6, a.y + h / 2] : side === "right" ? [a.x + w - 6, a.y + h / 2] : side === "top" ? [a.x + w / 2, a.y + 6] : [a.x + w / 2, a.y + h - 6];
+}
+const SIDE_POINT = { left: [0.12, 0.5], right: [0.88, 0.5], top: [0.5, 0.12], bottom: [0.5, 0.88], centre: [0.5, 0.5] };
+const tabIndexOf = (type) => S.tabs.findIndex((t) => !t.docs && t.grid.views.length === 1 && t.grid.views[0].type === type);
+const viewIdOf = (type) => selTab().grid.views.find((v) => v.type === type).id;
+function barPoint() { const r = tabbar.getBoundingClientRect(); return [r.right - 4, r.top + r.height / 2]; }
+
+async function simulate(d, point) {
+  startDrag(d);
+  d.started = true;
+  const [cx, cy] = point();
+  const h = hitTest(d, cx, cy);
+  showHit(d, h, cx, cy);
+  await wait(h.op === "refuse" ? 1600 : 1100);
+  clearHit();
+  if (h.op === "refuse") { note(`Refused: ${h.refuse}. Nothing changed.`); renderState(); }
+  else if (h.op !== "none") drop(d, h);
+}
+async function showHandle(type) {
+  const id = viewIdOf(type);
+  const el = gridEl.querySelector(`.view[data-view="${id}"]`);
+  el.classList.add("hot");
+  hotId = id;
+  note(`Pointer near the top of ${viewTitle(findView(id).view)}: its handle appears.`);
+  renderState();
+  gridEl.querySelector(`.view[data-view="${id}"]`).classList.add("hot");
+}
+
+const SCENARIOS = [
+  {
+    name: "Drag tabs into a split",
+    desc: "Three tabs: Line Graph, Track and laps, Trackside. Drag two of them into the Line Graph view. Watch the preview show the space the tab will take, and watch the tab leave the tab bar.",
+    setup: () => reset(["LineGraph", "TrackMap", "Trackside"], 1),
+    steps: [
+      ["Drag the Track and laps tab onto the right half of Line Graph", () => simulate({ kind: "tab", tabIndex: tabIndexOf("TrackMap") }, () => pointIn(viewIdOf("LineGraph"), ...SIDE_POINT.right))],
+      ["Drag the Trackside tab onto the bottom of Track and laps", () => simulate({ kind: "tab", tabIndex: tabIndexOf("Trackside") }, () => pointIn(viewIdOf("TrackMap"), ...SIDE_POINT.bottom))],
+      ["Click Line Graph: it gets focus and the controls follow", () => { focusView(viewIdOf("LineGraph")); }],
+      ["Drag a tab onto its own view (refused)", () => simulate({ kind: "tab", tabIndex: S.sel }, () => pointIn(viewIdOf("LineGraph"), ...SIDE_POINT.left))]
+    ]
+  },
+  {
+    name: "Add from +",
+    desc: "One Line Graph tab. Open the + picker. Dragging a type splits the view. Clicking a type still makes a new tab.",
+    setup: () => reset(["LineGraph"], 1),
+    steps: [
+      ["Press + to open the picker", () => openPicker()],
+      ["Drag Cells from the picker onto the bottom of Line Graph", () => simulate({ kind: "type", type: "Cells" }, () => pointIn(viewIdOf("LineGraph"), ...SIDE_POINT.bottom))],
+      ["Drag Car Dynamics onto the right edge strip: a full-height column", () => simulate({ kind: "type", type: "CarDynamics" }, () => edgePoint("right"))],
+      ["Click Driver Inputs in the picker: a new tab, no split", () => { openPicker(); setTimeout(() => { const nt = newTab("DriverInputs"); S.tabs.push(nt); S.sel = S.tabs.length - 1; closePicker(); note("Clicked Driver Inputs in the picker: a new tab, as today."); render(); }, 700); }]
+    ]
+  },
+  {
+    name: "Limits",
+    desc: "A full 3 × 2 split with 6 views. Every further drop is refused with a short reason, and nothing changes.",
+    setup: () => {
+      reset(["Statistics"], 1);
+      S.tabs.splice(1, 0, gridTab(3, 2, [["LineGraph", 0, 0], ["TrackMap", 1, 0], ["Trackside", 2, 0], ["Cells", 0, 1], ["DriverInputs", 1, 1], ["CarDynamics", 2, 1]]));
+      S.sel = 1;
+      render();
+    },
+    steps: [
+      ["Drag the Statistics tab onto Cells: a 7th view", () => simulate({ kind: "tab", tabIndex: tabIndexOf("Statistics") }, () => pointIn(viewIdOf("Cells"), ...SIDE_POINT.right))],
+      ["Close the focused view, Line Graph: Track and laps stretches left", () => closeFocused()],
+      ["Drag Statistics onto the left edge strip: a 4th column", () => simulate({ kind: "tab", tabIndex: tabIndexOf("Statistics") }, () => edgePoint("left"))],
+      ["Drag Statistics onto the right of Track and laps: it halves Track and laps' two columns, so no new column", () => simulate({ kind: "tab", tabIndex: tabIndexOf("Statistics") }, () => pointIn(viewIdOf("TrackMap"), ...SIDE_POINT.right))]
+    ]
+  },
+  {
+    name: "Move, swap, full screen",
+    desc: "A 2 × 2 split. Use the handle at the top of a view to make it full screen, swap two views, move one, and take one out to the tab bar.",
+    setup: () => {
+      reset([], 1);
+      S.tabs.push(gridTab(2, 2, [["LineGraph", 0, 0], ["TrackMap", 1, 0], ["Trackside", 0, 1], ["CarDynamics", 1, 1]]));
+      S.sel = 1;
+      render();
+    },
+    steps: [
+      ["Move the pointer to the top of Track and laps", () => showHandle("TrackMap")],
+      ["Press full screen on its handle", () => toggleFull(viewIdOf("TrackMap"))],
+      ["Press restore (or Escape)", () => toggleFull(selTab().full)],
+      ["Drag Line Graph's grip onto the centre of Car Dynamics: swap", () => simulate({ kind: "view", viewId: viewIdOf("LineGraph") }, () => pointIn(viewIdOf("CarDynamics"), ...SIDE_POINT.centre))],
+      ["Drag Trackside's grip onto the right of Line Graph", () => simulate({ kind: "view", viewId: viewIdOf("Trackside") }, () => pointIn(viewIdOf("LineGraph"), ...SIDE_POINT.right))],
+      ["Drag Car Dynamics' grip onto the tab bar: its own tab again", () => simulate({ kind: "view", viewId: viewIdOf("CarDynamics") }, barPoint)]
+    ]
+  },
+  {
+    name: "Full grid",
+    desc: "The layout from your screenshot: Line Graph across the top, Trackside two columns wide. A view three columns wide gives up the third on the side you drop. When the grid has no room for another column, a wide neighbour gives one up instead.",
+    setup: () => {
+      reset([], 1);
+      S.tabs.push(gridTab(3, 3, [["TrackMap", 0, 1], ["LineGraph", 0, 0, 3, 1], ["Trackside", 1, 1, 2, 1], ["Cells", 0, 2], ["DriverInputs", 1, 2], ["CarDynamics", 2, 2]]));
+      S.sel = 1;
+      render();
+    },
+    steps: [
+      ["Drag Track and laps onto the right of Line Graph, which is three columns wide: Track and laps takes the right third, Line Graph keeps two thirds", () => simulate({ kind: "view", viewId: viewIdOf("TrackMap") }, () => pointIn(viewIdOf("LineGraph"), ...SIDE_POINT.right))],
+      ["Drag Cells onto the right of Trackside: the same rule, the third on the side you drop", () => simulate({ kind: "view", viewId: viewIdOf("Cells") }, () => pointIn(viewIdOf("Trackside"), ...SIDE_POINT.right))],
+      ["Drag Car Dynamics onto the left of Track and laps: halving Track and laps would be too narrow, so Line Graph gives up half its width", () => simulate({ kind: "view", viewId: viewIdOf("CarDynamics") }, () => pointIn(viewIdOf("TrackMap"), ...SIDE_POINT.left))],
+      ["Drag Track and laps onto the bottom of Car Dynamics: a 4th row, and the view below is wider than Car Dynamics, so it's refused", () => simulate({ kind: "view", viewId: viewIdOf("TrackMap") }, () => pointIn(viewIdOf("CarDynamics"), ...SIDE_POINT.bottom))]
+    ]
+  },
+  {
+    name: "Close and fill",
+    desc: "Closing a view stretches the neighbours that exactly cover one of its sides, trying left, top, right, then bottom. Lines that no longer separate views go away.",
+    setup: () => {
+      reset([], 1);
+      S.tabs.push(gridTab(2, 2, [["LineGraph", 0, 0, 1, 2], ["TrackMap", 1, 0], ["Cells", 1, 1]]));
+      S.sel = 1;
+      render();
+    },
+    steps: [
+      ["Close Line Graph (spans both rows): Track and laps and Cells stretch left", () => { focusView(viewIdOf("LineGraph")); closeFocused(); }],
+      ["Drag Trackside from + onto the right of Cells", () => simulate({ kind: "type", type: "Trackside" }, () => pointIn(viewIdOf("Cells"), ...SIDE_POINT.right))],
+      ["Close Track and laps: Cells and Trackside below stretch up", () => { focusView(viewIdOf("TrackMap")); closeFocused(); }],
+      ["Close Cells: one view left, so it is an ordinary tab again", () => { focusView(viewIdOf("Cells")); closeFocused(); }]
+    ]
+  }
+];
+
+let activeScenario = 0, stepIndex = 0, running = false;
+function renderScenarios() {
+  $("scen-tabs").innerHTML = SCENARIOS.map((s, i) => `<button class="${i === activeScenario ? "on" : ""}" data-i="${i}">${s.name}</button>`).join("");
+  $("scen-tabs").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => startScenario(+b.dataset.i)));
+  const s = SCENARIOS[activeScenario];
+  $("scen-desc").textContent = s ? s.desc : "Free play. Pick a walkthrough above to start one from a known state.";
+  $("steps").innerHTML = s ? s.steps.map((st, i) => `<button data-i="${i}" class="${i < stepIndex ? "done" : i === stepIndex ? "next" : ""}" ${i !== stepIndex || running ? "disabled" : ""}><span class="n">${i + 1}</span><span>${st[0]}</span></button>`).join("") : "";
+  $("steps").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => runStep(+b.dataset.i)));
+}
+function startScenario(i) { activeScenario = i; stepIndex = 0; SCENARIOS[i].setup(); renderScenarios(); }
+async function runStep(i) {
+  if (running) return;
+  running = true; renderScenarios();
+  await SCENARIOS[activeScenario].steps[i][1]();
+  await wait(50);
+  stepIndex = i + 1; running = false; renderScenarios();
+}
+
+fit();
+reset();
+startScenario(0);
+</script>
+</body>
+</html>
