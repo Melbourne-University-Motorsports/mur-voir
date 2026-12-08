@@ -8,6 +8,7 @@
 import { isEnnoidCellSignal } from "../../../shared/Cells";
 import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
+import { logInfo, reportOnce } from "../../../shared/report";
 import { sendProgress, setMetadata } from "../ImporterUtil";
 import { decodeCSVText, detectDelimiter, readRows } from "../csv/CSVParser";
 import { BUNDLED_DBCS } from "./BundledDBCs";
@@ -47,7 +48,9 @@ interface SignalPart {
 function buildSet(files: { [path: string]: string }): DBCSet {
   const set = new DBCSet();
   sortDBCFiles(Object.keys(files)).forEach((path) => set.add(parseDBC(files[path], path)));
-  if (set.duplicates.length > 0) console.warn("Duplicate DBC message IDs (first wins):", set.duplicates);
+  if (set.duplicates.length > 0) {
+    reportOnce("candump", set.duplicates, "duplicate DBC message IDs, first wins: " + set.duplicates.join("; "));
+  }
   return set;
 }
 
@@ -77,7 +80,7 @@ export function createCandumpImporter() {
           defaultOrigin = "DBC folder";
         }
       } catch (error) {
-        console.error("Failed to read the DBC folder, using the bundled DBCs", error);
+        reportOnce("candump", error, "unreadable DBC folder, using the bundled DBCs");
       }
     }
     defaultSet = buildSet(files);
@@ -272,7 +275,8 @@ export function createCandumpImporter() {
       })
     );
     const unusedAttachments = Object.keys(busDBCs).filter((iface) => !index.ifaces.includes(iface));
-    console.info(
+    logInfo(
+      "candump",
       "CAN DBCs: " +
         Object.entries(dbcsByBus)
           .map(
@@ -309,7 +313,7 @@ export function createCandumpImporter() {
       JSON.parse(text); // Validate
       log.putJSON("Metadata/Run", timestamp, text);
     } catch (error) {
-      console.warn("Could not read the .json sidecar", error);
+      reportOnce("candump", error, "unreadable .json sidecar");
     }
   }
 

@@ -10,6 +10,7 @@
 
 import BigNumber from "bignumber.js";
 import { Simplify } from "type-fest";
+import { logInfo, logWarning } from "../../../../shared/report";
 import {
   BitString,
   bitStringToBuffer,
@@ -73,13 +74,15 @@ export function getCanSignalValue(signal: Signal, frameBitString: BitString): Bi
   let result = unadjustedValueAsBigNumber.times(signal.decodeScaleFactor).plus(signal.offset);
 
   if (signal.decodedMin != undefined && result.lt(signal.decodedMin)) {
-    console.warn(
+    logWarning(
+      "Spark",
       `Received "${signal.name}" signal with a decoded value of ${result}, which is lower than the minimum of ${signal.decodedMin}`
     );
     result = signal.decodedMin;
   }
   if (signal.decodedMax != undefined && result.gt(signal.decodedMax)) {
-    console.warn(
+    logWarning(
+      "Spark",
       `Received "${signal.name}" signal with a decoded value of ${result}, which is higher than the maximum of ${signal.decodedMax}`
     );
     result = signal.decodedMax;
@@ -139,7 +142,8 @@ export function buildCanFramePayload<Frame extends NonPeriodicFrame>(
     const decodedMax = signalSpec.decodedMax;
     if (decodedMin != undefined && decodedValue.lt(decodedMin)) {
       decodedValue = decodedMin;
-      console.warn(
+      logWarning(
+        "Spark",
         `Signal "${signalSpec.name}" from frame "${
           frameSpec.name
         }" was given a value of ${decodedValue.toFixed()} when the min is ${decodedMin.toFixed()}. Setting to ${decodedMin.toFixed()}`
@@ -147,7 +151,8 @@ export function buildCanFramePayload<Frame extends NonPeriodicFrame>(
     }
     if (decodedMax != undefined && decodedValue.gt(decodedMax)) {
       decodedValue = decodedMax;
-      console.warn(
+      logWarning(
+        "Spark",
         `Signal "${signalSpec.name}" from frame "${
           frameSpec.name
         }" was given a value of ${decodedValue.toFixed()} when the max is ${decodedMax.toFixed()}. Setting to ${decodedMax.toFixed()}`
@@ -172,7 +177,8 @@ export function buildCanFramePayload<Frame extends NonPeriodicFrame>(
 
         if (encodedValue.lt(encodedMin)) {
           encodedValue = encodedMin;
-          console.warn(
+          logWarning(
+            "Spark",
             `Signal "${signalSpec.name}" from frame "${
               frameSpec.name
             }" was given a value that encoded to ${encodedValue}, which cannot be represented over the wire. Setting to ${encodedMin.toFixed()}`
@@ -180,7 +186,8 @@ export function buildCanFramePayload<Frame extends NonPeriodicFrame>(
         }
         if (encodedValue.gt(encodedMax)) {
           encodedValue = encodedMax;
-          console.warn(
+          logWarning(
+            "Spark",
             `Signal "${signalSpec.name}" from frame "${
               frameSpec.name
             }" was given a value that encoded to ${encodedValue}, which cannot be represented over the wire. Setting to ${encodedMax.toFixed()}`
@@ -204,9 +211,9 @@ export function buildCanFramePayload<Frame extends NonPeriodicFrame>(
         throw new UnreachableError(signalSpec.type);
       }
     } catch (e: any) {
-      console.log(`decodedValue=${decodedValue.toNumber()} encodedValue=${encodedValue.toNumber()}`);
+      logInfo("Spark", `decodedValue=${decodedValue.toNumber()} encodedValue=${encodedValue.toNumber()}`);
       const message = `Failed to encode signal "${signalSpec.name}" on frame "${frameSpec.name}"`;
-      console.error(message, e);
+      logWarning("Spark", e, message);
       throw new Error(message);
     }
     frameBitString = (frameBitString + signalBitString) as BitString;

@@ -51,12 +51,20 @@ export default class CellsRenderer implements TabRenderer {
       <div class="cells-empty" hidden></div>
       <div class="cells-legend"></div>
       <div class="cells-tooltip" role="tooltip" hidden></div>`;
-    this.canvas = root.querySelector("canvas")!;
-    this.stats = root.querySelector(".cells-stats")!;
-    this.empty = root.querySelector(".cells-empty")!;
-    this.legend = root.querySelector(".cells-legend")!;
-    this.tooltip = root.querySelector(".cells-tooltip")!;
+    const missing: string[] = [];
+    const find = <T extends Element = HTMLElement>(selector: string) => {
+      const element = root.querySelector<T>(selector);
+      if (element === null) missing.push(selector);
+      return element as T;
+    };
+    this.canvas = find<HTMLCanvasElement>("canvas");
+    this.stats = find(".cells-stats");
+    this.empty = find(".cells-empty");
+    this.legend = find(".cells-legend");
+    this.tooltip = find(".cells-tooltip");
     this.buttons = [...root.querySelectorAll("button")];
+    if (this.buttons.length !== CELLS_MODES.length) missing.push("view switch buttons");
+    if (missing.length > 0) throw new Error(`Cells monitor template is missing ${missing.join(", ")}`);
     this.buttons.forEach((button, i) => (button.onclick = () => this.restoreState(CELLS_MODES[i])));
     this.syncMode();
 

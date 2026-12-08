@@ -80,7 +80,9 @@ import { readCandumpExtras } from "./importerFiles";
 let lzma: typeof import("lzma-native") | null = null;
 try {
   lzma = require("lzma-native");
-} catch (e) {}
+} catch (e) {
+  // Expected on platforms without a prebuilt lzma-native.
+}
 
 const csvFiles = new WeakMap<
   BrowserWindow,
@@ -125,6 +127,7 @@ function sendMessage(window: BrowserWindow, name: string, data?: any): boolean {
   try {
     windowPorts[window.id].postMessage({ name: name, data: data });
   } catch (e) {
+    // The window or its port is gone. The caller gets false.
     return false;
   }
   return true;
@@ -143,6 +146,7 @@ function applyPageColorScheme(contents: Electron.WebContents) {
         ? 'document.documentElement.setAttribute("data-scheme", "outdoor")'
         : 'document.documentElement.removeAttribute("data-scheme")'
     )
+    // The page can navigate or close first. dom-ready marks the next one.
     .catch(() => {});
 }
 app.on("web-contents-created", (_, contents) => {
@@ -241,6 +245,7 @@ async function assetSignature(folder: string): Promise<string> {
     try {
       entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
+      // Removed while walking. The next check sees it.
       return;
     }
     for (const entry of entries) {

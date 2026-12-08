@@ -8,6 +8,7 @@
 import Log from "../../../shared/log/Log";
 import LoggableType from "../../../shared/log/LoggableType";
 import { PHOTON_PREFIX, PROTO_PREFIX, STRUCT_PREFIX } from "../../../shared/log/LogKeyUtils";
+import { logWarning } from "../../../shared/report";
 import CustomSchemas from "../schema/CustomSchemas";
 import { TEXT_DECODER } from "../wpilog/WPILOGShared";
 
@@ -60,7 +61,8 @@ export default class RLOGDecoder {
             timestamp > this.lastTimestamp + this.MAX_TIMESTAMP_STEP)
         ) {
           if (this.lastTimestamp !== this.lastTimestampCorrupted) {
-            console.warn(
+            logWarning(
+              "RLOG",
               "Corrupted log data skipped near " +
                 this.lastTimestamp.toFixed(2) +
                 " seconds (byte " +
@@ -204,8 +206,8 @@ export default class RLOGDecoder {
                       if (CustomSchemas.has(type)) {
                         try {
                           CustomSchemas.get(type)!(log, key, timestamp, value);
-                        } catch {
-                          console.error('Failed to decode custom schema "' + type + '"');
+                        } catch (error) {
+                          logWarning("RLOG", error, 'Failed to decode custom schema "' + type + '"');
                         }
                         log.setGeneratedParent(key);
                       }
@@ -319,7 +321,8 @@ export default class RLOGDecoder {
         }
       }
       return true;
-    } catch {
+    } catch (error) {
+      logWarning("RLOG", error, "Failed to decode log data");
       return false;
     }
   }

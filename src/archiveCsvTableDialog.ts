@@ -60,6 +60,7 @@ export function showCsvTableDialog(
         status.textContent = `${keys.length.toLocaleString()} selected · ${count.toLocaleString()} rows`;
         submit.disabled = false;
       } catch {
+        // The row count exceeds the CSV Table limit. Keep the controls available so the user can reduce it.
         status.textContent = "Select fewer signals or increase the interval to reduce the table size.";
       }
     }

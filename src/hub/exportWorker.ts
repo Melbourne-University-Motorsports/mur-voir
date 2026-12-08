@@ -14,6 +14,7 @@ import { filterFieldByPrefixes } from "../shared/log/LogKeyUtils";
 import { getLogValueText } from "../shared/log/LogUtil";
 import LoggableType from "../shared/log/LoggableType";
 import { AKIT_TIMESTAMP_KEYS } from "../shared/log/RobotState";
+import { reportOnce } from "../shared/report";
 import { cleanFloat, fixedSampleCount } from "../shared/util";
 import { forEachCsvListSample, heldCsvSample } from "./csvListSamples";
 import { WPILOGEncoder, WPILOGEncoderRecord } from "./dataSources/wpilog/WPILOGEncoder";
@@ -102,8 +103,8 @@ self.onmessage = async (event) => {
         resolve(await generateMCAP(log, fields, progress, timestamps));
         break;
     }
-  } catch {
-    // Something went wrong
+  } catch (error) {
+    reportOnce("export", error, String(error));
     reject();
   }
 };
@@ -234,7 +235,9 @@ function generateWPILOG(
         let metadataParsed = JSON.parse(metadata);
         metadataParsed.exporter = "mur-voir";
         metadata = JSON.stringify(metadataParsed);
-      } catch {}
+      } catch {
+        // Expected for metadata that isn't JSON. Export it unchanged.
+      }
     }
     let startTimestamp = fieldData.timestamps.length > 0 ? fieldData.timestamps[0] : 0;
     encoder.add(

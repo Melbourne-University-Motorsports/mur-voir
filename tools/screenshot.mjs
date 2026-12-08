@@ -12,12 +12,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
-import net from "node:net";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { _electron } from "playwright";
+import { launchApp, waitForHub, waitForWindows } from "./lib/app.mjs";
+import { freePort } from "./lib/free-port.mjs";
 
 const HELP = `Usage: npm run screenshot -- [options]
 
@@ -97,35 +96,21 @@ if (!opts["no-build"]) {
   if (build.status !== 0) fail("npm run compile failed");
 }
 
-const userData = opts["user-data"]
-  ? path.resolve(opts["user-data"])
-  : fs.mkdtempSync(path.join(os.tmpdir(), "mur-voir-headless-"));
-fs.mkdirSync(userData, { recursive: true });
-const prefsFile = path.join(userData, "prefs.json");
-const prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : {};
-fs.writeFileSync(prefsFile, JSON.stringify({ ...prefs, theme: opts.theme, colorScheme: opts.scheme }));
-
-async function freePort() {
-  const server = net.createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = server.address().port;
-  server.close();
-  return port;
-}
-
 async function waitForHttp(url, timeoutMs = 10_000) {
   const deadline = performance.now() + timeoutMs;
   while (performance.now() < deadline) {
     try {
       if ((await fetch(url)).ok) return;
-    } catch {}
+    } catch {
+      // Not listening yet.
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error("server did not start: " + url);
 }
 
 let mock;
-let app;
+let launched;
 try {
   let mockAddress;
   if (opts.mock) {
@@ -147,9 +132,16 @@ try {
   const args = ["bundles/main.js"];
   if (opts.scale) args.unshift("--force-device-scale-factor=" + Number(opts.scale));
   if (opts.log) args.push(path.resolve(opts.log));
-  const env = { ...process.env, MURVOIR_HEADLESS: "1", MURVOIR_USER_DATA: userData };
-  delete env.ELECTRON_RUN_AS_NODE;
-  app = await _electron.launch({ args, env });
+  launched = await launchApp({
+    args,
+    userData: opts["user-data"] && path.resolve(opts["user-data"]),
+    setup: (userData) => {
+      const prefsFile = path.join(userData, "prefs.json");
+      const prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : {};
+      fs.writeFileSync(prefsFile, JSON.stringify({ ...prefs, theme: opts.theme, colorScheme: opts.scheme }));
+    }
+  });
+  const { app } = launched;
   app.process().stdout.on("data", (data) => {
     for (const line of String(data).split("\n")) if (line.startsWith("[headless]")) console.log(line);
   });
@@ -163,22 +155,15 @@ try {
     : "light";
   const watchPage = (page) => {
     page.on("pageerror", (error) => console.log(`[renderer error] ${error.message}`));
+    // A window can close before it takes the color scheme.
     if (!page.url().startsWith("devtools:")) page.emulateMedia({ colorScheme }).catch(() => {});
   };
   app.on("window", watchPage);
   app.windows().forEach(watchPage);
 
-  const hubPage = async () => {
-    for (let attempt = 0; attempt < 200; attempt++) {
-      const page = app.windows().find((page) => page.url().endsWith("/hub.html"));
-      if (page) return page;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    throw new Error("the hub window did not open");
-  };
-  const hub = await hubPage();
+  const [hub] = await waitForWindows(app, "hub");
   hub.setDefaultTimeout(30000);
-  await hub.waitForFunction(() => window.messagePort !== null && window.preferences);
+  await waitForHub(hub);
   await app.evaluate(
     ({ BrowserWindow }, [width, height]) => {
       for (const window of BrowserWindow.getAllWindows()) {
@@ -299,10 +284,10 @@ try {
   console.error("screenshot: " + (error?.message ?? error));
   process.exitCode = 1;
 } finally {
-  await app?.close().catch(() => {});
+  // A failed close must not leave the mock backend running.
+  await launched?.close().catch((error) => console.error("screenshot: close failed: " + error.message));
   if (mock && mock.exitCode === null) {
     mock.kill("SIGTERM");
     await once(mock, "exit");
   }
-  if (!opts["user-data"]) fs.rmSync(userData, { recursive: true, force: true });
 }

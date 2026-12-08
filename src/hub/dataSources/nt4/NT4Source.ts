@@ -11,6 +11,7 @@ import { PHOTON_PREFIX, PROTO_PREFIX, STRUCT_PREFIX, getStructuredTypeFromRaw } 
 import { getURCLKeys } from "../../../shared/log/LogUtil";
 import LoggableType from "../../../shared/log/LoggableType";
 import { AUTONOMOUS_KEYS, ENABLED_KEYS, UTILITY_KEYS } from "../../../shared/log/RobotState";
+import { logWarning } from "../../../shared/report";
 import { checkArrayType } from "../../../shared/util";
 import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
 import CustomSchemas from "../schema/CustomSchemas";
@@ -270,7 +271,7 @@ export default class NT4Source extends LiveDataSource {
                 this.log?.putBoolean(key, timestamp, value);
                 updated = true;
               } else {
-                console.warn('Expected a boolean value for "' + key + '" but got:', value);
+                logWarning("NT4", value, 'Expected a boolean value for "' + key + '" but got');
               }
               break;
             case "int":
@@ -280,7 +281,7 @@ export default class NT4Source extends LiveDataSource {
                 this.log?.putNumber(key, timestamp, value);
                 updated = true;
               } else {
-                console.warn('Expected a number value for "' + key + '" but got:', value);
+                logWarning("NT4", value, 'Expected a number value for "' + key + '" but got');
               }
               break;
             case "string":
@@ -288,7 +289,7 @@ export default class NT4Source extends LiveDataSource {
                 this.log?.putString(key, timestamp, value);
                 updated = true;
               } else {
-                console.warn('Expected a string value for "' + key + '" but got:', value);
+                logWarning("NT4", value, 'Expected a string value for "' + key + '" but got');
               }
               break;
             case "boolean[]":
@@ -296,7 +297,7 @@ export default class NT4Source extends LiveDataSource {
                 this.log?.putBooleanArray(key, timestamp, value as boolean[]);
                 updated = true;
               } else {
-                console.warn('Expected a boolean[] value for "' + key + '" but got:', value);
+                logWarning("NT4", value, 'Expected a boolean[] value for "' + key + '" but got');
               }
               break;
             case "int[]":
@@ -306,7 +307,7 @@ export default class NT4Source extends LiveDataSource {
                 this.log?.putNumberArray(key, timestamp, value as number[]);
                 updated = true;
               } else {
-                console.warn('Expected a number[] value for "' + key + '" but got:', value);
+                logWarning("NT4", value, 'Expected a number[] value for "' + key + '" but got');
               }
               break;
             case "string[]":
@@ -314,7 +315,7 @@ export default class NT4Source extends LiveDataSource {
                 this.log?.putStringArray(key, timestamp, value as string[]);
                 updated = true;
               } else {
-                console.warn('Expected a string[] value for "' + key + '" but got:', value);
+                logWarning("NT4", value, 'Expected a string[] value for "' + key + '" but got');
               }
               break;
             case "json":
@@ -322,7 +323,7 @@ export default class NT4Source extends LiveDataSource {
                 this.log?.putJSON(key, timestamp, value);
                 updated = true;
               } else {
-                console.warn('Expected a string value for "' + key + '" but got:', value);
+                logWarning("NT4", value, 'Expected a string value for "' + key + '" but got');
               }
               break;
             case "msgpack":
@@ -330,7 +331,7 @@ export default class NT4Source extends LiveDataSource {
                 this.log?.putMsgpack(key, timestamp, value);
                 updated = true;
               } else {
-                console.warn('Expected a raw value for "' + key + '" but got:', value);
+                logWarning("NT4", value, 'Expected a raw value for "' + key + '" but got');
               }
               break;
             default: // Default to raw
@@ -353,15 +354,15 @@ export default class NT4Source extends LiveDataSource {
                   if (CustomSchemas.has(topic.type)) {
                     try {
                       CustomSchemas.get(topic.type)!(this.log, key, timestamp, value);
-                    } catch {
-                      console.error('Failed to decode custom schema "' + topic.type + '"');
+                    } catch (error) {
+                      logWarning("NT4", error, 'Failed to decode custom schema "' + topic.type + '"');
                     }
                     this.log.setGeneratedParent(key);
                   }
                 }
                 updated = true;
               } else {
-                console.warn('Expected a raw value for "' + key + '" but got:', value);
+                logWarning("NT4", value, 'Expected a raw value for "' + key + '" but got');
               }
               break;
           }

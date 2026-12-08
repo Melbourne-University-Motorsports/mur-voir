@@ -13,14 +13,14 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { _electron } from "playwright";
+import { launchApp, waitForHub, waitForWindows } from "./lib/app.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DEFAULT_STATE = "src/shared/layouts/default.json";
@@ -101,23 +101,19 @@ function numberOption(key, min, integer = false) {
 }
 
 async function withApp(states, findings, run) {
-  const userData = await mkdtemp(path.join(os.tmpdir(), "mur-voir-perf-"));
-  let app;
+  const { app, close, launchMs } = await launchApp({
+    prefix: "mur-voir-perf-",
+    args: ["--force-device-scale-factor=1", "bundles/main.js"],
+    cwd: appRoot,
+    executablePath,
+    timeout: 15000,
+    setup: async (userData) => {
+      const hubs = states.map((state, index) => ({ x: index * 30, y: 40, ...HUB_SIZE, state }));
+      await writeFile(path.join(userData, "state-dev.json"), JSON.stringify({ hubs, satellites: [] }));
+      await writeFile(path.join(userData, "prefs.json"), JSON.stringify({ theme: "dark" }));
+    }
+  });
   try {
-    const hubs = states.map((state, index) => ({ x: index * 30, y: 40, ...HUB_SIZE, state }));
-    await writeFile(path.join(userData, "state-dev.json"), JSON.stringify({ hubs, satellites: [] }));
-    await writeFile(path.join(userData, "prefs.json"), JSON.stringify({ theme: "dark" }));
-    const env = { ...process.env, MURVOIR_HEADLESS: "1", MURVOIR_USER_DATA: userData };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const launchMs = Date.now();
-    app = await _electron.launch({
-      args: ["--force-device-scale-factor=1", "bundles/main.js"],
-      cwd: appRoot,
-      executablePath,
-      env,
-      timeout: 15000
-    });
-
     const finding = (line) => {
       findings.push(line);
       console.error(line);
@@ -132,35 +128,23 @@ async function withApp(states, findings, run) {
     };
     app.on("window", watch);
     app.windows().forEach(watch);
-    const pages = await waitForWindows(app, "hub", states.length);
+    const pages = await waitForPages(app, "hub", states.length);
     await Promise.all(
       pages.map(async (page) => {
-        await page.waitForFunction(() => window.messagePort && window.preferences && window.tabs, null, {
-          polling: 50
-        });
+        await waitForHub(page, { polling: 50 });
         await page.emulateMedia({ colorScheme: "dark" });
       })
     );
     return await run(app, pages, launchMs);
   } finally {
-    try {
-      await app?.close();
-    } finally {
-      await rm(userData, { recursive: true, force: true });
-    }
+    await close();
   }
 }
 
-async function waitForWindows(app, name, count) {
-  for (let attempt = 0; attempt < 150; attempt++) {
-    const pages = app.windows().filter((page) => page.url().endsWith(`/${name}.html`));
-    if (pages.length === count) {
-      pages.forEach((page) => page.setDefaultTimeout(10000));
-      return pages;
-    }
-    await delay(50);
-  }
-  throw new Error(`Expected ${count} ${name} window(s)`);
+async function waitForPages(app, name, count) {
+  const pages = await waitForWindows(app, name, count, 7500);
+  pages.forEach((page) => page.setDefaultTimeout(10000));
+  return pages;
 }
 
 async function withMock(live, mockArgs, run) {
@@ -248,7 +232,7 @@ async function prepare(app, hubs, scenario, address) {
   if (address) await Promise.all(hubs.map((hub) => connect(hub, address, scenario.id === "scrub")));
   if (scenario.id === "satellite") {
     await hubs[0].evaluate(() => window.tabs.newSatellite());
-    const [page] = await waitForWindows(app, "satellite", 1);
+    const [page] = await waitForPages(app, "satellite", 1);
     await page.emulateMedia({ colorScheme: "dark" });
     await page.waitForFunction(
       () => !document.getElementById("renderer15")?.hidden && document.title.includes(" — mur-voir"),
@@ -872,7 +856,7 @@ function printTable(results, format = (scenario, key, digits) => range(scenario.
   }
   const scrub = results.find(({ id }) => id === "scrub");
   if (scrub) {
-    console.log();
+    process.stdout.write("\n");
     header(["Scrub probe", "Value"]);
     for (const [label, key, digits] of [
       ["Launch to first graph stroke, ms", "launchToDrawMs"],

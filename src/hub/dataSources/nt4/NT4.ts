@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import { Decoder, Encoder } from "@msgpack/msgpack";
+import { logInfo, logWarning } from "../../../shared/report";
 
 export const NT4_PORTS_DEFAULT = [5810];
 export const NT4_PORTS_SYSTEMCORE = [6810];
@@ -489,7 +490,7 @@ export class NT4_Client {
     }
     // Set the flag allowing general server communication
     this.serverConnectionActive = true;
-    console.log('[NT4] Connected with protocol "' + ws.protocol + '"');
+    logInfo("NT4", 'Connected with protocol "' + ws.protocol + '"');
 
     // If v4.1, start RTT only ws
     if (ws.protocol === "v4.1.networktables.first.wpi.edu") {
@@ -538,7 +539,7 @@ export class NT4_Client {
 
     // Print reason
     if (event.reason !== "") {
-      console.log("[NT4] Socket is closed: ", event.reason);
+      logInfo("NT4", "Socket is closed: " + event.reason);
     }
 
     // Reconnect when alive again
@@ -559,25 +560,25 @@ export class NT4_Client {
     if (typeof event.data === "string") {
       // Exit if RTT only
       if (rttOnly) {
-        console.warn("[NT4] Ignoring text message, received by RTT only connection.");
+        logWarning("NT4", "Ignoring text message, received by RTT only connection.");
       }
 
       // JSON array
       let msgData = JSON.parse(event.data);
       if (!Array.isArray(msgData)) {
-        console.warn("[NT4] Ignoring text message, JSON parsing did not produce an array at the top level.");
+        logWarning("NT4", "Ignoring text message, JSON parsing did not produce an array at the top level.");
         return;
       }
 
       msgData.forEach((msg) => {
         // Validate proper format of message
         if (typeof msg !== "object") {
-          console.warn("[NT4] Ignoring text message, JSON parsing did not produce an object.");
+          logWarning("NT4", "Ignoring text message, JSON parsing did not produce an object.");
           return;
         }
 
         if (!("method" in msg) || !("params" in msg)) {
-          console.warn("[NT4] Ignoring text message, JSON parsing did not find all required fields.");
+          logWarning("NT4", "Ignoring text message, JSON parsing did not find all required fields.");
           return;
         }
 
@@ -585,12 +586,12 @@ export class NT4_Client {
         let params = msg["params"];
 
         if (typeof method !== "string") {
-          console.warn('[NT4] Ignoring text message, JSON parsing found "method", but it wasn\'t a string.');
+          logWarning("NT4", 'Ignoring text message, JSON parsing found "method", but it wasn\'t a string.');
           return;
         }
 
         if (typeof params !== "object") {
-          console.warn('[NT4] Ignoring text message, JSON parsing found "params", but it wasn\'t an object.');
+          logWarning("NT4", 'Ignoring text message, JSON parsing found "params", but it wasn\'t an object.');
           return;
         }
 
@@ -606,7 +607,7 @@ export class NT4_Client {
         } else if (method === "unannounce") {
           let removedTopic = this.serverTopics.get(params.name);
           if (!removedTopic) {
-            console.warn("[NT4] Ignoring unannounce, topic was not previously announced.");
+            logWarning("NT4", "Ignoring unannounce, topic was not previously announced.");
             return;
           }
           this.serverTopics.delete(removedTopic.name);
@@ -614,7 +615,7 @@ export class NT4_Client {
         } else if (method === "properties") {
           let topic = this.serverTopics.get(params.name);
           if (!topic) {
-            console.warn("[NT4] Ignoring set properties, topic was not previously announced.");
+            logWarning("NT4", "Ignoring set properties, topic was not previously announced.");
             return;
           }
           for (const key of Object.keys(params.update)) {
@@ -627,7 +628,7 @@ export class NT4_Client {
           }
           this.onTopicPropertiesUpdate(topic);
         } else {
-          console.warn("[NT4] Ignoring text message - unknown method " + method);
+          logWarning("NT4", "Ignoring text message - unknown method " + method);
           return;
         }
       });
@@ -641,22 +642,22 @@ export class NT4_Client {
 
         // Validate types
         if (typeof topicID !== "number") {
-          console.warn("[NT4] Ignoring binary data, topic ID is not a number");
+          logWarning("NT4", "Ignoring binary data, topic ID is not a number");
           return;
         }
         if (typeof timestamp_us !== "number") {
-          console.warn("[NT4] Ignoring binary data, timestamp is not a number");
+          logWarning("NT4", "Ignoring binary data, timestamp is not a number");
           return;
         }
         if (typeof typeIdx !== "number") {
-          console.warn("[NT4] Ignoring binary data, type index is not a number");
+          logWarning("NT4", "Ignoring binary data, type index is not a number");
           return;
         }
 
         // Process data
         if (topicID >= 0) {
           if (rttOnly) {
-            console.warn("[NT4] Ignoring binary data, not an RTT message but received by RTT only connection");
+            logWarning("NT4", "Ignoring binary data, not an RTT message but received by RTT only connection");
           }
           let topic: NT4_Topic | null = null;
           for (let serverTopic of this.serverTopics.values()) {
@@ -666,14 +667,14 @@ export class NT4_Client {
             }
           }
           if (!topic) {
-            console.warn("[NT4] Ignoring binary data - unknown topic ID " + topicID.toString());
+            logWarning("NT4", "Ignoring binary data - unknown topic ID " + topicID.toString());
             return;
           }
           this.onNewTopicData(topic, timestamp_us, value);
         } else if (topicID === -1) {
           this.ws_handleReceiveTimestamp(timestamp_us, value as number);
         } else {
-          console.warn("[NT4] Ignoring binary data - invalid topic ID " + topicID.toString());
+          logWarning("NT4", "Ignoring binary data - invalid topic ID " + topicID.toString());
         }
       }
     }
@@ -685,7 +686,7 @@ export class NT4_Client {
     }
     const timeout = this.rttWs === null ? this.TIMEOUT_MS_V40 : this.TIMEOUT_MS_V41;
     this.disconnectTimeout = setTimeout(() => {
-      console.log("[NT4] No data for " + timeout.toString() + "ms, closing");
+      logInfo("NT4", "No data for " + timeout.toString() + "ms, closing");
       if (this.ws) {
         this.ws_onClose(new CloseEvent("close"), this.ws);
       }
