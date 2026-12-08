@@ -306,8 +306,9 @@ export default class LapController implements TabController {
       version: this.laps.version,
       focus: this.laps.focus?.id !== this.focusAtStart ? this.laps.focus : undefined,
       sectorOrder: showsMap ? sectorOrder(this.laps.result, this.laps.reference, config.sectors ?? []) : [],
+      // Until the hub draws this tab its colour mode is unknown, and a satellite may have Time compare saved.
       compare:
-        showsMap && this.display?.colorMode === "compare"
+        showsMap && (this.display === undefined || this.display.colorMode === "compare")
           ? compareLaps(this.laps.result.laps, this.laps.reference, this.laps.selected, this.laps.overlays)
           : null,
       metrics: !showsTable

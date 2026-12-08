@@ -6,8 +6,8 @@
 // at the root directory of this project.
 
 /**
- * Lets shared code ask for smooth frames after input without importing the hub's frame scheduler. The hub registers
- * its scheduler; a satellite registers nothing, since it draws on each message from the hub.
+ * Lets shared code ask for smooth frames after input without importing the hub's frame scheduler, which registers
+ * itself here when a page loads it.
  */
 let wake: (durationMs?: number) => void = () => {};
 
