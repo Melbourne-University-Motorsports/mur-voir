@@ -444,9 +444,9 @@ async function observeGraph(page) {
     const stroke = context.stroke;
     const probe = { first: null, connect: null, stop: null, motion: null, motionDrawMs: [] };
     window.perfScrub = probe;
-    renderer.render = function (command) {
+    renderer.render = function (command, ...context) {
       if (probe.first !== null && (!probe.stop || probe.stop.drawnMs !== null)) {
-        const result = render.call(this, command);
+        const result = render.call(this, command, ...context);
         if (probe.motion !== null) {
           probe.motionDrawMs.push(performance.now() - probe.motion);
           probe.motion = null;
@@ -459,7 +459,7 @@ async function observeGraph(page) {
         return stroke.apply(this, args);
       };
       try {
-        render.call(this, command);
+        render.call(this, command, ...context);
       } finally {
         context.stroke = stroke;
       }
