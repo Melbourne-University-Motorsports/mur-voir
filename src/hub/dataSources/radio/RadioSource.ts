@@ -5,12 +5,12 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { BackendState, LiveStatusSummary } from "../../../shared/LiveStatus";
 import Log from "../../../shared/log/Log";
 import { decodeCANFrame, LiveValue } from "../can/CANFrame";
 import { bmsKey } from "../can/SignalCatalogue";
 import DecodedLiveSource from "../DecodedLiveSource";
 import { LiveDataSourceStatus } from "../LiveDataSource";
-import { BackendState, LiveStatusSummary } from "../../../shared/LiveStatus";
 import { atCommandFrame, decodeRadioPacket, XBeeFrameParser } from "./RadioProtocol";
 
 /**

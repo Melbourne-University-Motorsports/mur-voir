@@ -8,8 +8,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import LayoutStore from "../src/hub/LayoutStore";
-import { HUB_TABS } from "../src/hub/TabRegistry";
 import { PhoneShell } from "../src/hub/PhoneShell";
+import { HUB_TABS } from "../src/hub/TabRegistry";
 import Tabs from "../src/hub/Tabs";
 import type { TabsShellHost } from "../src/hub/TabsShell";
 import { SATELLITE_TABS } from "../src/shared/SatelliteTabs";
