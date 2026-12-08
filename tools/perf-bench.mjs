@@ -662,14 +662,15 @@ async function plan(state, template, requested, findings) {
   if (!tabs.some((tab) => tab.type === DOCUMENTATION)) {
     tabs.unshift({ ...template.tabs.tabs[0], controllerUUID: "perf-documentation" });
   }
-  const layout = { ...state, tabs: { selected: 0, tabs } };
+  const layout = { ...state, tabs: { selected: 0, tabs, grids: state.tabs.grids } };
   const restored = await withApp([layout], findings, (_app, [hub]) =>
     hub.evaluate(() => {
-      const labels = [...document.querySelectorAll(".tab-bar > .tab")];
+      // One title per view, in tab order. A split tab has a single tab bar entry for several views.
+      const labels = [...document.querySelectorAll(".renderer-content .tab-section-title")];
       return window.tabs.saveState().tabs.map(({ type, controllerUUID }, i) => ({
         type,
         uuid: controllerUUID,
-        title: labels[i]?.innerText.replace(/^\S+\s+/, "").trim() || (type === 0 ? "Documentation" : `Tab ${i}`)
+        title: labels[i]?.textContent.replace(/^\S+\s+/, "").trim() || (type === 0 ? "Documentation" : `Tab ${i}`)
       }));
     })
   );

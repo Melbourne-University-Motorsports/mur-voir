@@ -1224,6 +1224,37 @@ try {
   await hub.locator(".timeline").waitFor({ state: "visible" });
   await frame.evaluate(() => window.tabs.addTab(15));
   await hub.locator(".timeline").waitFor({ state: "hidden" });
+
+  // A split tab shows its views side by side on desktop and as separate tabs on a phone.
+  const beforeSplit = await frame.evaluate(() => window.tabs.saveState());
+  const splitGrids = await frame.evaluate(() => {
+    const tab = { title: "", controller: null, renderer: null, controlsHeight: 0 };
+    const view = (type, controllerUUID, col) => ({
+      ...tab,
+      type,
+      controllerUUID,
+      grid: { id: "split", col, row: 0, colSpan: 1, rowSpan: 1 }
+    });
+    window.tabs.restoreState({
+      selected: 1,
+      tabs: [{ ...tab, type: 0, controllerUUID: "docs" }, view(15, "left", 0), view(1, "right", 1)],
+      grids: [{ id: "split", columns: [0.5, 0.5], rows: [1], focused: "left", fullScreen: null }]
+    });
+    return window.tabs.saveState().grids;
+  });
+  const views = hub.locator(".renderer-content > .tab-section:visible");
+  const labels = hub.locator(".tab-bar > .tab .tab-label");
+  assert.equal(await views.count(), 2, "A split tab shows both views");
+  assert.deepEqual(await labels.allTextContents(), ["", "Trackside | Line Graph"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await hub.locator("body.mobile-layout").waitFor();
+  assert.equal(await views.count(), 1, "A phone shows one view");
+  assert.deepEqual(await labels.allTextContents(), ["Trackside", "Line Graph"]);
+  assert.deepEqual(await frame.evaluate(() => window.tabs.saveState().grids), splitGrids);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await hub.locator("body.mobile-layout").waitFor({ state: "detached" });
+  assert.equal(await views.count(), 2, "The split comes back on desktop");
+  await frame.evaluate((state) => window.tabs.restoreState(state), beforeSplit);
   await frame.evaluate(() => window.tabs.setSelected(window.tabs.tabList.findIndex((tab) => tab.type === 1)));
   await shot("lite_mur");
 
