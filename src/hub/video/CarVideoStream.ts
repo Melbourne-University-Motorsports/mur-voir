@@ -42,6 +42,8 @@ export function carVideoLatencyText(): string | null {
  */
 export class CarVideoStream {
   private url: string | null = null;
+  private video: HTMLVideoElement | null = null;
+  private frameCallback: number | null = null;
   private state: CarVideoState = "off";
   private pc: RTCPeerConnection | null = null;
   private worker: Worker | null = null;
@@ -64,15 +66,7 @@ export class CarVideoStream {
   private jitterTotals: { delay: number; count: number } | null = null;
   private lastLogMs = 0;
 
-  constructor(
-    private readonly video: HTMLVideoElement,
-    private readonly onStateChange: (state: CarVideoState, detail: string) => void
-  ) {
-    this.video.muted = true;
-    this.video.autoplay = true;
-    this.video.playsInline = true;
-    this.watchFrames();
-  }
+  constructor(private readonly onStateChange: (state: CarVideoState, detail: string) => void) {}
 
   getState(): CarVideoState {
     return this.state;
@@ -83,11 +77,12 @@ export class CarVideoStream {
     return this.url !== null;
   }
 
-  /** Connects to a WHEP endpoint, and keeps reconnecting until `close`. */
-  open(url: string) {
-    if (this.url === url) return;
+  /** Plays a WHEP stream in the supplied element and reconnects until `close`. */
+  open(url: string, video: HTMLVideoElement) {
+    if (this.url === url && this.video === video) return;
     this.close();
     this.url = url;
+    this.video = video;
     this.backoffMs = BACKOFF_MIN_MS;
     this.connect();
     this.watchdog = setInterval(() => this.checkHealth(), 1000);
@@ -99,6 +94,7 @@ export class CarVideoStream {
     if (this.watchdog !== null) clearInterval(this.watchdog);
     this.watchdog = null;
     this.teardown();
+    this.video = null;
     this.setState("off", "");
   }
 
@@ -139,7 +135,11 @@ export class CarVideoStream {
     this.pc = null;
     this.worker?.terminate();
     this.worker = null;
-    this.video.srcObject = null;
+    if (this.video !== null) {
+      if (this.frameCallback !== null) this.video.cancelVideoFrameCallback(this.frameCallback);
+      this.video.srcObject = null;
+    }
+    this.frameCallback = null;
     this.clock.clear();
     this.streamId = null;
     this.shown = null;
@@ -161,9 +161,11 @@ export class CarVideoStream {
   }
 
   private async connect() {
-    const url = this.url!;
+    const { url, video } = this;
+    if (url === null || video === null) return;
     const attempt = ++this.attempt;
     const current = () => attempt === this.attempt;
+    this.watchFrames(video, current);
     if (this.state !== "no-stream" && this.state !== "error") this.setState("connecting", "");
 
     // Chromium's insertable streams need the flag before any receiver exists
@@ -176,8 +178,8 @@ export class CarVideoStream {
 
     pc.ontrack = (event) => {
       if (!current()) return;
-      this.video.srcObject = event.streams[0] ?? new MediaStream([event.track]);
-      this.video.play().catch(() => {
+      video.srcObject = event.streams[0] ?? new MediaStream([event.track]);
+      video.play().catch(() => {
         // Autoplay of a muted video is allowed; a rejection here means a newer source replaced this one
       });
     };
@@ -203,13 +205,15 @@ export class CarVideoStream {
       if (response.status === 404) return this.retry("no-stream", "No car video. Is the car camera on?");
       if (!response.ok) {
         const text = (await response.text().catch(() => "")).trim();
-        return this.retry("error", `Video server: ${response.status} ${text}`.trim());
+        if (current()) this.retry("error", `Video server: ${response.status} ${text}`.trim());
+        return;
       }
       const location = response.headers.get("Location");
       if (location !== null) this.sessionUrl = new URL(location, url).href;
       const answer = await response.text();
       if (!current()) return;
       await pc.setRemoteDescription({ type: "answer", sdp: answer });
+      if (!current()) return;
       this.connectedAtMs = performance.now();
       this.setState("playing", "");
     } catch (error) {
@@ -258,9 +262,12 @@ export class CarVideoStream {
   }
 
   /** Follows the frame on screen with requestVideoFrameCallback, where the browser has it. */
-  private watchFrames() {
-    if (!("requestVideoFrameCallback" in this.video)) return;
+  private watchFrames(video: HTMLVideoElement, current: () => boolean) {
+    if (!("requestVideoFrameCallback" in video)) return;
     const onFrame = (_now: number, meta: VideoFrameCallbackMetadata & { rtpTimestamp?: number }) => {
+      if (!current()) return;
+      this.frameCallback = null;
+      if (!video.isConnected) return;
       if (meta.rtpTimestamp !== undefined) {
         this.shown = { rtp: meta.rtpTimestamp, atMs: performance.now() };
         const shown = this.clock.captureTimeOf(meta.rtpTimestamp);
@@ -270,9 +277,9 @@ export class CarVideoStream {
           this.displayLagNs = this.displayLagNs === null ? lag : this.displayLagNs * 0.9 + lag * 0.1;
         }
       }
-      this.video.requestVideoFrameCallback(onFrame);
+      this.frameCallback = video.requestVideoFrameCallback(onFrame);
     };
-    this.video.requestVideoFrameCallback(onFrame);
+    this.frameCallback = video.requestVideoFrameCallback(onFrame);
   }
 
   private checkHealth() {
@@ -305,6 +312,7 @@ export class CarVideoStream {
     if (pc === null) return;
     pc.getStats()
       .then((report) => {
+        if (this.pc !== pc) return;
         report.forEach((stats: any) => {
           if (stats.type !== "inbound-rtp" || stats.kind !== "video") return;
           const delay = stats.jitterBufferDelay as number | undefined;

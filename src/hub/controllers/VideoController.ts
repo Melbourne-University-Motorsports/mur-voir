@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { VideoRendererCommand } from "../../shared/renderers/VideoRenderer";
+import VideoRenderer, { VideoRendererCommand } from "../../shared/renderers/VideoRenderer";
 import { createUUID } from "../../shared/util";
 import { carWhepUrl } from "../../shared/video/whepUrl";
 import { CarVideoState, CarVideoStream } from "../video/CarVideoStream";
@@ -35,11 +35,11 @@ export default class VideoController implements TabController {
   private watching = false;
   private hiddenSinceMs: number | null = null;
   private locked = true;
-  private visibilityTimer: ReturnType<typeof setInterval>;
+  private visibilityTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     root: HTMLElement,
-    private readonly video: HTMLVideoElement
+    private readonly renderer: VideoRenderer
   ) {
     const sourceSection = root.getElementsByClassName("video-source")[0] as HTMLElement;
     const timelineSection = root.getElementsByClassName("video-timeline-section")[0] as HTMLElement;
@@ -53,7 +53,7 @@ export default class VideoController implements TabController {
       timelineSection.lastElementChild?.children[0] as HTMLInputElement
     ];
 
-    this.stream = new CarVideoStream(video, (state, detail) => this.onStreamState(state, detail));
+    this.stream = new CarVideoStream((state, detail) => this.onStreamState(state, detail));
 
     this.SOURCE_BUTTON.addEventListener("click", () => {
       if (this.watching) this.stopWatching();
@@ -77,17 +77,17 @@ export default class VideoController implements TabController {
       { signal: this.events.signal }
     );
     // Closing the window ends the session now instead of when mediamtx's ICE times out
-    window.addEventListener("pagehide", () => this.stream.close(), { signal: this.events.signal });
-    this.visibilityTimer = setInterval(() => this.checkVisibility(), 1000);
+    window.addEventListener("pagehide", () => this.closeStream(), { signal: this.events.signal });
     this.updateLock();
     this.updateButtons();
   }
 
   dispose() {
     this.events.abort();
-    clearInterval(this.visibilityTimer);
+    if (this.visibilityTimer !== null) clearInterval(this.visibilityTimer);
+    this.visibilityTimer = null;
     window.selection.setVideoTime(this.UUID, null);
-    this.stream.close();
+    this.closeStream();
   }
 
   private startWatching() {
@@ -98,27 +98,35 @@ export default class VideoController implements TabController {
       return;
     }
     this.watching = true;
+    this.visibilityTimer ??= setInterval(() => this.checkVisibility(), 1000);
     this.hiddenSinceMs = null;
-    this.stream.open(url);
+    this.stream.open(url, this.renderer.attachVideo());
     this.updateButtons();
   }
 
   private stopWatching() {
     this.watching = false;
-    this.stream.close();
+    if (this.visibilityTimer !== null) clearInterval(this.visibilityTimer);
+    this.visibilityTimer = null;
+    this.closeStream();
     this.updateButtons();
+  }
+
+  private closeStream() {
+    this.stream.close();
+    this.renderer.detachVideo();
   }
 
   /** Closes the session while the tab stays hidden, and reopens it when the tab shows again. */
   private checkVisibility() {
     if (!this.watching) return;
-    const visible = !document.hidden && this.video.checkVisibility();
+    const visible = !document.hidden && this.renderer.container.checkVisibility();
     if (visible) {
       this.hiddenSinceMs = null;
       if (!this.stream.isOpen()) this.startWatching();
     } else {
       this.hiddenSinceMs ??= performance.now();
-      if (this.stream.isOpen() && performance.now() - this.hiddenSinceMs > HIDDEN_CLOSE_MS) this.stream.close();
+      if (this.stream.isOpen() && performance.now() - this.hiddenSinceMs > HIDDEN_CLOSE_MS) this.closeStream();
     }
   }
 
