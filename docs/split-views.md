@@ -56,6 +56,8 @@ Removing a view (closing it, moving it, or dragging it out to the tab bar):
 3. Remove any column or row line that no longer separates two views. The tracks either side merge and keep their total size, so nothing else moves.
 4. A grid left with one view becomes an ordinary single-view tab.
 
+One shape has no such side: the centre of a pinwheel, where four views each overlap one side of a fifth. Splits can build it. Removing the centre grows its left neighbour into the space, and the view that neighbour runs into gives up that column.
+
 These rules live in one pure module (`src/hub/splitGrid.ts`) with unit tests, separate from the DOM. The prototype's `SplitGrid` (branch `prototype/split-views`) is a working draft of it. The drag code asks the module what a drop at a given point would do: the grid as it looks during the drag (for the preview), the grid after the drop, or a refusal and its reason.
 
 ## Drop zones and the preview
@@ -154,6 +156,7 @@ interface TabsState {
     rows: number[];
     focused: string; // controller UUID
     fullScreen: string | null; // controller UUID
+    title?: string; // set by renaming the tab
   }[];
 }
 ```
@@ -161,7 +164,8 @@ interface TabsState {
 - `selected` keeps pointing at a view index. Selecting any view in a grid selects the whole grid.
 - Views in one grid are next to each other in the list, in reading order.
 - Older builds ignore the new fields and show each view as its own tab, so old and new builds can share layout files.
-- `filterRestorableTabs` drops tabs that Lite can't show. When it drops a view from a grid, it runs the same removal rules as closing the view.
+- A full screen view is also the focused view. A desktop opens a grid on its focused view, even if a phone saved another view of it as `selected`.
+- `filterRestorableTabs` drops tab types that no longer exist. When it drops a view from a grid, it runs the same removal rules as closing the view. Lite restores the same types as the desktop app, as it did before grids.
 - An invalid grid in a file (overlapping cells, gaps, too many views) loads as separate tabs and does not throw.
 
 ## Performance
@@ -172,7 +176,7 @@ Up to 6 renderers draw per frame instead of 1. Every step that changes rendering
 
 Every step is its own PR on `mur-voir/main`. Each step lands with screenshots from `npm run screenshot` (both themes, mock data) and passes `npm run lite-smoke`.
 
-- [ ] **1. Grid model and rendering.** Write `splitGrid.ts` and its tests first, starting from the prototype's `SplitGrid`: split in place, split at an existing line, neighbour gives up space, edge tracks, refuse, remove, collapse lines, and repair invalid grids. Add the state fields and save/restore. Render a grid tab from state as a CSS grid. Make `getShownTabs`, `updateElements`, timeline visibility and live follow handle several visible views. Flatten grids on phone. There is no drag UI yet. Check the result by loading a layout file that holds a grid, or with `--eval`.
+- [x] **1. Grid model and rendering.** Write `splitGrid.ts` and its tests first, starting from the prototype's `SplitGrid`: split in place, split at an existing line, neighbour gives up space, edge tracks, refuse, remove, collapse lines, and repair invalid grids. Add the state fields and save/restore. Render a grid tab from state as a CSS grid. Make `getShownTabs`, `updateElements`, timeline visibility and live follow handle several visible views. Flatten grids on phone. There is no drag UI yet. Check the result by loading a layout file that holds a grid, or with `--eval`.
 - [ ] **2. Focus and title bar.** Add the focused view, its outline, the controls panel following focus, and Close and Pop out acting on the focused view. Add the joined pill in the tab bar. Check that field drops land on the view under the cursor.
 - [ ] **3. Drag tabs into a view.** Add drop zones, the preview, refused drops and their labels, and Escape to cancel. The drop moves the tab into the grid.
 - [ ] **4. Add tab picker.** Draw the picker in the hub page on desktop for Electron and Lite. Clicking a type adds a tab, and dragging one starts a split drag. Phone keeps the current menu.
