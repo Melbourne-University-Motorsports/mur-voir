@@ -1182,8 +1182,12 @@ export default class Tabs {
       return;
     }
     this.addTab(type);
-    const defaults = DEFAULT_LAYOUTS[0].state.tabs.tabs.find((tab) => tab.type === type);
-    if (defaults) this.restoreTab(this.selectedTab, defaults);
+    const { state } = DEFAULT_LAYOUTS[0];
+    const defaults = state.tabs.tabs.find((tab) => tab.type === type);
+    if (!defaults) return;
+    // The bundled tab's limits are saved in its layout, not in the tab.
+    this.layout.addLimits(migrateLayoutState(state.layout, [defaults]).channels);
+    this.restoreTab(this.selectedTab, defaults);
   }
 
   /** The phone's section header shows the selected time and current values of a tab that reports them. */

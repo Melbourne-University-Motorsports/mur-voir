@@ -12,6 +12,7 @@ import { readHubState, readSavedState, saveHubState, writeSavedState } from "../
 import { MainStore } from "../src/main/common/store";
 import { getDefaultLayout } from "../src/shared/DefaultLayouts";
 import { HubState } from "../src/shared/HubState";
+import { defaultLayoutState } from "../src/shared/LayoutState";
 import { DEFAULT_PREFS } from "../src/shared/Preferences";
 
 const hub = (uuid: string): HubState => ({
@@ -142,4 +143,11 @@ test("saved state: desktop's layout file and Lite's bare hub state read back the
   store.write("state", { hubs: [{ state: { tabs: {} } }] });
   assert.ok("error" in (readSavedState(store) as object));
   assert.equal(readHubState(store), null);
+});
+
+test("a saved hub keeps its layout-level car profile and limits", () => {
+  const layout = { car: { ...defaultLayoutState().car, brakeScale: 800 }, channels: { a: { high: 60 } } };
+  const parsed = parseLayoutFile(singleHubLayout("", { ...hub("a"), layout }));
+  assert.ok(!("error" in parsed));
+  assert.deepEqual(parsed.hubs[0].state.layout, layout);
 });

@@ -7,6 +7,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import LayoutStore from "../src/hub/LayoutStore";
 import { HUB_TABS } from "../src/hub/TabRegistry";
 import Tabs from "../src/hub/Tabs";
 import { SATELLITE_TABS } from "../src/shared/SatelliteTabs";
@@ -155,4 +156,18 @@ test("a width change leaves the tab bar where it is unless it would hide the sel
   right = 700;
   tabs.layoutTabBar();
   assert.equal(bar.scrollLeft, 100);
+});
+
+test("the phone's added Trackside tab brings the bundled limits", () => {
+  const layout = new LayoutStore();
+  const tabs = Object.assign(Object.create(Tabs.prototype), {
+    layout,
+    tabList: [],
+    selectedTab: 0,
+    addTab() {},
+    restoreTab() {}
+  });
+  tabs.selectMobileDefault();
+  const key = "/vehicles/mur27/can1/ecu_dashdata/ecu_accutempmax";
+  assert.deepEqual(layout.getLimits(key), { high: 60, highUnit: "celsius" });
 });
