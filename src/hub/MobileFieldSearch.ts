@@ -10,7 +10,7 @@ import { setText } from "../shared/domWrite";
 import { fieldAliases, fieldMatches } from "../shared/log/FieldFilter";
 import { getOrDefault } from "../shared/log/LogUtil";
 import LoggableType from "../shared/log/LoggableType";
-import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
+import { invalidateFrames, isTextFrame, liveClock, requestFrame } from "./FrameScheduler";
 import type SourceList from "./SourceList";
 
 /**
@@ -200,7 +200,7 @@ function makeRow(key: string, index: number, added: boolean): HTMLElement {
 
 /** The time the rest of the phone shows: the live edge while live, else the selected time, else the end of the log. */
 function displayTime(): number | null {
-  const liveTime = window.selection.getCurrentLiveTime();
+  const liveTime = liveClock.time();
   if (liveTime !== null) return liveTime;
   return window.selection.getRenderTime() ?? window.log.getTimestampRange()[1];
 }

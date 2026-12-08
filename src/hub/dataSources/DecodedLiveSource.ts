@@ -6,6 +6,7 @@
 // at the root directory of this project.
 
 import Log from "../../shared/log/Log";
+import { liveClock } from "../FrameScheduler";
 import { LiveValue } from "./can/CANFrame";
 import { bundledCatalogue } from "./can/SignalCatalogue";
 import { LiveDataSource, LiveDataSourceStatus } from "./LiveDataSource";
@@ -40,7 +41,7 @@ export default abstract class DecodedLiveSource extends LiveDataSource implement
       if (!this.dirty || !this.log) return;
       this.dirty = false;
       this.outputCallback?.(this.log, () => this.clock.now(Date.now()) ?? 0);
-    }, 50);
+    }, 1000 / liveClock.fps); // Output to the hub at the live frame pace
   }
 
   stop() {

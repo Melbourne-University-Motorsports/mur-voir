@@ -9,6 +9,7 @@ import * as stats from "simple-statistics";
 import { SourceListItemState } from "../../shared/SourceListConfig";
 import { StatisticsRendererCommand, StatisticsRendererCommand_Stats } from "../../shared/renderers/StatisticsRenderer";
 import { arraysEqual, cleanFloat, fixedSampleCount } from "../../shared/util";
+import { liveClock } from "../FrameScheduler";
 import SourceList from "../SourceList";
 import SourceListController from "./SourceListController";
 import StatisticsController_Config from "./StatisticsController_Config";
@@ -107,7 +108,8 @@ export default class StatisticsController extends SourceListController {
 
   getCommand(): StatisticsRendererCommand {
     // Update time range options
-    let isLive = window.selection.getCurrentLiveTime() !== null;
+    const liveTime = liveClock.time();
+    let isLive = liveTime !== null;
     Array.from(this.TIME_RANGE.children).forEach((option) => {
       if (option.classList.contains("live-only")) {
         (option as HTMLOptionElement).disabled = !isLive;
@@ -117,7 +119,7 @@ export default class StatisticsController extends SourceListController {
     // Check if command should be updated
     let sourcesStr = JSON.stringify(this.sourceList.getState());
     let currentTime = new Date().getTime();
-    let isLiveMode = window.selection.getCurrentLiveTime() !== null && this.TIME_RANGE.value.startsWith("live");
+    let isLiveMode = isLive && this.TIME_RANGE.value.startsWith("live");
     let visibleChanged =
       this.TIME_RANGE.value === "visible" && !arraysEqual(window.selection.getTimelineRange(), this.lastTimelineRange);
     if (
@@ -141,19 +143,18 @@ export default class StatisticsController extends SourceListController {
       }
 
       // Get sample timestamps
+      const liveEdge = liveTime ?? window.log.getTimestampRange()[1];
+      const timelineRange = window.selection.getTimelineRange();
       let isValid = (timestamp: number): boolean => {
-        let liveTime = window.selection.getCurrentLiveTime();
-        if (liveTime === null) liveTime = window.log.getTimestampRange()[1];
-        let timelineRange = window.selection.getTimelineRange();
         switch (this.TIME_RANGE.value) {
           case "full":
             return true;
           case "visible":
             return timestamp >= timelineRange[0] && timestamp <= timelineRange[1];
           case "live-30":
-            return timestamp >= liveTime - 30;
+            return timestamp >= liveEdge - 30;
           case "live-10":
-            return timestamp >= liveTime - 10;
+            return timestamp >= liveEdge - 10;
         }
         return false;
       };

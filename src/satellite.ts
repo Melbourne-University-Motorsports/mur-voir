@@ -5,6 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { frameTask } from "./hub/FrameScheduler";
 import { MainToSatellite, SatelliteRender } from "./shared/MainMessages";
 import { NamedMessage } from "./shared/NamedMessage";
 import Preferences from "./shared/Preferences";
@@ -205,17 +206,19 @@ window.addEventListener("keydown", (event) => {
 // The visualizer's state changes through input and commands, so check shortly after either instead of on a
 // timer; an idle satellite then never wakes for it. Only changes are sent.
 let lastSavedState = "";
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
-function scheduleSaveState() {
-  if (saveTimer !== null) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
+const stateSave = frameTask(
+  "state save",
+  () => {
     const state = { type: type, visualizer: renderer?.saveState() };
     const serialized = JSON.stringify(state);
     if (serialized === lastSavedState) return;
     lastSavedState = serialized;
     window.sendSatelliteMessage("save-state", state);
-  }, SAVE_PERIOD_MS);
+  },
+  { period: SAVE_PERIOD_MS, trigger: "requests", deadline: "first" }
+);
+function scheduleSaveState() {
+  stateSave.request(SAVE_PERIOD_MS);
 }
 for (const event of ["pointerup", "wheel", "keyup", "resize", "change"]) {
   window.addEventListener(event, scheduleSaveState, { capture: true, passive: true });

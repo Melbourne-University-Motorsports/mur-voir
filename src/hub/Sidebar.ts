@@ -26,7 +26,7 @@ import { SelectionMode } from "../shared/Selection";
 import { isDarkMode } from "../shared/ThemeMode";
 import { arraysEqual, htmlEncode, setsEqual } from "../shared/util";
 import { Freshness } from "./dataSources/LiveStatus";
-import { invalidateFrames, isTextFrame, requestFrame } from "./FrameScheduler";
+import { invalidateFrames, isTextFrame, liveClock, requestFrame } from "./FrameScheduler";
 import { openMobileAddField } from "./MobileAddField";
 import { isMobileLayout } from "./MobileLayout";
 import { attachResizeHandle } from "./ResizeHandle";
@@ -345,7 +345,7 @@ export default class Sidebar {
     let title = "Open a log or connect to view data";
     if (this.fieldCount > 0) {
       const range = window.log.getTimestampRange();
-      const end = window.selection.getCurrentLiveTime() ?? range[1];
+      const end = liveClock.time() ?? range[1];
       title =
         (this.filterResult === null ? "" : this.filterResult.matchCount.toString() + " of ") +
         this.fieldCount.toString() +

@@ -7,6 +7,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import LineGraphController from "../src/hub/controllers/LineGraphController";
 import TracksideController, { reorderTiles, tracksideGraphSources } from "../src/hub/controllers/TracksideController";
 import LayoutStore from "../src/hub/LayoutStore";
 import SourceList from "../src/hub/SourceList";
@@ -39,6 +40,7 @@ test("Trackside reads the live edge and latest disconnected sample independently
   const globals = globalThis as any;
   const previous = globals.window;
   let liveTime: number | null = 100;
+  const clockReads: (number | null)[] = [];
   const queriedTimes: number[] = [];
   const graphTimes: number[] = [];
   const log = new Log();
@@ -54,7 +56,10 @@ test("Trackside reads the live edge and latest disconnected sample independently
   const summary = { backend: "connected", hasFreshData: true, viewedRun: 0, runCount: 1 };
   globals.window = {
     selection: {
-      getCurrentLiveTime: () => liveTime,
+      getCurrentLiveTime: () => {
+        clockReads.push(liveTime);
+        return liveTime;
+      },
       getRenderTime: () => {
         throw new Error("Trackside must not read the analysis cursor");
       }
@@ -74,13 +79,14 @@ test("Trackside reads the live edge and latest disconnected sample independently
   ];
   const controller: TracksideController = Object.assign(Object.create(TracksideController.prototype), {
     sourceList: { getState: () => sources },
-    graphController: {
+    graphController: Object.assign(Object.create(LineGraphController.prototype), {
       restoreState: () => {},
-      getCommand: (time: number) => {
-        graphTimes.push(time);
+      buildCommand: (logRange: [number, number], view: { timeRange: [number, number]; selectedTime: number }) => {
+        assert.equal(view.timeRange[1] - view.timeRange[0], Math.min(30, view.timeRange[1] - logRange[0]));
+        graphTimes.push(view.selectedTime);
         return null;
       }
-    },
+    }),
     layout: layoutWith({ "/temp": { high: 110 } }),
     tiles: new WeakMap()
   });
@@ -96,6 +102,7 @@ test("Trackside reads the live edge and latest disconnected sample independently
     assert.equal(disconnected.state, "⊘ link lost");
     assert.deepEqual(queriedTimes, [100, 99]);
     assert.deepEqual(graphTimes, [100, 101, 99]);
+    assert.deepEqual(clockReads, [100, 101, null]);
   } finally {
     globals.window = previous;
   }

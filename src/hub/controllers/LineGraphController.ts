@@ -648,20 +648,38 @@ export default class LineGraphController implements TabController {
     }
   }
 
-  getCommand(liveTime?: number): LineGraphRendererCommand {
+  /** The time range and selection from the timeline. */
+  private getView(logRange: [number, number]) {
+    return {
+      timeRange: this.lapMode === "time" ? window.selection.getTimelineRange() : logRange,
+      selectionMode: window.selection.getMode(),
+      selectedTime: window.selection.getSelectedTime(),
+      hoveredTime: window.selection.getHoveredTime(),
+      grabZoomRange: window.selection.getGrabZoomRange()
+    };
+  }
+
+  getCommand(): LineGraphRendererCommand {
+    const logRange = window.log.getTimestampRange();
+    return this.buildCommand(logRange, this.getView(logRange));
+  }
+
+  /** Draws a fixed window locked to the same time as the containing view. */
+  getTrailingCommand(edge: number, seconds: number): LineGraphRendererCommand {
+    const logRange = window.log.getTimestampRange();
+    return this.buildCommand(logRange, {
+      timeRange: [Math.max(logRange[0], edge - seconds), edge],
+      selectionMode: SelectionMode.Locked,
+      selectedTime: edge,
+      hoveredTime: null,
+      grabZoomRange: null
+    });
+  }
+
+  private buildCommand(logRange: [number, number], view: ReturnType<LineGraphController["getView"]>) {
     const log = window.log;
-    const logRange = log.getTimestampRange();
-    const timeRange: [number, number] =
-      liveTime === undefined
-        ? this.lapMode === "time"
-          ? window.selection.getTimelineRange()
-          : logRange
-        : [Math.max(logRange[0], liveTime - 30), liveTime];
+    const { timeRange, selectionMode, selectedTime, hoveredTime, grabZoomRange } = view;
     const timeSpan = timeRange[1] - timeRange[0];
-    const selectionMode = liveTime === undefined ? window.selection.getMode() : SelectionMode.Locked;
-    const selectedTime = liveTime === undefined ? window.selection.getSelectedTime() : liveTime;
-    const hoveredTime = liveTime === undefined ? window.selection.getHoveredTime() : null;
-    const grabZoomRange = liveTime === undefined ? window.selection.getGrabZoomRange() : null;
     const leftSources = this.leftSourceList.getState();
     const rightSources = this.rightSourceList.getState();
     const discreteSources = this.discreteSourceList.getState();

@@ -35,7 +35,7 @@ import { updateTracksideAlerts } from "./TracksideAlerts";
 import TabController, { NoopController } from "./controllers/TabController";
 
 import { setHidden, setRootProperty, setStyle, setText } from "../shared/domWrite";
-import { invalidateFrames, isInteractive, requestFrame } from "./FrameScheduler";
+import { frameTask, invalidateFrames, requestFrame } from "./FrameScheduler";
 import LayoutStore from "./LayoutStore";
 import {
   isMobileControlsOpen,
@@ -114,12 +114,21 @@ export default class Tabs {
   /** The car profile, channel limits and lap setup that every tab of this layout shares. */
   readonly layout = new LayoutStore();
   private activeSatellites: string[] = [];
-  /** Satellites redraw from every command, so commands go out only when they change, and at most this often. */
-  private SATELLITE_INTERVAL_MS = 100;
-  private SATELLITE_INTERACTIVE_INTERVAL_MS = 1000 / 30;
+  /** Satellites redraw from every command, so commands go out only when they change, at the task's pace. */
+  private satelliteSend = frameTask("satellite sends", () => this.flushSatelliteCommands(), {
+    period: 1000 / 30,
+    quietPeriod: 100,
+    trigger: "requests",
+    trailing: "frame"
+  });
+  private satelliteSendFailures = new Set<string>();
+  /** The latest command of each satellite tab that differs from the last one sent. */
+  private satellitePending = new Map<
+    string,
+    { command: unknown; title: string; encoding: SatelliteEncoding | undefined }
+  >();
   /** The last command sent to each satellite: a JSON string, or the command itself when the tab encodes its own. */
-  private satelliteSends = new Map<string, { time: number; title: string; command: unknown; revision: string }>();
-  private satelliteRetry: ReturnType<typeof setTimeout> | null = null;
+  private satelliteSends = new Map<string, { title: string; command: unknown; revision: string }>();
   private refreshRevision = 0;
   private refreshedRevision = new WeakMap<object, number>();
   private satelliteRevision = 0;
@@ -624,6 +633,8 @@ export default class Tabs {
    * A layout saved before layout-level state is lifted from its tabs.
    */
   restoreState(state: TabsState, layout?: Partial<LayoutState>) {
+    this.satellitePending.clear();
+    this.satelliteSendFailures.clear();
     this.layout.restore(migrateLayoutState(layout, state.tabs));
     this.tabList.forEach((tab) => {
       tab.controller.dispose?.();
@@ -726,23 +737,34 @@ export default class Tabs {
     return keys;
   }
 
-  /** Sends changes at the satellite cadence. A held-back change gets a trailing frame. */
+  /** Queues a satellite's command for the satellite send task, which runs after the frame. */
   private sendSatelliteCommand(uuid: string, command: unknown, title: string, encoding?: SatelliteEncoding) {
     const last = this.satelliteSends.get(uuid);
-    if (last?.title === title && last.command === command) return;
-    const now = performance.now();
-    const interval = isInteractive() ? this.SATELLITE_INTERACTIVE_INTERVAL_MS : this.SATELLITE_INTERVAL_MS;
-    if (last !== undefined && now - last.time < interval - 4) {
-      if (this.satelliteRetry === null)
-        this.satelliteRetry = setTimeout(
-          () => {
-            this.satelliteRetry = null;
-            invalidateFrames();
-          },
-          last.time + interval - now
-        );
+    if (last?.title === title && last.command === command) {
+      this.satellitePending.delete(uuid);
       return;
     }
+    this.satellitePending.set(uuid, { command, title, encoding });
+    this.satelliteSend.request();
+  }
+
+  private flushSatelliteCommands() {
+    const pending = this.satellitePending;
+    this.satellitePending = new Map();
+    pending.forEach(({ command, title, encoding }, uuid) => {
+      if (!this.activeSatellites.includes(uuid)) return;
+      try {
+        this.sendSatelliteUpdate(uuid, command, title, encoding);
+        this.satelliteSendFailures.delete(uuid);
+      } catch (error) {
+        if (!this.satelliteSendFailures.has(uuid)) console.error(`Satellite update failed for ${uuid}`, error);
+        this.satelliteSendFailures.add(uuid);
+      }
+    });
+  }
+
+  private sendSatelliteUpdate(uuid: string, command: unknown, title: string, encoding?: SatelliteEncoding) {
+    const last = this.satelliteSends.get(uuid);
     const saved = encoding ? command : JSON.stringify(command);
     if (last !== undefined && last.command === saved && last.title === title) return;
     let update: SatelliteRenderPayload = { command };
@@ -754,8 +776,8 @@ export default class Tabs {
       }
     }
     const revision = this.SATELLITE_SESSION + ":" + (++this.satelliteRevision).toString();
-    this.satelliteSends.set(uuid, { time: now, title, command: saved, revision });
     window.sendHubMessage("update-satellite", { uuid, title, revision, ...update });
+    this.satelliteSends.set(uuid, { title, command: saved, revision });
   }
 
   /** The first open tab's timeline bands. */
@@ -1040,6 +1062,9 @@ export default class Tabs {
   close(index: number) {
     if (index < 1 || index > this.tabList.length - 1) return;
 
+    const uuid = this.tabList[index].controller.UUID;
+    this.satellitePending.delete(uuid);
+    this.satelliteSendFailures.delete(uuid);
     this.tabList[index].controller.dispose?.();
     this.tabList[index].renderer.dispose?.();
     this.RENDERER_CONTENT.removeChild(this.tabList[index].sectionElement);
@@ -1092,6 +1117,10 @@ export default class Tabs {
   /** Updates the list of active satellites for data publishing. */
   setActiveSatellites(activeSatellites: string[]) {
     this.activeSatellites = activeSatellites;
+    for (const uuid of this.satellitePending.keys())
+      if (!activeSatellites.includes(uuid)) this.satellitePending.delete(uuid);
+    for (const uuid of this.satelliteSendFailures)
+      if (!activeSatellites.includes(uuid)) this.satelliteSendFailures.delete(uuid);
     // A satellite that closes and reopens needs its first command again
     for (const uuid of this.satelliteSends.keys())
       if (!activeSatellites.includes(uuid)) this.satelliteSends.delete(uuid);
