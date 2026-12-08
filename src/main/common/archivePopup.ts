@@ -26,6 +26,8 @@ export interface ArchivePopupPlatform {
   clientFor(run: RunRef, listed: ArchiveClient): ArchiveClient;
   /** Where downloads go. Null when the person cancelled the save dialog. */
   downloadSinks(names: string[]): Promise<{ makeSink: SinkFactory; destination: string | null } | null>;
+  /** A sink that converts the run to a CSV download (Lite). */
+  csvSink?(kind: "export-csv" | "export-csv-table", run: RunRef): JobSink;
   /** A sink that opens the run in the hub once it has arrived. */
   openSinks(run: RunRef): Promise<SinkFactory>;
   /** Opens the run in a new browser tab instead (Lite). */
@@ -74,6 +76,17 @@ export class ArchivePopup {
         const target = await platform.downloadSinks(names);
         if (target === null || popup !== this.popupCount) return;
         this.start(client, "download", names, target.makeSink, target.destination);
+        break;
+      }
+
+      case "export-csv":
+      case "export-csv-table": {
+        const makeSink = platform.csvSink;
+        if (!makeSink || this.job?.running) return;
+        if (client === null) return reply("need-connection");
+        const kind = message.name;
+        const run = platform.runRef(message.data, client);
+        this.start(platform.clientFor(run, client), kind, [run.name], () => makeSink(kind, run));
         break;
       }
 

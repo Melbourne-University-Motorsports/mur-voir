@@ -46,9 +46,7 @@ import { ArchivePopup } from "../common/archivePopup";
 import { parseLayoutFile, singleHubLayout, startHub } from "../common/layouts";
 import { EditRangeRequest, MainHost } from "../common/MainHost";
 import {
-  cameraMenu,
   MenuEntry,
-  pointRect,
   showAxisMenu,
   showPlaybackOptions,
   showRenameTabMenu,
@@ -64,7 +62,6 @@ import {
   StoreKey,
   updatePreferences
 } from "../common/store";
-import { GITHUB_REPOSITORY } from "../github";
 import { LocalStorageKeys } from "./localStorageKeys";
 
 let HUB_FRAME: HTMLIFrameElement;
@@ -109,8 +106,8 @@ function menuLabel(label: string, shortcut: string) {
 }
 
 function newTabMenuItems(): MenuItem[] {
-  return getNewTabDescriptors(true).map(({ type, accelerator }) => ({
-    content: menuLabel(getTabMenuLabel(type), accelerator && "\u2325 " + accelerator),
+  return getNewTabDescriptors(true).map(({ type }) => ({
+    content: menuLabel(getTabMenuLabel(type), liteTabShortcut(type)),
     callback: () => sendMessage(hubPort, "new-tab", type)
   }));
 }
@@ -275,9 +272,15 @@ function runPopupCloseCallback() {
 }
 
 /** Posts a message to a port, transferring `transfer`. Returns whether that worked. */
-function postToPort(port: MessagePort | null, name: string, data: unknown, transfer: Transferable[] = []): boolean {
+function postToPort<M, K extends keyof M & string>(
+  port: MessagePort | null,
+  name: K,
+  data: M[K],
+  transfer: Transferable[] = []
+): boolean {
+  if (port === null) return false;
   try {
-    port?.postMessage({ name: name, data: data }, transfer);
+    port.postMessage({ name: name, data: data }, transfer);
   } catch (e) {
     // The caller gets false.
     return false;
@@ -291,7 +294,7 @@ function sendMessage<K extends keyof MainToHub & string>(
   name: K,
   ...data: MessageData<MainToHub, K>
 ): boolean {
-  return postToPort(port, name, data[0]);
+  return postToPort<MainToHub, K>(port, name, data[0] as MainToHub[K]);
 }
 
 /** Sends a message to the Download runs popup. */
@@ -300,7 +303,7 @@ function sendToArchive<K extends keyof MainToDownload & string>(
   name: K,
   ...data: MessageData<MainToDownload, K>
 ) {
-  postToPort(port, name, data[0]);
+  return postToPort<MainToDownload, K>(port, name, data[0] as MainToDownload[K]);
 }
 
 /** Sends a message to the source list help popup. */
@@ -309,7 +312,7 @@ function sendToHelp<K extends keyof MainToSourceListHelp & string>(
   name: K,
   ...data: MessageData<MainToSourceListHelp, K>
 ) {
-  postToPort(port, name, data[0]);
+  postToPort<MainToSourceListHelp, K>(port, name, data[0] as MainToSourceListHelp[K]);
 }
 
 /** Lite keeps preferences, field type memory and recent unit conversions in local storage. */
@@ -402,15 +405,15 @@ function liteAppMenu(): AppMenuSection[] {
     platform: "lite",
     liveSources,
     selectedLiveSource: selectedLiveSourceId(liveSources, prefs.liveMode),
-    newTabItems: NEW_TAB_TYPES.filter((type) => LITE_COMPATIBLE_TABS.includes(type)).map((type) => ({
-      label: newTabLabel(type),
+    newTabItems: getNewTabDescriptors(true).map(({ type }) => ({
+      label: menuLabel(getTabMenuLabel(type), liteTabShortcut(type)),
       click: () => sendMessage(hubPort, "new-tab", type)
     })),
     toHub: (name, ...data) => sendMessage(hubPort, name, ...data),
     run: runAppCommand,
     selectLiveSource: (id) => {
       liteHost.preferencesChanged(updatePreferences(liteStore, { liveMode: id }));
-      sendMessage(hubPort, "start-live", "robot");
+      sendMessage(hubPort, "start-live");
     },
     openLink: (url) => void window.open(url, "_blank")
   });
@@ -461,16 +464,11 @@ function runAppCommand(command: AppCommand) {
     case "import-layout":
       importLayout();
       break;
-    case "upload-asset":
-      openUploadAsset();
-      break;
     case "close-tab":
       sendMessage(hubPort, "close-tab");
       break;
     // Desktop only
     case "add-logs":
-    case "show-assets-folder":
-    case "toggle-custom-assets-folder":
     case "new-tab-popup":
     case "new-window":
     case "close-window":
@@ -647,7 +645,10 @@ async function convertArchiveCsv(mf4: Blob, signal: AbortSignal, table: boolean)
           const channel = new MessageChannel();
           optionsPort = channel.port1;
           optionsPort.onmessage = ({ data }) => worker.postMessage(data);
-          if (archivePort === null || !sendMessage(archivePort, "csv-table-setup", data, [channel.port2])) {
+          if (
+            archivePort === null ||
+            !postToPort<MainToDownload, "csv-table-setup">(archivePort, "csv-table-setup", data, [channel.port2])
+          ) {
             channel.port2.close();
             reject(new Error("Couldn't open CSV Table options"));
           }
@@ -704,6 +705,7 @@ const archivePopup = new ArchivePopup({
     makeSink: (name) => memorySink({ vehicle: archiveClient.vehicle, name }, "download"),
     destination: "Downloads"
   }),
+  csvSink: (kind, run) => memorySink(run, kind),
   openSinks: async (run) => () => memorySink(run, "open"),
   openInNewTab: (run) => void window.open(liteRunLink(run), "_blank"),
   runLink: liteRunLink,
@@ -761,7 +763,7 @@ async function initHub() {
 
   // Init messages. A browser with no saved layout starts with the bundled default layout.
   const state = readHubState(liteStore);
-  await startHub((name, ...data) => sendMessage(hubPort, name, ...data), {
+  startHub((name, ...data) => sendMessage(hubPort, name, ...data), {
     version: { platform: "lite", platformRelease: "", platformArch: "", appVersion: LITE_VERSION },
     preferences: readPreferences(liteStore),
     typeMemory: readTypeMemory(liteStore),
@@ -929,9 +931,7 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
           })();
           // Transfer the buffers: a structured clone would copy a whole run again
           const buffers = new Set(files.flatMap((file) => (file === null ? [] : [file.buffer as ArrayBuffer])));
-          postToPort(hubPort, "historical-data", { files, error, uuid } satisfies MainToHub["historical-data"], [
-            ...buffers
-          ]);
+          postToPort<MainToHub, "historical-data">(hubPort, "historical-data", { files, error, uuid }, [...buffers]);
         } catch (error) {
           sendMessage(hubPort, "historical-data", { files: [null], error: String(error), uuid });
         }
@@ -966,9 +966,6 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
 
     case "ask-open-sidebar-context-menu":
       // Sidebar context menu is currently not implemented in the Lite version since the only current options require HTTPS APIs (navigator.clipboard APIs).
-      break;
-
-    case "ask-open-tuning-context-menu":
       break;
 
     case "open-app-menu": {
@@ -1031,6 +1028,10 @@ async function handleHubMessage(message: NamedMessage<HubToMain>) {
 
     case "ask-rename-tab":
       showRenameTabMenu(liteHost, message.data);
+      break;
+
+    case "export-console":
+      saveBlob(new Blob([message.data], { type: "text/plain" }), "Console " + formatDate() + ".txt");
       break;
 
     // Desktop only: pop-out windows, exports, video, the touch bar and CSV range reads (Lite reads whole files)

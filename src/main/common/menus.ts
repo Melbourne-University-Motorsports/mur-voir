@@ -9,7 +9,6 @@
 // popup menus, so both show the same items and send the same answers.
 
 import ButtonRect from "../../shared/ButtonRect";
-import { Field2dCameraMode } from "../../shared/Field2dCameraMode";
 import LineGraphFilter from "../../shared/LineGraphFilter";
 import { CriticalLimitsPrompt, HubToMain, NumericAxisPrompt } from "../../shared/MainMessages";
 import { SourceListConfig, SourceListItemState } from "../../shared/SourceListConfig";
@@ -41,11 +40,6 @@ export interface MenuAnchor {
   place: "right" | "below" | "pointer";
 }
 
-/** A point, as a zero-sized rectangle. */
-export function pointRect(position: [number, number]): ButtonRect {
-  return { x: position[0], y: position[1], width: 0, height: 0 };
-}
-
 /** Playback speed and looping, from the play button's context menu. */
 export function showPlaybackOptions(host: MainHost, data: HubToMain["ask-playback-options"]) {
   const { speed, looping } = data;
@@ -67,20 +61,6 @@ export function showPlaybackOptions(host: MainHost, data: HubToMain["ask-playbac
     ],
     { rect: data.rect, place: "right" }
   );
-}
-
-/** The 2D field camera modes. `select` sends the choice to the page that asked. */
-export function cameraMenu(selected: Field2dCameraMode, select: (mode: Field2dCameraMode) => void): MenuEntry[] {
-  const item = (label: string, mode: Field2dCameraMode): MenuEntry => ({
-    label,
-    checked: selected === mode,
-    click: () => select(mode)
-  });
-  return [
-    item("Unlocked", Field2dCameraMode.Unlocked),
-    item("Locked to Robot", Field2dCameraMode.Robot),
-    item("Locked to Robot & Rotation", Field2dCameraMode.RobotAndRotation)
-  ];
 }
 
 /** Rename for a tab's context menu. */
@@ -226,14 +206,7 @@ export function sourceListTypeMenu(
 /** A line graph axis menu: locking, units, filters, help and clearing. */
 export function showAxisMenu(host: MainHost, prompt: HubToMain["ask-edit-axis"]) {
   const items: MenuEntry[] = [];
-  if (prompt.legend === "discrete") {
-    const showRobotMode = prompt.showRobotMode;
-    items.push({
-      label: "Show Robot Mode",
-      checked: showRobotMode,
-      click: () => host.send("set-robot-mode-visible", { showRobotMode: !showRobotMode })
-    });
-  } else {
+  if (prompt.legend !== "discrete") {
     items.push(...numericAxisItems(host, prompt), "separator");
   }
   items.push(

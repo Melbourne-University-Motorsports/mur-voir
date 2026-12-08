@@ -69,8 +69,6 @@ import {
   startHub
 } from "../common/layouts";
 import {
-  cameraMenu,
-  pointRect,
   showAxisMenu,
   showPlaybackOptions,
   showRenameTabMenu,
@@ -198,7 +196,7 @@ function sendAllPreferences() {
   satelliteWindows.forEach((satellite) => {
     if (!satellite.isDestroyed()) sendToSatellite(satellite, "set-preferences", data);
   });
-  // The menu shows the live source and the assets folder setting
+  // The menu shows the selected live source
   if (Menu.getApplicationMenu() !== null) setupMenu();
 }
 
@@ -326,8 +324,6 @@ function startHistorical(window: BrowserWindow, uuid: string, logPath: string, d
   // Record opened files
   if (!deleteAfterRead) {
     app.addRecentDocument(logPath);
-    // Writing this file is a supplemental task, so we don't need to block/ensure success
-    fs.writeFile(AKIT_PATH_OUTPUT, logPath, () => {});
   }
 
   if (logPath.endsWith(".csv")) {
@@ -835,15 +831,14 @@ function menuHub(): BrowserWindow | null {
 }
 
 const LOG_FILTERS: FileFilter[] = [
-  { name: "Logs", extensions: ["rlog", "wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"] }
+  { name: "Logs", extensions: ["wpilog", "wpilogxz", "log", "csv", "jsonl", "mf4", "mdf"] }
 ];
 
 /** File > Open Log: replaces what the hub shows with the chosen logs. */
 function openLogDialog(window: BrowserWindow) {
   dialog
     .showOpenDialog(window, {
-      title: "Select the robot log file(s) to open",
-      message: "If multiple files are selected, timestamps will be aligned automatically",
+      title: "Select the log file(s) to open",
       properties: ["openFile", "multiSelections"],
       filters: LOG_FILTERS
     })
@@ -873,7 +868,7 @@ function runAppCommand(command: AppCommand) {
       if (hub === null) break;
       dialog
         .showOpenDialog(hub, {
-          title: "Select the robot log file(s) to add to the current log",
+          title: "Select the log file(s) to add to the current log",
           properties: ["openFile", "multiSelections"],
           filters: LOG_FILTERS
         })
@@ -911,12 +906,6 @@ function runAppCommand(command: AppCommand) {
           if (files.filePaths.length > 0) importLayoutFiles(files.filePaths);
         });
       break;
-    case "show-assets-folder":
-      shell.openPath(getUserAssetsPath());
-      break;
-    case "toggle-custom-assets-folder":
-      void toggleCustomAssetsFolder();
-      break;
     case "new-tab-popup":
       if (hub !== null)
         newTabPopup(hub, {
@@ -936,30 +925,7 @@ function runAppCommand(command: AppCommand) {
       if (hub !== null) sendMessage(hub, "close-tab");
       else target?.destroy();
       break;
-    case "upload-asset":
-      // Lite only: desktop reads assets from the assets folder
-      break;
   }
-}
-
-/** App > Use Custom Assets Folder: picks a folder, or goes back to the default one. */
-async function toggleCustomAssetsFolder() {
-  let prefs = readPreferences(electronStore);
-  if (prefs.userAssetsFolder === null) {
-    let result = await dialog.showOpenDialog({
-      title: "Select folder containing custom mur-voir assets",
-      buttonLabel: "Open",
-      properties: ["openDirectory", "createDirectory", "dontAddToRecent"]
-    });
-    if (result.filePaths.length >= 1) prefs.userAssetsFolder = result.filePaths[0];
-  } else {
-    prefs.userAssetsFolder = null;
-  }
-  electronStore.write("prefs", prefs);
-  advantageScopeAssets = await loadAssets();
-  sendAllPreferences();
-  sendAssets();
-  watchUserAssets();
 }
 
 /** Builds the application menu from the shared model, with the system items Electron provides. */
@@ -970,10 +936,9 @@ function setupMenu() {
     platform: "desktop",
     liveSources,
     selectedLiveSource: selectedLiveSourceId(liveSources, prefs.liveMode),
-    customAssetsFolder: prefs.userAssetsFolder !== null,
-    newTabItems: NEW_TAB_TYPES.map((tabType) => ({
-      label: getTabIcon(tabType) + " " + getDefaultTabTitle(tabType),
-      accelerator: getTabAccelerator(tabType),
+    newTabItems: getNewTabDescriptors().map(({ type: tabType }) => ({
+      label: getTabMenuLabel(tabType),
+      accelerator: getTabAccelerator(tabType) || undefined,
       click: () => {
         const hub = menuHub();
         if (hub !== null) sendMessage(hub, "new-tab", tabType);
@@ -987,8 +952,6 @@ function setupMenu() {
     selectLiveSource: (id) => {
       updatePreferences(electronStore, { liveMode: id });
       sendAllPreferences();
-      const hub = menuHub();
-      if (hub !== null) sendMessage(hub, "start-live", "robot");
     },
     openLink: (url) => void shell.openExternal(url)
   });
@@ -1247,7 +1210,7 @@ function createHubWindow(state?: WindowState, layoutOverride?: HubState) {
     const restoredState: HubState | undefined = !firstLoad
       ? stateTracker.getRendererState(window)
       : layoutOverride ?? state?.state ?? stateTracker.getRendererState(window);
-    void startHub((name, ...data) => sendMessage(window, name, ...data), {
+    startHub((name, ...data) => sendMessage(window, name, ...data), {
       version: {
         platform: process.platform,
         platformRelease: os.release(),
@@ -1255,7 +1218,6 @@ function createHubWindow(state?: WindowState, layoutOverride?: HubState) {
         appVersion: APP_VERSION
       },
       preferences: readPreferences(electronStore),
-      assets: advantageScopeAssets,
       typeMemory: readTypeMemory(electronStore),
       state: restoredState ?? null
     });

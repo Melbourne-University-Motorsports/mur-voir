@@ -10,10 +10,8 @@
 // misspelled name, fails `npm run typecheck`. Each map goes from a message name to its data; `undefined` means the
 // message carries none.
 
-import { AdvantageScopeAssets } from "./AdvantageScopeAssets";
 import ButtonRect from "./ButtonRect";
 import ExportOptions from "./ExportOptions";
-import { Field2dCameraMode } from "./Field2dCameraMode";
 import { HubState } from "./HubState";
 import LineGraphFilter from "./LineGraphFilter";
 import { LiveSourceInfo } from "./LiveSourceInfo";
@@ -23,6 +21,7 @@ import { SourceListConfig, SourceListItemState, SourceListTypeMemory } from "./S
 import TabType from "./TabType";
 import { TracksidePatch } from "./Trackside";
 import { ArchiveRun, RunRef } from "./mur/archive";
+import { CsvTableSetup } from "./mur/archiveCsv";
 import { JobState } from "./mur/archiveJob";
 import { Units } from "./units";
 
@@ -67,7 +66,6 @@ export interface NumericAxisPrompt {
 export interface DiscreteAxisPrompt {
   rect: ButtonRect;
   legend: "discrete";
-  showRobotMode: boolean;
   lapMode: string;
   config: SourceListConfig;
 }
@@ -106,16 +104,14 @@ export interface SatelliteState {
 }
 
 /** A pop-out's new frame: a whole command, or a Trackside patch against the revision the pop-out drew last. */
-export type SatelliteUpdate = { uuid: string; title: string; revision: string } & (
+export type SatelliteRenderPayload =
   | { command: unknown; patch?: undefined; baseRevision?: undefined }
-  | { patch: TracksidePatch; baseRevision: string; command?: undefined }
-);
+  | { patch: TracksidePatch; baseRevision: string; command?: undefined };
+
+export type SatelliteUpdate = { uuid: string; title: string; revision: string } & SatelliteRenderPayload;
 
 /** A frame sent to a pop-out window. */
-export type SatelliteRender = { title: string; revision?: string } & (
-  | { command: unknown; patch?: undefined; baseRevision?: undefined }
-  | { patch: TracksidePatch; baseRevision: string; command?: undefined }
-);
+export type SatelliteRender = { title: string; revision?: string } & SatelliteRenderPayload;
 
 /** Log file contents read by the main process for a historical source. */
 export type HistoricalData =
@@ -134,7 +130,6 @@ export type VideoData =
 export interface RendererToMain {
   error: DialogText;
   "export-console": string;
-  "ask-2d-camera": { position: [number, number]; selectedIndex: Field2dCameraMode };
   "update-preferences": Partial<Preferences>;
 }
 
@@ -158,7 +153,6 @@ export interface HubToMain extends RendererToMain {
   "historical-csv-close": { uuid: string };
   "open-link": string;
   "ask-open-sidebar-context-menu": { title: string; fullTitle: string; position: [number, number] };
-  "ask-open-tuning-context-menu": { isTuningMode: boolean; values: string; position: [number, number] };
   "open-app-menu": { index: number; rect: ButtonRect };
   "close-app-menu": { index: number };
   "ask-playback-options": { speed: number; looping: boolean; rect: ButtonRect };
@@ -178,7 +172,7 @@ export interface HubToMain extends RendererToMain {
   "ask-rename-tab": { index: number; name: string; rect: ButtonRect };
   "create-satellite": { uuid: string; type: TabType };
   "update-satellite": SatelliteUpdate;
-  "prompt-export": { path: string | null; incompleteWarning: boolean; supportsAkit: boolean };
+  "prompt-export": { path: string | null; incompleteWarning: boolean };
   "write-export": { path: string; content: string | Uint8Array };
   "set-exporting": boolean;
   "select-video": { uuid: string };
@@ -201,16 +195,14 @@ export interface MainToHub {
   "set-preferences": Preferences;
   /** Lite: true while a ?run= link opens, false once it has opened or was abandoned. */
   "hold-live-auto-start": boolean;
-  "set-assets": AdvantageScopeAssets;
   "set-active-satellites": string[];
   "call-selection-setter": SelectionSetterCall & { uuid: string };
   "sector-zoom": { uuid: string; focus: SectorFocus };
-  "zoom-enabled": undefined;
   "historical-data": HistoricalData;
   "open-files": { files: string[]; merge: boolean; run?: RunRef };
   "run-link-copied": { ok: boolean; link: string };
   "show-connect-dialog": undefined;
-  "start-live": "robot" | "sim";
+  "start-live": undefined;
   "set-playback-options": { speed: number; looping: boolean };
   "toggle-sidebar": undefined;
   "toggle-controls": undefined;
@@ -224,11 +216,9 @@ export interface MainToHub {
   "rename-tab": { index: number; name: string };
   "source-list-type-response": { uuid: string; state: SourceListItemState };
   "source-list-clear-response": { uuid: string };
-  "set-robot-mode-visible": { showRobotMode: boolean };
   "edit-trackside-limits": { uuid: string; key: string; limits: { low?: number; high?: number } };
   "edit-axis": AxisEdit;
   "clear-axis": string;
-  "set-2d-camera": Field2dCameraMode;
   "add-table-range": { controllerUUID: string; rendererUUID: string; range: [number, number] | null };
   "video-data": VideoData;
   "start-export": undefined;
@@ -242,7 +232,7 @@ export interface MainToHub {
 
 /** Messages from a pop-out page to the main process. */
 export interface SatelliteToMain extends RendererToMain {
-  "set-aspect-ratio": { aspectRatio: number | null; lock: boolean };
+  "set-aspect-ratio": { aspectRatio: number | null };
   "add-table-range": { uuid: string; range: [number, number] | null };
   "save-state": SatelliteState;
   "sector-zoom": SectorFocus;
@@ -252,13 +242,11 @@ export interface SatelliteToMain extends RendererToMain {
 
 /** Messages from the main process to a pop-out page. */
 export interface MainToSatellite {
-  "set-assets": AdvantageScopeAssets;
   "set-preferences": Preferences;
   "set-battery": boolean;
   "set-type": TabType;
   "restore-state": SatelliteState;
   render: SatelliteRender;
-  "set-2d-camera": Field2dCameraMode;
 }
 
 // POPUPS
@@ -267,6 +255,8 @@ export interface MainToSatellite {
 export interface DownloadToMain {
   load: { before: string | null };
   download: string[];
+  "export-csv": string;
+  "export-csv-table": string;
   open: { name: string; how: "replace" | "newTab" };
   retry: undefined;
   "cancel-job": undefined;
@@ -285,6 +275,7 @@ export interface MainToDownload {
   /** Desktop before any MUR connection: there is no server to list. */
   "need-connection": undefined;
   "set-job": JobState | null;
+  "csv-table-setup": CsvTableSetup;
   /** A ?run= link: open this run straight away. */
   "start-open": string;
   "link-copied": { ok: boolean; link: string };

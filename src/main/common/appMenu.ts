@@ -44,22 +44,16 @@ export type AppCommand =
   | "import-layout"
   // Desktop
   | "add-logs"
-  | "show-assets-folder"
-  | "toggle-custom-assets-folder"
   | "new-tab-popup"
   | "new-window"
   | "close-window"
-  | "close-tab"
-  // Lite
-  | "upload-asset";
+  | "close-tab";
 
 export interface AppMenuContext {
   platform: "desktop" | "lite";
   liveSources: LiveSourceInfo[];
   /** The live source the preferences pick. */
   selectedLiveSource: string | undefined;
-  /** Desktop: whether a custom assets folder is set. */
-  customAssetsFolder?: boolean;
   /** The New Tab submenu, from the tab registry. */
   newTabItems: AppMenuItem[];
   /** Sends a message to the hub the menu acts on (the focused window on desktop). */
@@ -100,16 +94,7 @@ export function appMenu(context: AppMenuContext): AppMenuSection[] {
           liteShortcut: { key: ",", shift: true, label: "," },
           click: () => run("preferences")
         },
-        { label: "Show Licenses", click: () => run("licenses") },
-        ...onlyOn("desktop", [
-          "separator",
-          { label: "Show Assets Folder", click: () => run("show-assets-folder") },
-          {
-            label: "Use Custom Assets Folder",
-            checked: context.customAssetsFolder ?? false,
-            click: () => run("toggle-custom-assets-folder")
-          }
-        ])
+        { label: "Show Licenses", click: () => run("licenses") }
       ]
     },
     {
@@ -144,9 +129,8 @@ export function appMenu(context: AppMenuContext): AppMenuSection[] {
           {
             label: "Reconnect to Live Source",
             accelerator: "CmdOrCtrl+Alt+K",
-            click: () => toHub("start-live", "robot")
-          },
-          { label: "Connect to Localhost", accelerator: "CmdOrCtrl+Shift+K", click: () => toHub("start-live", "sim") }
+            click: () => toHub("start-live")
+          }
         ]),
         {
           label: "Live Source",
@@ -161,21 +145,13 @@ export function appMenu(context: AppMenuContext): AppMenuSection[] {
           "separator",
           { label: "New Window", accelerator: "CommandOrControl+N", click: () => run("new-window") },
           { label: "Close Window", accelerator: "Shift+CmdOrCtrl+W", click: () => run("close-window") }
-        ]),
-        ...onlyOn("lite", [{ label: "Upload Asset", click: () => run("upload-asset") }])
+        ])
       ]
     },
     {
       id: "view",
       label: "View",
       items: [
-        {
-          label: "Zoom to Enabled Range",
-          accelerator: "CmdOrCtrl+\\",
-          liteShortcut: { key: "\\", label: "\\" },
-          click: () => toHub("zoom-enabled")
-        },
-        "separator",
         {
           label: "Toggle Sidebar",
           accelerator: "CmdOrCtrl+.",

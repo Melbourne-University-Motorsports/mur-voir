@@ -8,6 +8,7 @@
 // File > Download runs…: lists the MUR run archive and performs actions on selected runs. The main process
 // (Lite's page or Electron) talks to the archive; this page only shows state and sends requests.
 
+import { showCsvTableDialog } from "./archiveCsvTableDialog";
 import { DownloadToMain, MainToDownload } from "./shared/MainMessages";
 import { MessageSender, NamedMessage } from "./shared/NamedMessage";
 import type { ArchiveRun } from "./shared/mur/archive";
@@ -40,7 +41,6 @@ import {
   todayIn,
   toggleRun
 } from "./shared/mur/archiveView";
-import { showCsvTableDialog } from "./archiveCsvTableDialog";
 
 const REFRESH_MS = 10_000;
 const DONE_DISMISS_MS = 2500;

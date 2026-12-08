@@ -60,10 +60,10 @@ test("one home tab, one phone default, and the New Tab menus keep their order", 
     getNewTabDescriptors().map((descriptor) => descriptor.type),
     [1, 13, 4, 6, 5, 7, 15, 18, 11, 16, 17, 12]
   );
-  // Video and Trackside stay out of Lite's menu
+  // Video stays out of Lite's menu
   assert.deepEqual(
     getNewTabDescriptors(true).map((descriptor) => descriptor.type),
-    [1, 13, 4, 6, 5, 18, 11, 16, 17, 12]
+    [1, 13, 4, 6, 5, 15, 18, 11, 16, 17, 12]
   );
 });
 
@@ -79,7 +79,7 @@ const tile = (text: string): TracksideTile => ({
 test("Trackside satellites get the whole command, then patches against the revision they drew", () => {
   const previousWindow = globalThis.window;
   const sent: any[] = [];
-  (globalThis as any).window = { sendMainMessage: (name: string, data: unknown) => sent.push({ name, data }) };
+  (globalThis as any).window = { sendHubMessage: (name: string, data: unknown) => sent.push({ name, data }) };
   try {
     const tabs = Object.assign(Object.create(Tabs.prototype), {
       satelliteSends: new Map(),

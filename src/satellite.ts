@@ -130,6 +130,7 @@ window.addEventListener("message", (event) => {
             reportTimestampRange(false);
           }
           break;
+        }
 
         default: {
           const unknown: never = message;

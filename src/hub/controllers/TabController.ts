@@ -64,7 +64,7 @@ export default interface TabController {
   /** Sets an axis's locked range, units and filter, from the axis editor popup. */
   editAxis?(
     legend: string,
-    lockedRange: [number, number] | null,
+    lockedRange: [number, number] | [null, null] | null,
     unitConversion: Units.UIUnitOptions,
     filter: LineGraphFilter
   ): void;

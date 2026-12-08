@@ -8,7 +8,7 @@
 import { DEFAULT_LAYOUTS } from "../shared/DefaultLayouts";
 import { TabState, TabsState } from "../shared/HubState";
 import LineGraphFilter from "../shared/LineGraphFilter";
-import { SatelliteUpdate, VideoData } from "../shared/MainMessages";
+import { SatelliteRenderPayload, VideoData } from "../shared/MainMessages";
 import { RenderGuard, inlineStatus } from "../shared/RenderGuard";
 import { SATELLITE_TABS, SatelliteEncoding } from "../shared/SatelliteTabs";
 import TabType, {
@@ -733,7 +733,7 @@ export default class Tabs {
     }
     const saved = encoding ? command : JSON.stringify(command);
     if (last !== undefined && last.command === saved && last.title === title) return;
-    let update: Omit<SatelliteUpdate, "uuid" | "title" | "revision"> = { command };
+    let update: SatelliteRenderPayload = { command };
     if (encoding && last) {
       const patch = encoding.diff(last.command, saved);
       if (patch !== null) {

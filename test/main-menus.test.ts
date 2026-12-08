@@ -28,7 +28,7 @@ import { addRecentUnits, MainStore, readPreferences, readRecentUnits, saveTypeMe
 import LineGraphFilter from "../src/shared/LineGraphFilter";
 import { DEFAULT_PREFS } from "../src/shared/Preferences";
 import { SourceListItemState } from "../src/shared/SourceListConfig";
-import TabType, { LITE_COMPATIBLE_TABS, NEW_TAB_TYPES } from "../src/shared/TabType";
+import TabType, { getNewTabDescriptors } from "../src/shared/TabType";
 import { Units } from "../src/shared/units";
 
 function memoryStore(): MainStore & { values: Map<string, unknown> } {
@@ -202,10 +202,9 @@ test("both builds' application menus come from one model", () => {
       .items.flatMap((entry) => (entry === "separator" ? [] : [entry.label]));
   const desktop = appMenu(context("desktop"));
   const lite = appMenu(context("lite"));
-  // Lite's items are all on desktop too, except Upload Asset and the About title
   for (const id of ["file", "view", "tabs", "help"]) {
     const desktopLabels = labels(desktop, id);
-    for (const label of labels(lite, id)) if (label !== "Upload Asset") assert.ok(desktopLabels.includes(label), label);
+    for (const label of labels(lite, id)) assert.ok(desktopLabels.includes(label), label);
   }
   assert.equal(item(lite.find((s) => s.id === "file")!.items as MenuEntry[], "Live Source").submenu![0].checked, true);
 
@@ -220,7 +219,7 @@ test("both builds' application menus come from one model", () => {
 test("a Lite New Tab shortcut is shown only for tabs that have one", () => {
   assert.equal(liteTabShortcut(TabType.LineGraph), "\u2325 G");
   assert.equal(liteTabShortcut(TabType.Trackside), "");
-  for (const type of NEW_TAB_TYPES.filter((type) => LITE_COMPATIBLE_TABS.includes(type))) {
+  for (const { type } of getNewTabDescriptors(true)) {
     assert.doesNotMatch(liteTabShortcut(type), /^\u2325 ?$/);
   }
 });

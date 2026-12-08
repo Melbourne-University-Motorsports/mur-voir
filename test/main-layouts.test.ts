@@ -59,26 +59,17 @@ test("merged layout files keep each pop-out with its hub", () => {
   assert.equal(merged.satellites[0].hubIndex, 2);
 });
 
-test("a hub restores its layout before it shows", async () => {
+test("a hub restores its layout before it shows", () => {
   const sent: string[] = [];
-  await startHub(((name: string) => void sent.push(name)) as Parameters<typeof startHub>[0], {
+  startHub(((name: string) => void sent.push(name)) as Parameters<typeof startHub>[0], {
     version: { platform: "lite", platformRelease: "", platformArch: "", appVersion: "1" },
     preferences: DEFAULT_PREFS,
-    assets: { field2ds: [], loadFailures: [] },
     typeMemory: null,
     state: hub("a"),
     beforePreferences: () => sent.push("before"),
     afterState: () => sent.push("after")
   });
-  assert.deepEqual(sent, [
-    "set-version",
-    "before",
-    "set-preferences",
-    "set-assets",
-    "restore-state",
-    "after",
-    "show-when-ready"
-  ]);
+  assert.deepEqual(sent, ["set-version", "before", "set-preferences", "restore-state", "after", "show-when-ready"]);
 });
 
 test("a layout file whose hub lacks a sidebar or its fields is refused, not half restored", () => {

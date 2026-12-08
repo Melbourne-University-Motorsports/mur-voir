@@ -8,7 +8,6 @@
 // Layout files (File > Export Layout and Import Layout) and what a hub is sent when it starts. Desktop and Lite
 // write the same file format, so a layout saved by one opens in the other.
 
-import { AdvantageScopeAssets } from "../../shared/AdvantageScopeAssets";
 import { HubState } from "../../shared/HubState";
 import { MainToHub, SatelliteState } from "../../shared/MainMessages";
 import { MessageSender } from "../../shared/NamedMessage";
@@ -125,8 +124,6 @@ export function mergeLayoutFiles(first: LayoutFile, others: LayoutFile[]): Layou
 export interface HubStart {
   version: MainToHub["set-version"];
   preferences: Preferences;
-  /** Lite loads its assets while the hub starts; they go out after the preferences. */
-  assets: AdvantageScopeAssets | Promise<AdvantageScopeAssets>;
   typeMemory: SourceListTypeMemory | null;
   /** The layout to restore, if any. */
   state: HubState | null;
@@ -140,11 +137,10 @@ export interface HubStart {
  * Starts a hub. The layout goes before "show-when-ready", so the hub has restored it before it shows or saves
  * its own layout.
  */
-export async function startHub(send: MessageSender<MainToHub>, start: HubStart) {
+export function startHub(send: MessageSender<MainToHub>, start: HubStart) {
   send("set-version", start.version);
   start.beforePreferences?.();
   send("set-preferences", start.preferences);
-  send("set-assets", await start.assets);
   if (start.typeMemory !== null) send("restore-type-memory", start.typeMemory);
   if (start.state !== null) send("restore-state", start.state);
   start.afterState?.();
