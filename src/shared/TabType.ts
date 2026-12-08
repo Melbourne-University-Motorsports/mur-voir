@@ -280,9 +280,11 @@ export function filterRestorableTabs<T extends { type: TabType; controllerUUID?:
   skip: TabType[] = []
 ) {
   const supported = getAllTabTypes().filter((type) => !skip.includes(type));
-  const isKept = (tab: T) => supported.includes(tab.type);
+  const isKept = (tab: T) =>
+    supported.includes(tab.type) &&
+    (!getTabDescriptor(tab.type).single || tabs.find((other) => other.type === tab.type) === tab);
   const chosen = tabs.slice(0, Math.max(0, selected + 1)).findLast(isKept);
-  const restored = restoreGrids(tabs, grids, isKept, (tab) => tab.type !== TabType.Documentation);
+  const restored = restoreGrids(tabs, grids, isKept, (tab) => !getTabDescriptor(tab.type).home);
   let index = restored.tabs.indexOf(chosen!);
   if (index < 0) index = restored.tabs.findIndex((tab) => chosen && tab.controllerUUID === chosen.controllerUUID);
   return {

@@ -1207,7 +1207,7 @@ export default class Tabs {
 
   private pillTitle(tab: Tabs["tabList"][number]): string {
     const grid = tab.grid && !isMobileLayout() ? this.gridFor(tab) : undefined;
-    if (!grid) return this.tabDisplayName(tab);
+    if (!grid) return tab.title || getDefaultTabTitle(tab.type); // The home tab's pill is only its icon
     return grid.title || this.joinedTitle(grid);
   }
 

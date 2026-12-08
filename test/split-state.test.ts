@@ -62,6 +62,12 @@ test("a grid left with one view becomes an ordinary tab", () => {
   assert.deepEqual(restored, { tabs: [tab("a")], selected: 0 });
 });
 
+test("a type that opens once is restored once, and its grid fills the gap", () => {
+  const saved = [tab("a", TabType.Metadata), cell("b", 0), cell("c", 1, 0, 1, TabType.Metadata)];
+  const restored = filterRestorableTabs(saved, 2, [state({ rows: [1] })]);
+  assert.deepEqual(restored, { tabs: [saved[0], tab("b")], selected: 1 });
+});
+
 test("a full screen view is the focused view", () => {
   const saved = [cell("a", 0, 0, 2), cell("b", 0, 1, 2)];
   const restored = filterRestorableTabs(saved, 0, [state({ focused: "a", fullScreen: "b" })]);
