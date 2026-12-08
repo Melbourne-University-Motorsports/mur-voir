@@ -13,7 +13,7 @@
 // - Subscriptions: one subscription ("mur-voir-active") holding exactly the active fields of the tabs and
 //   sidebar, replaced atomically whenever that set changes.
 // - History: fetched when a field becomes active in a tab; a 501 response disables later history requests.
-// - Dedup on (path, stream_id, seq) (MURDedup). Time: BigInt session-relative seconds (MURTime).
+// - Dedup on (path, stream_id, seq) (MURDedup). Time: BigInt session-relative seconds (SessionTime).
 // - Segments: a clock rewind starts a new segment (MURSegments): the Log is replaced and the hub
 //   resets the selection, so the new run never mixes with the old one.
 // - Reconnect: automatic with backoff; fresh snapshot, then the subscription is replayed by periodic().
@@ -34,19 +34,11 @@ import { logInfo, reportOnce } from "../../../shared/report";
 import { SelectionMode } from "../../../shared/Selection";
 import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
 import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../LiveStatus";
+import { LiveClock, parseNs, sessionSecondsToNs, SessionTimeBase } from "../SessionTime";
 import { SampleDeduplicator } from "./MURDedup";
 import { LoadedRanges, planDiscard, planRequest, requestResolution, type RangeRequest } from "./MURLoadedRanges";
-import {
-  createField,
-  deleteField,
-  getLayoutSignature,
-  getMetadataString,
-  keyToPath,
-  pathToKey,
-  writeValue
-} from "./MURLogAdapter";
+import { createField, deleteField, getLayoutSignature, keyToPath, pathToKey, writeValue } from "./MURLogAdapter";
 import { SegmentTracker } from "./MURSegments";
-import { LiveClock, parseNs, sessionSecondsToNs, SessionTimeBase } from "./MURTime";
 
 const API_VERSION = 1;
 const SUBSCRIPTION_ID = "mur-voir-active";
@@ -353,10 +345,6 @@ export default class MURSource extends LiveDataSource implements LiveStatusProvi
     this.descriptors.set(descriptor.path, descriptor);
     this.layouts.set(descriptor.path, layout);
     createField(this.log, descriptor);
-    const metadata = getMetadataString(descriptor);
-    if (this.log.getMetadataString("/" + descriptor.path) !== metadata) {
-      this.log.setMetadataString("/" + descriptor.path, metadata);
-    }
   }
 
   private handleSample(sample: TelemetrySample, now: number) {

@@ -7,8 +7,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { bundledCatalogue } from "../src/hub/dataSources/can/SignalCatalogue";
 import { DEFAULT_MQTT_SETTINGS, validateTopicFilter } from "../src/hub/dataSources/mqtt/MQTTConfig";
-import { decodeMQTTCAN, mqttDBC, mqttTimestamp, parseMQTTPayload } from "../src/hub/dataSources/mqtt/MQTTPayload";
+import { decodeMQTTCAN, mqttTimestamp, parseMQTTPayload } from "../src/hub/dataSources/mqtt/MQTTPayload";
 const parse = (mode: typeof DEFAULT_MQTT_SETTINGS.mode, text: string) =>
   parseMQTTPayload("mur/INVERTER/RPM", new TextEncoder().encode(text), { ...DEFAULT_MQTT_SETTINGS, mode });
 test("MQTT scalar, object, ASCII and malformed payloads", () => {
@@ -28,7 +29,9 @@ test("MQTT scalar, object, ASCII and malformed payloads", () => {
   assert.ok(!validateTopicFilter("mur/#/rpm"));
 });
 test("MQTT bundled CAN uses the candump decoder, enum children, sentinels and timestamps", () => {
-  const message = mqttDBC.getAll().find((m) => m.signals.some((s) => s.valueTable))!;
+  const message = bundledCatalogue()
+    .database()
+    .messages.find((m) => m.signals.some((s) => s.valueTable))!;
   const frame = new Uint8Array(21);
   const view = new DataView(frame.buffer);
   view.setBigUint64(0, 1793400000000000001n);
@@ -37,9 +40,9 @@ test("MQTT bundled CAN uses the candump decoder, enum children, sentinels and ti
   const values = decodeMQTTCAN(frame, true);
   assert.ok(values.some((v) => v.path.endsWith("/raw")));
   assert.ok(values.every((v) => v.tNs === "1793400000000000001"));
-  const sentinelMessage = mqttDBC
-    .getAll()
-    .find((m) =>
+  const sentinelMessage = bundledCatalogue()
+    .database()
+    .messages.find((m) =>
       m.signals.some((s) => s.sentinels.has(65535) && s.length === 16 && s.littleEndian && s.startBit % 8 === 0)
     )!;
   const signal = sentinelMessage.signals.find(
@@ -49,20 +52,19 @@ test("MQTT bundled CAN uses the candump decoder, enum children, sentinels and ti
   new DataView(short.buffer).setUint32(0, sentinelMessage.id + (sentinelMessage.extended ? 0x80000000 : 0));
   short[4] = 8;
   short[5 + signal.startBit / 8] = short[6 + signal.startBit / 8] = 255;
-  assert.ok(decodeMQTTCAN(short, false).some((v) => v.path.endsWith("/" + signal.name) && Number.isNaN(v.value)));
+  assert.ok(
+    decodeMQTTCAN(short, false).some((v) => v.path.endsWith("/" + signal.name.toLowerCase()) && Number.isNaN(v.value))
+  );
   assert.deepEqual(decodeMQTTCAN(frame.subarray(0, 20), true), []);
   short[4] = 9;
   assert.deepEqual(decodeMQTTCAN(short, false), []);
 });
 
-test("MQTT filter prefixes and exact subscriptions preserve canonical paths", () => {
+test("MQTT filter prefixes and exact subscriptions land on the catalogue's key", () => {
   const bytes = new TextEncoder().encode('{"v":3}');
   for (const topic of ["mur/#", "mur/+/INV_MotorSpeedRPM", "mur/INVERTER/INV_MotorSpeedRPM"]) {
     const result = parseMQTTPayload("mur/INVERTER/INV_MotorSpeedRPM", bytes, { ...DEFAULT_MQTT_SETTINGS, topic });
-    assert.equal(
-      result[0].path,
-      topic.includes("#") || topic.includes("+") ? "INVERTER/INV_MotorSpeedRPM" : "INV_MotorSpeedRPM"
-    );
+    assert.equal(result[0].path, "/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm");
   }
   assert.equal(mqttTimestamp("1793400000123456789"), "1793400000123456789");
   assert.equal(mqttTimestamp("invalid"), null);

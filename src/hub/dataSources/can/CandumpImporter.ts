@@ -12,9 +12,21 @@ import { logInfo, reportOnce } from "../../../shared/report";
 import { sendProgress, setMetadata } from "../ImporterUtil";
 import { decodeCSVText, detectDelimiter, readRows } from "../csv/CSVParser";
 import { BUNDLED_DBCS } from "./BundledDBCs";
-import { CANDUMP_ENUM_RAW_SUFFIX, getNodeName, getSignalKey, getUnknownFrameKey } from "./CANKeys";
 import { CandumpIndex, DATA_STRIDE, FLAG_ERROR, FLAG_EXTENDED, FLAG_REMOTE, indexCandump } from "./Candump";
 import { DBCMessage, DBCSet, DBCSignal, decodeSignal, extractRaw, parseDBC, sortDBCFiles } from "./DBC";
+import {
+  bundledCatalogue,
+  Bus,
+  dbcFileBus,
+  enumLabel,
+  inferBuses,
+  RAW_SUFFIX,
+  SignalCatalogue,
+  signalMetadata,
+  signalValue,
+  signedRaw,
+  unknownFrameKey
+} from "./SignalCatalogue";
 
 /**
  * candump -L importer.
@@ -24,11 +36,12 @@ import { DBCMessage, DBCSet, DBCSignal, decodeSignal, extractRaw, parseDBC, sort
  * the DBC folder in Preferences; without it the bundled mur-msgs DBCs are used.
  *
  * Frames are indexed once; each signal is decoded only when requested, from that message's
- * frames only. Decoding uses the merged DBC set by ID, so both bus-naming schemes work.
+ * frames only. SignalCatalogue gives the field keys, which logical bus each interface is (so both
+ * bus-naming schemes work) and the definition that bus uses for each ID.
  *
  * An MF4 can carry DBC snapshots for some buses (`busDBCs`, by interface name such as "can0"). Frames
  * on such a bus decode with its snapshots only; every other bus uses the DBC folder or bundled set.
- * Field keys don't depend on the bus, so a signal that both sets define the same way keeps its key.
+ * A signal that both sets define the same way keeps its key.
  *
  * One exception: when the default set multiplexes a frame that a bus's snapshot defines without a
  * multiplexor, at the same length, that bus decodes the frame with the default definition. Old runs
@@ -57,10 +70,12 @@ function buildSet(files: { [path: string]: string }): DBCSet {
 export function createCandumpImporter() {
   let log = new Log(false);
   let index: CandumpIndex;
-  let defaultSet = new DBCSet();
+  let defaultSet = bundledCatalogue();
   let defaultOrigin = "bundled";
   let defaultFiles: string[] = [];
   const busSets = new Map<string, DBCSet>();
+  /** The logical bus of each interface that has DBC snapshots naming one. */
+  const snapshotBuses = new Map<string, Bus>();
   const unknownFrames = new Map<string, number[]>(); // "<ext><id>" → frame indices
   const signalsByKey = new Map<string, { parts: SignalPart[]; enumRaw: boolean }>();
   const decoded = new Set<string>();
@@ -83,29 +98,17 @@ export function createCandumpImporter() {
         reportOnce("candump", error, "unreadable DBC folder, using the bundled DBCs");
       }
     }
-    defaultSet = buildSet(files);
+    defaultSet = files === BUNDLED_DBCS ? bundledCatalogue() : new SignalCatalogue(files);
     defaultFiles = sortDBCFiles(Object.keys(files));
-  }
-
-  /**
-   * The message whose names make a snapshot signal's key. Keys come from the default set (bundled or
-   * DBC folder), so a run decoded with its snapshots keeps the keys layouts use: a forwarded message
-   * can name a different transmitter on each bus (Rear_Dynamics is REAR in the control DBC and ECU in
-   * the telemetry one), and the merged default set picks one. A signal the default set doesn't have
-   * under that ID (renamed, or new) keys by the snapshot's own names.
-   */
-  function keyMessageFor(message: DBCMessage, signal: DBCSignal): DBCMessage {
-    const known = defaultSet.get(message.id, message.extended);
-    return known?.signals.some((other) => other.name === signal.name) ? known : message;
   }
 
   /**
    * The default set's definition of a frame to decode instead of a snapshot's: the default set
    * multiplexes it, the snapshot doesn't, and both give it the same length.
    */
-  function multiplexedDefault(attached: DBCMessage): DBCMessage | undefined {
+  function multiplexedDefault(attached: DBCMessage, bus: Bus): DBCMessage | undefined {
     if (attached.signals.some((signal) => signal.isMultiplexor)) return undefined;
-    const known = defaultSet.get(attached.id, attached.extended);
+    const known = defaultSet.definition(attached.id, attached.extended, bus)?.message;
     if (known === undefined || known.dlc !== attached.dlc) return undefined;
     return known.signals.some((signal) => signal.isMultiplexor) ? known : undefined;
   }
@@ -113,7 +116,11 @@ export function createCandumpImporter() {
   function start(files: (Uint8Array | null)[], frameIndex?: CandumpIndex, busDBCs: BusDBCs = {}): Log {
     loadDBCs(files[3] ?? null);
     Object.entries(busDBCs).forEach(([iface, dbcs]) => {
-      if (Object.keys(dbcs).length > 0) busSets.set(iface, buildSet(dbcs));
+      if (Object.keys(dbcs).length === 0) return;
+      busSets.set(iface, buildSet(dbcs));
+      const named = new Set(Object.keys(dbcs).map(dbcFileBus));
+      const bus = named.has(0) === named.has(1) ? null : named.has(0) ? 0 : 1;
+      if (bus !== null) snapshotBuses.set(iface, bus);
     });
     index = frameIndex ?? indexCandump(files[0]!, (fraction) => sendProgress(fraction * 0.9));
     if (index.count === 0) throw new Error("No candump frames found");
@@ -123,7 +130,7 @@ export function createCandumpImporter() {
     let maxTime = -Infinity;
     const errorFrames: number[] = [];
     const remoteCounts = new Map<string, number>();
-    const groups = new Map<string, { setIface: string | null; frames: number[] }>();
+    const groups = new Map<string, { setIface: string | null; iface: string; frames: number[] }>();
     const setIfaceOf = index.ifaces.map((iface) => (busSets.has(iface) ? iface : null));
     for (let i = 0; i < index.count; i++) {
       const timestamp = index.timestamps[i];
@@ -140,10 +147,11 @@ export function createCandumpImporter() {
         continue;
       }
       const setIface = setIfaceOf[index.ifaceIndex[i]];
-      const groupKey = (setIface ?? "") + "|" + key;
+      const iface = index.ifaces[index.ifaceIndex[i]];
+      const groupKey = iface + "|" + key;
       let group = groups.get(groupKey);
       if (group === undefined) {
-        group = { setIface, frames: [] };
+        group = { setIface, iface, frames: [] };
         groups.set(groupKey, group);
       }
       group.frames.push(i);
@@ -159,8 +167,20 @@ export function createCandumpImporter() {
       return ifaces;
     };
 
-    // Each signal of each message in the log gets a field. The same message decoded by two sets
-    // (one bus with snapshots, another without) shares the field when the signal keeps its key.
+    // Which logical bus each interface is, from what it carries
+    const ifaceBuses = inferBuses(
+      bundledCatalogue(),
+      [...groups.values()].map(({ iface, frames }) => ({
+        iface,
+        id: index.ids[frames[0]],
+        extended: (index.flags[frames[0]] & FLAG_EXTENDED) !== 0,
+        length: index.dataLength[frames[0]]
+      })),
+      snapshotBuses
+    );
+
+    // Each signal of each message in the log gets a field. The same message on two interfaces of one
+    // bus (one with snapshots, say) shares the field when the signal keeps its key.
     const messageCount = new Set<string>();
     const overridesByBus = new Map<string, string[]>(); // iface → messages decoded with the default set
     groups.forEach((group) => {
@@ -168,8 +188,15 @@ export function createCandumpImporter() {
       const extended = (index.flags[firstFrame] & FLAG_EXTENDED) !== 0;
       const id = index.ids[firstFrame];
       messageCount.add(messageKey(id, extended));
-      let message = (group.setIface === null ? defaultSet : busSets.get(group.setIface)!).get(id, extended);
-      const override = group.setIface !== null && message !== undefined ? multiplexedDefault(message) : undefined;
+      // Shared IDs without bus evidence use the catalogue default.
+      const hint = ifaceBuses.get(group.iface) ?? null;
+      const numbered = group.iface === "can0" ? 0 : 1;
+      const bus: Bus = bundledCatalogue().frameBus(id, extended, hint) ?? hint ?? numbered;
+      let message =
+        group.setIface === null
+          ? defaultSet.definition(id, extended, bus)?.message
+          : busSets.get(group.setIface)!.get(id, extended);
+      const override = group.setIface !== null && message !== undefined ? multiplexedDefault(message, bus) : undefined;
       if (override !== undefined) {
         message = override;
         overridesByBus.set(group.setIface!, [...(overridesByBus.get(group.setIface!) ?? []), override.name]);
@@ -182,28 +209,27 @@ export function createCandumpImporter() {
       message.signals.forEach((signal) => {
         const enumRaw = signal.valueTable !== null;
         const part = { message, signal, frames: group.frames };
-        const keyMessage = group.setIface === null ? message : keyMessageFor(message, signal);
-        // The plain key, or the message-qualified one a clash gave it (see getSignalKey)
-        const shared = [
-          getNodeName(keyMessage) + "/" + signal.name,
-          getNodeName(keyMessage) + "/" + keyMessage.name + "/" + signal.name
-        ].find((candidate) => {
-          const other = signalsByKey.get(candidate)?.parts[0];
-          return (
-            other !== undefined &&
-            other.message.id === message.id &&
-            other.message.extended === message.extended &&
-            (other.signal.valueTable !== null) === enumRaw
-          );
-        });
-        if (shared !== undefined) {
-          signalsByKey.get(shared)!.parts.push(part);
-          if (enumRaw) signalsByKey.get(shared + CANDUMP_ENUM_RAW_SUFFIX)!.parts.push(part);
+        let fieldKey = bundledCatalogue().keyFor(message, signal, bus);
+        for (;;) {
+          const other = signalsByKey.get(fieldKey)?.parts[0];
+          if (
+            other === undefined ||
+            (other.message.id === message.id &&
+              other.message.extended === message.extended &&
+              (other.signal.valueTable !== null) === enumRaw)
+          ) {
+            break;
+          }
+          fieldKey += "_";
+        }
+        const existing = signalsByKey.get(fieldKey);
+        if (existing !== undefined) {
+          existing.parts.push(part);
+          if (enumRaw) signalsByKey.get(fieldKey + RAW_SUFFIX)!.parts.push(part);
           return;
         }
-        const fieldKey = getSignalKey(keyMessage, signal, (candidate) => signalsByKey.has(candidate));
         signalsByKey.set(fieldKey, { parts: [part], enumRaw: false });
-        if (enumRaw) signalsByKey.set(fieldKey + CANDUMP_ENUM_RAW_SUFFIX, { parts: [part], enumRaw: true });
+        if (enumRaw) signalsByKey.set(fieldKey + RAW_SUFFIX, { parts: [part], enumRaw: true });
       });
     });
 
@@ -212,27 +238,17 @@ export function createCandumpImporter() {
       const { message, signal } = field.parts[0];
       const enumRaw = signal.valueTable !== null;
       const metadata = {
-        dbcSignal: signal.name,
-        unit: enumRaw ? undefined : signal.unit,
-        message: message.name,
-        id: "0x" + message.id.toString(16).toUpperCase() + (message.extended ? " (extended)" : ""),
-        node: message.transmitter,
+        ...signalMetadata(message, signal),
         dbc: [...new Set(field.parts.map((part) => part.message.source))].join(", "),
-        buses: [...new Set(field.parts.flatMap((part) => [...busesOf(part.frames)]))].join(", "),
-        comment: signal.comment,
-        values: signal.valueTable ? Object.fromEntries(signal.valueTable) : undefined,
-        sentinels:
-          signal.sentinels.size > 0
-            ? [...signal.sentinels].map((value) => "0x" + value.toString(16).toUpperCase())
-            : undefined
+        buses: [...new Set(field.parts.flatMap((part) => [...busesOf(part.frames)]))].join(", ")
       };
       if (enumRaw) {
         // Enum: the label as a string (discrete in graphs), with the number as a child
         log.createBlankField(fieldKey, LoggableType.String);
-        setMetadata(log, fieldKey, metadata);
-        const rawKey = fieldKey + CANDUMP_ENUM_RAW_SUFFIX;
+        setMetadata(log, fieldKey, { ...metadata, unit: undefined });
+        const rawKey = fieldKey + RAW_SUFFIX;
         log.createBlankField(rawKey, LoggableType.Number);
-        setMetadata(log, rawKey, { ...metadata, unit: signal.unit });
+        setMetadata(log, rawKey, metadata);
       } else {
         log.createBlankField(fieldKey, LoggableType.Number);
         setMetadata(log, fieldKey, metadata);
@@ -242,7 +258,7 @@ export function createCandumpImporter() {
     const unknownIds: string[] = [];
     unknownFrames.forEach((frames, key) => {
       frames.sort((a, b) => a - b);
-      const fieldKey = getUnknownFrameKey(index.ids[frames[0]], key.startsWith("x"));
+      const fieldKey = unknownFrameKey(index.ids[frames[0]], key.startsWith("x"));
       unknownIds.push(fieldKey);
       log.createBlankField(fieldKey, LoggableType.Raw);
       setMetadata(log, fieldKey, {
@@ -380,12 +396,11 @@ export function createCandumpImporter() {
       if (signal.valueTable !== null && !enumRaw) {
         const raw = extractRaw(signal, index.data, offset, length);
         if (raw === null) continue;
-        const signedRaw = signal.signed && raw >= 2 ** (signal.length - 1) ? raw - 2 ** signal.length : raw;
-        log.putString(key, timestamp, signal.valueTable.get(signedRaw) ?? signedRaw.toString());
+        log.putString(key, timestamp, enumLabel(signal, signedRaw(signal, raw)));
       } else {
         const value = decodeSignal(signal, index.data, offset, length);
         if (value === null) continue;
-        log.putNumber(key, timestamp, value);
+        log.putNumber(key, timestamp, signalValue(signal, value));
       }
     }
   }

@@ -6,10 +6,11 @@
 // at the root directory of this project.
 
 import Log from "../../../shared/log/Log";
-import { LiveDataSource, LiveDataSourceStatus } from "../LiveDataSource";
-import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../LiveStatus";
-import { decodeCANFrame, mqttMetadata, MQTTValue } from "../mqtt/MQTTPayload";
-import { LiveClock, SessionTimeBase } from "../mur/MURTime";
+import { decodeCANFrame, LiveValue } from "../can/CANFrame";
+import { bmsKey } from "../can/SignalCatalogue";
+import DecodedLiveSource from "../DecodedLiveSource";
+import { LiveDataSourceStatus } from "../LiveDataSource";
+import { BackendState, LiveStatusSummary } from "../LiveStatus";
 import { atCommandFrame, decodeRadioPacket, XBeeFrameParser } from "./RadioProtocol";
 
 /**
@@ -56,25 +57,21 @@ export function pickRadioPort<T extends { getInfo(): SerialPortInfo }>(ports: T[
 
 /**
  * The base station's 900 MHz XBee radio, read straight over USB serial (Web Serial). Packets are the
- * car's Wireless-telem radio datagrams; CAN frames decode with the bundled DBCs to the same
- * `<NODE>/<Signal>` fields as candump and MQTT raw CAN, and other values become `name/with/slashes`.
+ * car's Wireless-telem radio datagrams; CAN frames and BMS values land on the signal catalogue's
+ * fields, the same ones the live MUR source and the file importers use.
  */
-export default class RadioSource extends LiveDataSource implements LiveStatusProvider {
+export default class RadioSource extends DecodedLiveSource {
+  // The radio sends some values at 0.5 Hz, so allow more than two periods before stale.
+  protected readonly staleAfter = 5;
+  protected readonly offlineAfter = 10;
   private port: SerialPortLike | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private parser = new XBeeFrameParser();
-  private outputTimer: ReturnType<typeof setInterval> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private replyTimer: ReturnType<typeof setTimeout> | null = null;
-  private backend: BackendState = "connecting";
   private detail = "Looking for the 900 MHz radio";
   private radioAddress: string | null = null;
   private addressParts: { SH?: string; SL?: string } = {};
-  private receipts = new Map<string, { time: number; approximate: boolean }>();
-  private types = new Map<string, string>();
-  private timeBase = new SessionTimeBase();
-  private clock = new LiveClock();
-  private dirty = false;
   private established = false;
   private lastSequence = new Map<string, number>();
   private packets = 0;
@@ -87,18 +84,11 @@ export default class RadioSource extends LiveDataSource implements LiveStatusPro
     output: (log: Log, time: () => number) => void
   ) {
     super.connect(address, status, output);
-    this.log = new Log();
-    this.outputTimer = setInterval(() => {
-      if (!this.dirty || !this.log) return;
-      this.dirty = false;
-      this.outputCallback?.(this.log, () => this.clock.now(Date.now()) ?? 0);
-    }, 50);
     void this.open(true);
   }
 
   stop() {
     super.stop();
-    if (this.outputTimer !== null) clearInterval(this.outputTimer);
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     if (this.replyTimer !== null) clearTimeout(this.replyTimer);
     void this.closePort();
@@ -273,56 +263,23 @@ export default class RadioSource extends LiveDataSource implements LiveStatusPro
       for (const record of packet.records) {
         const tNs = record.timeUs * 1000n;
         const synchronised = tNs - receivedNs < CLOCK_TOLERANCE_NS && receivedNs - tNs < CLOCK_TOLERANCE_NS;
-        const values: MQTTValue[] =
+        const values: LiveValue[] =
           record.type === "can"
             ? (record.flags & 6) === 0
-              ? decodeCANFrame(record.id, record.extended, record.data, tNs.toString())
+              ? decodeCANFrame(
+                  record.id,
+                  record.extended,
+                  record.data,
+                  tNs.toString(),
+                  record.bus === 0 || record.bus === 1 ? record.bus : null
+                )
               : []
-            : [{ path: record.name.replace(/\./g, "/"), value: record.value, tNs: tNs.toString() }];
-        for (const value of values) this.put(value, synchronised, receivedNs, now);
+            : [{ path: bmsKey(record.name), value: record.value, tNs: tNs.toString() }];
+        for (const value of values) this.put(value, receivedNs, now, synchronised);
       }
     }
   }
 
-  private put(sample: MQTTValue, synchronised: boolean, receivedNs: bigint, now: number) {
-    if (!this.log) return;
-    const path = sample.path;
-    const type = sample.value instanceof Uint8Array ? "raw" : typeof sample.value;
-    if (this.types.has(path) && this.types.get(path) !== type) return;
-    const time = this.timeBase.sampleTime({
-      t_ns: sample.tNs ?? receivedNs.toString(),
-      received_ns: receivedNs.toString(),
-      time_quality: synchronised ? "synchronised" : "unsynchronised"
-    });
-    if (!time || time.seconds < 0) return;
-    this.types.set(path, type);
-    if (typeof sample.value === "number") this.log.putNumber(path, time.seconds, sample.value);
-    else if (typeof sample.value === "boolean") this.log.putBoolean(path, time.seconds, sample.value);
-    else if (typeof sample.value === "string") this.log.putString(path, time.seconds, sample.value);
-    else this.log.putRaw(path, time.seconds, sample.value);
-    const metadata = sample.metadata ?? mqttMetadata(path);
-    if (metadata && !this.log.getMetadataString(path)) this.log.setMetadataString(path, JSON.stringify(metadata));
-    this.receipts.set(path, { time: now, approximate: time.approximate });
-    this.clock.observe(time.seconds, now);
-    this.dirty = true;
-  }
-
-  getStatusProvider(): LiveStatusProvider {
-    return this;
-  }
-  getFieldAge(key: string): number | null {
-    const receipt = this.receipts.get(key.replace(/^\//, ""));
-    return receipt ? Math.max(0, (Date.now() - receipt.time) / 1000) : null;
-  }
-  getFieldFreshness(key: string): Freshness | null {
-    const age = this.getFieldAge(key);
-    // The radio sends some values at 0.5 Hz, so allow more than two periods before stale.
-    return age === null ? null : this.backend !== "connected" || age > 10 ? "offline" : age > 5 ? "stale" : "online";
-  }
-  isFieldUnsynchronised(key: string): boolean {
-    const receipt = this.receipts.get(key.replace(/^\//, ""));
-    return !!receipt?.approximate && Date.now() - receipt.time < 5000;
-  }
   getLiveStatus(): LiveStatusSummary {
     let detail = this.detail;
     if (this.backend === "connected") {
@@ -332,12 +289,6 @@ export default class RadioSource extends LiveDataSource implements LiveStatusPro
         ? `${radio} · no car packets${this.radioAddress ? ` (the car must send to ${this.radioAddress})` : ""}`
         : `${radio} · ${this.packets} packets, ${this.missing} missed`;
     }
-    return {
-      backend: this.backend,
-      backendDetail: detail,
-      viewedRun: 0,
-      runCount: 1,
-      hasFreshData: Array.from(this.receipts.keys()).some((key) => this.getFieldFreshness(key) === "online")
-    };
+    return this.summary(detail);
   }
 }

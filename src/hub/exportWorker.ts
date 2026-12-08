@@ -15,7 +15,7 @@ import { getLogValueText } from "../shared/log/LogUtil";
 import LoggableType from "../shared/log/LoggableType";
 import { reportOnce } from "../shared/report";
 import { cleanFloat, fixedSampleCount } from "../shared/util";
-import { forEachCsvListSample, heldCsvSample } from "./csvListSamples";
+import { csvUnit, forEachCsvListSample, heldCsvSample } from "./csvListSamples";
 import { WPILOGEncoder, WPILOGEncoderRecord } from "./dataSources/wpilog/WPILOGEncoder";
 
 self.onmessage = async (event) => {
@@ -94,6 +94,10 @@ self.onmessage = async (event) => {
   }
 };
 
+function csvCell(value: string): string {
+  return /[",\r\n]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
+}
+
 function generateCsvTable(
   log: Log,
   fields: string[],
@@ -113,7 +117,8 @@ function generateCsvTable(
 
   // Retrieve data
   fields.forEach((field, fieldIndex) => {
-    data[0].push(field);
+    const unit = csvUnit(log, field);
+    data[0].push(csvCell(unit ? field + " [" + unit + "]" : field));
     let fieldData = log.getRange(field, -Infinity, Infinity);
     let fieldType = log.getType(field);
     if (fieldData === undefined || fieldType === null) return;
@@ -144,10 +149,11 @@ function generateCsvList(
     let fieldData = log.getRange(field, -Infinity, Infinity);
     let fieldType = log.getType(field);
     if (fieldData === undefined || fieldType === null) return;
+    const unit = csvUnit(log, field);
     forEachCsvListSample(
       fieldData,
       (timestamp, value, fraction) => {
-        rows.push([timestamp, field, getLogValueText(value, fieldType).replaceAll(",", ";")]);
+        rows.push([timestamp, csvCell(field), getLogValueText(value, fieldType).replaceAll(",", ";"), csvCell(unit)]);
         progress((fieldIndex + fraction) / fields.length);
       },
       timestamps
@@ -156,7 +162,7 @@ function generateCsvList(
 
   // Sort and add header
   rows.sort((a, b) => (a[0] as number) - (b[0] as number));
-  rows.splice(0, 0, ["Timestamp", "Key", "Value"]);
+  rows.splice(0, 0, ["Timestamp", "Key", "Value", "Unit"]);
   let text = rows.map((x) => x.join(",")).join("\n");
   progress(1);
   return text;

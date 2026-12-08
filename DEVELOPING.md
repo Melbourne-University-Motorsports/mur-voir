@@ -64,7 +64,9 @@ MQTT and the radio bridge remain available until `telemetry-api` carries real ca
 
 File > Open Log(s) opens MF4, candump with DBC, CSV, JSONL and WPILOG files. Import workers live in `src/hub/dataSources/`; `HistoricalDataSource.ts` selects the worker for each extension.
 
-CAN decoding uses bundled mur-msgs DBCs unless you select a DBC folder in Preferences. Candump files use the `.log` extension. JSONL imports use the same CAN signal paths as candump.
+CAN decoding uses bundled mur-msgs DBCs unless you select a DBC folder in Preferences. Candump files use the `.log` extension.
+
+Every importer and live source takes field keys, enum fields and metadata from `src/hub/dataSources/can/SignalCatalogue.ts`. A signal's key is the path the live backend sends, `/vehicles/mur27/can<bus>/<message>/<signal>`; the module documents how it picks the bus. `LegacyKeys.ts` moves layouts saved with the older `<NODE>/<Signal>` keys.
 
 ## Use tabs and laps
 

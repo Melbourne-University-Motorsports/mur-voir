@@ -280,14 +280,23 @@ try {
     const graph = window.tabs.tabList.find((tab) => tab.type === 1);
     const source = graph.controller.saveState().leftSources[0];
     return (
-      source?.logKey === "INVERTER/INV_MotorSpeedRPM" &&
+      source?.logKey === "/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm" &&
       window.log.getNumber(source.logKey, -Infinity, Infinity)?.values.length === 4
     );
   });
+  const motorSpeed = await hub.evaluate(() => {
+    const key = "/vehicles/mur27/can0/inv_motorposition/inv_motorspeedrpm";
+    const { rawUnit, unit } = window.log.getChannelProfile(key);
+    return { rawUnit, unit, values: window.log.getNumber(key, -Infinity, Infinity).values };
+  });
   assert.deepEqual(
-    await hub.evaluate(() => window.log.getNumber("INVERTER/INV_MotorSpeedRPM", -Infinity, Infinity).values),
-    [1000, 2000, 3000, 4000],
-    "The live layout resolves and decodes the closed MF4 without reassignment"
+    motorSpeed,
+    {
+      rawUnit: "rad/s",
+      unit: "rpm",
+      values: [1000, 2000, 3000, 4000].map((rpm) => rpm * ((2 * Math.PI) / 60))
+    },
+    "The live layout resolves the closed MF4 without reassignment and displays the motor speed in rpm"
   );
   await hub.waitForTimeout(1200);
   const recordedRange = await hub.evaluate(() => ({

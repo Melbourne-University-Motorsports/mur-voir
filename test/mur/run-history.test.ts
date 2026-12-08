@@ -15,7 +15,8 @@ import { SelectionMode } from "../../src/shared/Selection";
 const baseNs = 1796184202000000000n;
 const ns = (seconds: number) => (baseNs + BigInt(seconds) * 1000000000n).toString();
 const run: CurrentRun = { name: "first", start_ns: ns(0), stored_to_ns: ns(5000) };
-const paths = ["a", "nested/b"];
+const ecuPath = "vehicles/mur27/can0/ecu_status/ecu_ecustate";
+const paths = ["a", ecuPath];
 
 function result(path: string, seconds: number[], downsampled = false) {
   return {
@@ -51,7 +52,7 @@ function fixture(t: TestContext, initialRun: CurrentRun | null = run) {
         getMode: () => mode,
         getSelectedTime: () => selected
       },
-      tabs: { getActiveFields: () => paths.map((path) => "/" + path), getVisibleTabsKey: () => "" },
+      tabs: { getActiveFields: () => ["/a", "/" + ecuPath + "/raw"], getVisibleTabsKey: () => "" },
       sidebar: { getActiveFields: () => [] },
       preferences: { liveDiscard: 1200 }
     }
@@ -67,7 +68,8 @@ function fixture(t: TestContext, initialRun: CurrentRun | null = run) {
     signals: paths.map(
       (path): SignalDescriptor => ({
         path,
-        type: "float64",
+        type: path === ecuPath ? "enum" : "float64",
+        dbc: path === ecuPath ? { signal: "ECU_ECUState", message: "ECU_Status" } : undefined,
         schema_version: 1,
         unit: null,
         description: "",
@@ -165,7 +167,12 @@ test("initial history stays single-path and a settled scrub batches and refines 
   assert.equal(queries.length, 4);
   assert.deepEqual(source.log.getNumber("/a", 3640, 3642).timestamps.slice(0, 3), [3640, 3641, 3642]);
   tick(1250);
-  assert.ok(source.log.getNumber("/nested/b", 3640, 3642).timestamps.includes(3641));
+  assert.deepEqual(source.log.getNumber("/" + ecuPath + "/raw", 3640, 3642).values.slice(0, 3), [1, 2, 3]);
+  assert.deepEqual(source.log.getString("/" + ecuPath, 3640, 3642).values.slice(0, 3), [
+    "Standby",
+    "Ready To Drive",
+    "Driving"
+  ]);
   assert.equal(queries.length, 4);
 });
 
