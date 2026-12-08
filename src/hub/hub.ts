@@ -27,6 +27,7 @@ import {
   setFramePaceSupplier,
   wakeFrames
 } from "./FrameScheduler";
+import { lapService } from "./LapService";
 import { ConnectDialog } from "./LiveConnectionUI";
 import LiveControl from "./LiveControl";
 import { handleMobileNewTab } from "./MobileAddField";
@@ -103,7 +104,7 @@ window.sidebar = new Sidebar(() =>
   })
 );
 initMobileLayout();
-window.tabs = new Tabs();
+window.tabs = new Tabs(() => lapService.update());
 window.liveStatus = null;
 window.messagePort = null;
 

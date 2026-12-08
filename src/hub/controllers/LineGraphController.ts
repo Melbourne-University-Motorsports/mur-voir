@@ -31,7 +31,7 @@ import { clipGaps, TraceGapCache } from "../../shared/TraceGaps";
 import { tileLabel } from "../../shared/Trackside";
 import { Units } from "../../shared/units";
 import { clampValue, createUUID, scaleValueClamped } from "../../shared/util";
-import { LAP_COLORS, lapService } from "../LapService";
+import { getLapInputFields, LAP_COLORS, lapService } from "../LapService";
 import { isMobileLayout } from "../MobileLayout";
 import SourceList from "../SourceList";
 import { LineGraphController_DiscreteConfig, LineGraphController_NumericConfig } from "./LineGraphController_Config";
@@ -131,10 +131,12 @@ export default class LineGraphController implements TabController {
   private leftUnitCache: Units.UnitConfig | null = null;
   private rightUnitCache: Units.UnitConfig | null = null;
   private lapMode = "time";
-  onLapModeChanged?: () => void;
   private lapSelect: HTMLSelectElement;
 
-  constructor(root: HTMLElement) {
+  constructor(
+    root: HTMLElement,
+    private readonly invalidateVisibleFields?: () => void
+  ) {
     const mode = document.createElement("select");
     this.lapSelect = mode;
     mode.className = "lap-axis-mode mv-select";
@@ -145,8 +147,7 @@ export default class LineGraphController implements TabController {
       ["distance", "Lap distance + ΔT · experimental"]
     ].forEach(([value, label]) => mode.add(new Option(label, value)));
     mode.onchange = () => {
-      this.lapMode = mode.value;
-      this.onLapModeChanged?.();
+      this.setLapMode(mode.value);
       this.updateAxisLabels();
     };
     const controls = document.createElement("div");
@@ -320,8 +321,7 @@ export default class LineGraphController implements TabController {
       this.rightFilter = state.rightFilter as LineGraphFilter;
     }
     if ("lapMode" in state && ["time", "lapTime", "distance"].includes(String(state.lapMode))) {
-      this.lapMode = String(state.lapMode);
-      this.onLapModeChanged?.();
+      this.setLapMode(String(state.lapMode));
       this.lapSelect.value = this.lapMode;
     }
     this.updateAxisLabels();
@@ -453,8 +453,10 @@ export default class LineGraphController implements TabController {
     this.rightSourceList.refresh();
   }
 
-  getLapMode(): string {
-    return this.lapMode;
+  private setLapMode(mode: string) {
+    if (mode === this.lapMode) return;
+    this.lapMode = mode;
+    this.invalidateVisibleFields?.();
   }
 
   getActiveFields(): string[] {
@@ -463,6 +465,15 @@ export default class LineGraphController implements TabController {
       ...this.discreteSourceList.getActiveFields(),
       ...this.rightSourceList.getActiveFields()
     ];
+  }
+
+  /** The lap axes need the lap detection inputs. */
+  getBackgroundFieldSupplier() {
+    return this.lapMode === "time" ? undefined : getLapInputFields;
+  }
+
+  getTimelineBands() {
+    return this.lapMode === "time" ? undefined : lapService.bands();
   }
 
   showTimeline(): boolean {

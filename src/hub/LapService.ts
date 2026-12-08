@@ -651,3 +651,6 @@ export class LapService {
   }
 }
 export const lapService = new LapService();
+
+/** Shared by tabs that subscribe to lap inputs. Hosts call each supplier once per query. */
+export const getLapInputFields = () => lapService.fields();
