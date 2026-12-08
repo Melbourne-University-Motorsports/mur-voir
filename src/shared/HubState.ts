@@ -6,7 +6,7 @@
 // at the root directory of this project.
 
 import type { LayoutState } from "./LayoutState";
-import TabType from "./TabType";
+import type TabType from "./TabType";
 
 export interface HubState {
   sidebar: SidebarState;
@@ -23,6 +23,7 @@ export interface SidebarState {
 export interface TabsState {
   selected: number;
   tabs: TabState[];
+  grids?: GridState[];
 }
 
 export interface TabState {
@@ -32,4 +33,22 @@ export interface TabState {
   controllerUUID: string;
   renderer: unknown;
   controlsHeight: number;
+  grid?: GridPosition;
+}
+
+export interface GridPosition {
+  id: string;
+  col: number;
+  row: number;
+  colSpan: number;
+  rowSpan: number;
+}
+
+export interface GridState {
+  id: string;
+  columns: number[];
+  rows: number[];
+  focused: string;
+  fullScreen: string | null;
+  title?: string;
 }
