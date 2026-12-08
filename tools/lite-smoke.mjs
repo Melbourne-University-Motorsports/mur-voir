@@ -16,7 +16,6 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { logInfo } from "../src/shared/report.ts";
 
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
 const children = [];
@@ -1776,7 +1775,7 @@ try {
     if (process.env.LITE_SCREENSHOTS) {
       await securePage.screenshot({ path: process.env.LITE_SCREENSHOTS + "/phone_current_run.png" });
     }
-    logInfo("Lite smoke", "Phone current-run history passed: five-minute connect, batched overview, full-rate zoom.");
+    console.log("Lite phone current-run history passed: five-minute connect, batched overview, full-rate zoom.");
   }
   assert.deepEqual(secureErrors, [], "HTTPS browser errors");
   console.log(
