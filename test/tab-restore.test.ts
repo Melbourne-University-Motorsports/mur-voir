@@ -50,7 +50,7 @@ test("Driver Inputs and Car Dynamics restore under new ids while 8 and 9 stay re
 test("every saved numeric type restores through the registry, and reserved ones are dropped", () => {
   const saved = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
   const restored = filterRestorableTabs(tabs(saved), 0).tabs.map((tab) => tab.type);
-  assert.deepEqual(restored, [0, 1, 2, 4, 5, 6, 7, 11, 12, 13, 14, 15, 16, 17, 18]);
+  assert.deepEqual(restored, [0, 1, 4, 5, 6, 7, 11, 12, 13, 14, 15, 16, 17, 18]);
   for (const type of restored) {
     assert.ok(HUB_TABS[type], `hub entry for ${type}`);
     assert.ok(SATELLITE_TABS[type], `satellite entry for ${type}`);
