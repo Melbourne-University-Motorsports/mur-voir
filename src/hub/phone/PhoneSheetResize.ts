@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { invalidateFrames } from "./FrameScheduler";
+import { invalidateFrames } from "../FrameScheduler";
 
 /** The sheet never grows past this share of the viewer, so the tab above it keeps a strip. */
 const MAX_SHEET_FRACTION = 0.85;
@@ -34,7 +34,7 @@ function clampSheetHeight(height: number, header: HTMLElement, viewer: HTMLEleme
  * drag swallows the click that follows it so it does not also press a header button. The search panel keeps its
  * own keyboard-aware size: its header is hidden, so it has nothing to drag.
  */
-export function initMobileSheetResize() {
+export function initPhoneSheetResize() {
   if (typeof document === "undefined") return;
   const header = document.querySelector<HTMLElement>(".mobile-controls-header");
   const sheet = header?.parentElement;

@@ -7,6 +7,7 @@
 
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { compareLaps, sectorOrder } from "../src/shared/laps/LapComparison";
 import {
   analyze,
   gateAt,
@@ -391,10 +392,38 @@ test("Track Map sector labels follow lap crossing order when gates are added in 
     reference: lap.index,
     selected: null,
     time: null,
-    version: 1
+    version: 1,
+    sectorOrder: sectorOrder(result, lap.index, sectors),
+    compare: null
   });
+  assert.deepEqual(sectorOrder(result, lap.index, sectors), [1, 0]);
   assert.deepEqual(
     labels.filter((label) => /^S\d$/.test(label)),
     ["S2", "S1"]
   );
+});
+
+test("the controller's lap comparison picks the selected lap, else the first overlay, against the reference", () => {
+  // The second lap runs 10% slower than the first
+  const samples: Sample[] = [];
+  let t = 0;
+  for (let lap = 0; lap < 3; lap++) {
+    const period = lap === 1 ? 22 : 20;
+    for (let s = 0; s < period; s += 0.05, t += 0.05) {
+      const angle = (2 * Math.PI * s) / period;
+      samples.push({ t, x: 40 * Math.sin(angle), y: 40 * Math.cos(angle) - 40 });
+    }
+  }
+  const result = analyze(samples, { manual: [0, 20, 42, 62] });
+  const [first, second] = result.laps.filter((lap) => lap.valid);
+  assert.ok(first && second, "two valid laps");
+  assert.equal(compareLaps(result.laps, null, second.index, []), null, "no reference, no comparison");
+  assert.equal(compareLaps(result.laps, first.index, null, []), null, "nothing to compare with");
+  const viaOverlay = compareLaps(result.laps, first.index, null, [first.index, second.index])!;
+  assert.equal(viaOverlay.lap, second.index);
+  const comparison = compareLaps(result.laps, first.index, second.index, [])!;
+  assert.deepEqual(comparison, viaOverlay);
+  assert.equal(comparison.step, Math.max(1, second.distance / 512));
+  const lost = comparison.changes.reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(lost - 2) < 0.2, `the slower lap loses about 2 s (${lost})`);
 });

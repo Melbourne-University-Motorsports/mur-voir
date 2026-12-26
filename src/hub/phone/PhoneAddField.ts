@@ -5,11 +5,11 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { setHidden, setText } from "../shared/domWrite";
-import TabType from "../shared/TabType";
-import { invalidateFrames } from "./FrameScheduler";
-import { setMobileSidebarOpen } from "./MobileLayout";
-import type SourceList from "./SourceList";
+import { setHidden, setText } from "../../shared/domWrite";
+import TabType from "../../shared/TabType";
+import { invalidateFrames } from "../FrameScheduler";
+import type SourceList from "../SourceList";
+import { setPhoneSidebarOpen } from "./PhoneChrome";
 
 /**
  * The phone's add-field prompt. Tapping a field in the sidebar closes the drawer and asks, over the
@@ -45,8 +45,8 @@ function init(): boolean {
   messageEl = find(".mobile-add-field-message");
   newTabButton = find<HTMLButtonElement>(".mobile-add-field-new-tab");
   closeButton = find(".mobile-add-field-close");
-  closeButton.addEventListener("click", () => closeMobileAddField());
-  find(".mobile-add-field-backdrop").addEventListener("click", () => closeMobileAddField());
+  closeButton.addEventListener("click", () => closePhoneAddField());
+  find(".mobile-add-field-backdrop").addEventListener("click", () => closePhoneAddField());
   newTabButton.addEventListener("click", () => {
     awaitingNewTab = true;
     const rect = newTabButton.getBoundingClientRect();
@@ -56,22 +56,22 @@ function init(): boolean {
   window.addEventListener(
     "keydown",
     (event) => {
-      if (event.key !== "Escape" || !isMobileAddFieldOpen()) return;
+      if (event.key !== "Escape" || !isPhoneAddFieldOpen()) return;
       event.stopImmediatePropagation();
       event.preventDefault();
-      closeMobileAddField();
+      closePhoneAddField();
     },
     true
   );
   // Leaving the phone layout closes it
   new MutationObserver(() => {
-    if (isMobileAddFieldOpen() && !document.body.classList.contains("mobile-layout")) closeMobileAddField();
+    if (isPhoneAddFieldOpen() && !document.body.classList.contains("mobile-layout")) closePhoneAddField();
   }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   return true;
 }
 
 /** Whether the add-field prompt is open. */
-export function isMobileAddFieldOpen(): boolean {
+export function isPhoneAddFieldOpen(): boolean {
   return root !== null && !root.hidden;
 }
 
@@ -127,7 +127,7 @@ function render() {
             label,
             takes,
             () => {
-              if (addTo(list, key)) closeMobileAddField();
+              if (addTo(list, key)) closePhoneAddField();
               else showMessage(`${label} can't take this field`);
             },
             takes ? undefined : `${label} can't take this field`
@@ -142,25 +142,25 @@ function render() {
     if (list !== undefined) {
       actionsEl.append(
         actionButton("Yes", true, () => {
-          if (addTo(list, key)) closeMobileAddField();
+          if (addTo(list, key)) closePhoneAddField();
           else showMessage(`${name} can't show this field`);
         }),
-        actionButton("No", true, () => closeMobileAddField())
+        actionButton("No", true, () => closePhoneAddField())
       );
       return;
     }
   }
   // Nothing on this tab takes it
-  actionsEl.append(actionButton("OK", true, () => closeMobileAddField()));
+  actionsEl.append(actionButton("OK", true, () => closePhoneAddField()));
 }
 
 /** Closes the sidebar drawer and asks where a field goes. */
-export function openMobileAddField(key: string) {
+export function openPhoneAddField(key: string) {
   if (!init()) return;
-  if (!isMobileAddFieldOpen()) {
+  if (!isPhoneAddFieldOpen()) {
     returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   }
-  setMobileSidebarOpen(false);
+  setPhoneSidebarOpen(false);
   fieldKey = key;
   awaitingNewTab = false;
   const split = key.lastIndexOf("/");
@@ -174,7 +174,7 @@ export function openMobileAddField(key: string) {
 }
 
 /** Closes the prompt and leaves the tab as it is. */
-export function closeMobileAddField() {
+export function closePhoneAddField() {
   if (root === null || root.hidden) return;
   setHidden(root, true);
   fieldKey = null;
@@ -187,12 +187,12 @@ export function closeMobileAddField() {
  * Called when a tab type is chosen from the tab-type menu. If "New tab" asked for it, this creates the
  * tab with the field and returns true. A tab that can't take the field is not kept, and the prompt says so.
  */
-export function handleMobileNewTab(type: TabType): boolean {
-  if (!isMobileAddFieldOpen() || !awaitingNewTab || fieldKey === null) return false;
+export function handlePhoneNewTab(type: TabType): boolean {
+  if (!isPhoneAddFieldOpen() || !awaitingNewTab || fieldKey === null) return false;
   awaitingNewTab = false;
   const result = window.tabs.addTabWithField(type, fieldKey);
   if (result.added) {
-    closeMobileAddField();
+    closePhoneAddField();
   } else {
     showMessage(`${result.name} can't show this field`);
   }

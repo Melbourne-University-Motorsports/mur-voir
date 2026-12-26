@@ -8,6 +8,7 @@
 import { setText } from "../domWrite";
 import { sameTracksideTile, tileFaultRows, TracksidePatch, TracksideTile } from "../Trackside";
 import LineGraphRenderer, { LineGraphRendererCommand } from "./LineGraphRenderer";
+import { DESKTOP_RENDER_CONTEXT, RenderContext } from "./RenderContext";
 import TabRenderer from "./TabRenderer";
 
 export type TracksideRendererCommand = {
@@ -141,13 +142,17 @@ export default class TracksideRenderer implements TabRenderer {
   getAspectRatio() {
     return null;
   }
-  render(command: TracksideRendererCommand, patch?: TracksidePatch) {
+  render(
+    command: TracksideRendererCommand,
+    renderContext: RenderContext = DESKTOP_RENDER_CONTEXT,
+    patch?: TracksidePatch
+  ) {
     // Runs every frame, so every DOM write below happens only when its value changed.
     // Rewriting unchanged text or attributes still invalidates style and layout.
     const showGraph = !!command.graph;
     if (this.graphRoot.hidden === showGraph) this.graphRoot.hidden = !showGraph;
     if (this.grid.classList.contains("with-graph") !== showGraph) this.grid.classList.toggle("with-graph", showGraph);
-    if (command.graph && (!patch || patch.graph !== undefined)) this.graph.render(command.graph);
+    if (command.graph && (!patch || patch.graph !== undefined)) this.graph.render(command.graph, renderContext);
     if (command.message || !command.tiles.length) {
       const text = command.message || "Drag fields into the tile list below.";
       const current = this.grid.firstElementChild;

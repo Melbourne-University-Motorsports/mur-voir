@@ -7,14 +7,13 @@
 
 // Draws the Track and laps tab: a shared Event header above a track map, a lap table, or both side by side.
 
-import type { LapSettings, LapSetup } from "../../hub/LapService";
-import { attachResizeHandle } from "../../hub/ResizeHandle";
-import ScrollSensor, { ScrollSensorMouseControl } from "../../hub/ScrollSensor";
-import { colorSchemeKey, themeColor } from "../ColorScheme";
+import { themeColor } from "../ColorScheme";
 import { prepareCanvas, setStyle } from "../domWrite";
+import { attachResizeHandle } from "../input/ResizeHandle";
+import ScrollSensor, { ScrollSensorMouseControl } from "../input/ScrollSensor";
+import type { LapComparison } from "../laps/LapComparison";
 import {
   Coordinate,
-  deltaTime,
   Gate,
   gateAt,
   geographicGate,
@@ -22,12 +21,13 @@ import {
   Point,
   project,
   sectorAt,
-  sectorBounds,
-  sectorCrossings
+  sectorBounds
 } from "../laps/LapEngine";
+import type { LapSettings, LapSetup } from "../laps/LapSettings";
 import { isDarkMode } from "../ThemeMode";
 import { Units } from "../units";
 import { scrollZoomPan } from "./FieldZoomPan";
+import { DESKTOP_RENDER_CONTEXT, RenderContext } from "./RenderContext";
 import TabRenderer from "./TabRenderer";
 function viridis(value: number): string {
   const stops = [
@@ -68,6 +68,10 @@ export type LapCommand = {
   metrics: number[][];
   /** A sector double-clicked on a Line Graph's split bar, to fit on the map. */
   focus?: { lap: number; range: [number, number]; id: number };
+  /** Sector gate indices in the order the reference lap crosses them. */
+  sectorOrder: number[];
+  /** Time gained and lost against the reference. Null once the hub's map colours by something else. */
+  compare: LapComparison | null;
 };
 /**
  * Maps track metres to canvas pixels. At a zoom of 1 the whole track fits with an 8% margin, and pan is in
@@ -441,6 +445,8 @@ export default class LapRenderer implements TabRenderer {
       }
     }
   }
+  /** The context of the last frame, for redraws from input between frames. */
+  private renderContext: RenderContext = DESKTOP_RENDER_CONTEXT;
   private action(detail: unknown) {
     if (this.interactive) this.root.dispatchEvent(new CustomEvent("lap-action", { detail, bubbles: true }));
   }
@@ -451,7 +457,8 @@ export default class LapRenderer implements TabRenderer {
     parent.append(b);
     return b;
   }
-  render(command: LapCommand) {
+  render(command: LapCommand, renderContext: RenderContext = DESKTOP_RENDER_CONTEXT) {
+    this.renderContext = renderContext;
     if (
       (this.command && command.field !== this.command.field) ||
       (!this.command && !this.restoredColor && command.field && this.colorMode === "laps")
@@ -873,8 +880,10 @@ export default class LapRenderer implements TabRenderer {
       dark = isDarkMode();
     const traceKey = JSON.stringify([
       c.version,
-      colorSchemeKey(),
+      this.renderContext.colorScheme,
       this.colorMode,
+      c.compare?.lap,
+      c.compare?.changes.length,
       c.field,
       c.selected,
       c.reference,
@@ -1016,13 +1025,7 @@ export default class LapRenderer implements TabRenderer {
     }
     const labels: { x: number; y: number; width: number }[] = [];
     const gates = this.gates();
-    const labelLap =
-      c.result.laps.find((lap) => lap.index === c.reference && lap.complete) ??
-      c.result.laps.find((lap) => lap.complete) ??
-      c.result.laps[0];
-    const sectorOrder = labelLap
-      ? sectorCrossings(ss, labelLap, c.settings.config.sectors ?? []).map((crossing) => crossing.index)
-      : [];
+    const sectorOrder = c.sectorOrder;
     gates.forEach((g, index) => {
       if (!g) return;
       const finish = index === gates.length - 1,
@@ -1208,18 +1211,11 @@ export default class LapRenderer implements TabRenderer {
           max = Math.max(max, v);
         }
     this.range = [min, max];
-    const reference = laps.find((lap) => lap.index === c.reference && lap.valid),
-      compared = laps.find((lap) => lap.index === c.selected && lap.valid) ?? overlaid.find((lap) => lap !== reference),
-      compareStep = compared ? Math.max(1, compared.distance / 512) : 1,
-      changes: number[] = [];
-    if (this.colorMode === "compare" && reference && compared) {
-      for (let distance = 0; distance < compared.distance; distance += compareStep) {
-        changes.push(
-          deltaTime(compared, reference, Math.min(compared.distance, distance + compareStep)) -
-            deltaTime(compared, reference, distance)
-        );
-      }
-    }
+    // The controller compares the laps, so satellites draw its result rather than repeating it
+    const comparison = this.colorMode === "compare" ? c.compare : null,
+      compared = comparison ? laps.find((lap) => lap.index === comparison.lap) : undefined,
+      compareStep = comparison?.step ?? 1,
+      changes = comparison?.changes ?? [];
     const neutral = themeColor("--canvas-muted", dark ? "#9a9a9a" : "#777");
     const paths = new Map<string, { alpha: number; color: string; width: number; path: Path2D }>();
     const stride = Math.max(1, Math.floor(ss.length / 60000));

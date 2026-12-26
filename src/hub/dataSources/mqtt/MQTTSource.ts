@@ -7,11 +7,12 @@
 
 import type { MqttClient } from "mqtt";
 import mqtt from "mqtt/dist/mqtt.esm";
+import { LiveStatusSummary } from "../../../shared/LiveStatus";
 import Log from "../../../shared/log/Log";
+import { DEFAULT_MQTT_SETTINGS, normaliseMQTTSettings } from "../../../shared/MQTTSettings";
 import DecodedLiveSource from "../DecodedLiveSource";
 import { LiveDataSourceStatus } from "../LiveDataSource";
-import { LiveStatusSummary } from "../LiveStatus";
-import { DEFAULT_MQTT_SETTINGS, mqttCredentials, normaliseMQTTSettings } from "./MQTTConfig";
+import { mqttCredentials } from "./MQTTConfig";
 import { parseMQTTPayload } from "./MQTTPayload";
 
 /** Direct broker debug connection. All transport is WebSocket, including Electron. */

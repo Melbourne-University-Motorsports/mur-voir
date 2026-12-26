@@ -5,12 +5,12 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
+import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "../../shared/LiveStatus";
 import Log from "../../shared/log/Log";
 import { liveClock } from "../FrameScheduler";
 import { LiveValue } from "./can/CANFrame";
 import { bundledCatalogue } from "./can/SignalCatalogue";
 import { LiveDataSource, LiveDataSourceStatus } from "./LiveDataSource";
-import { BackendState, Freshness, LiveStatusProvider, LiveStatusSummary } from "./LiveStatus";
 import { LiveClock, SessionTimeBase } from "./SessionTime";
 
 /**

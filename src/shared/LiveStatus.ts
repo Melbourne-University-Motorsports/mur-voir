@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import type { TraceCoverage } from "../../shared/TraceGaps";
+import type { TraceCoverage } from "./TraceGaps";
 
 export type BackendState = "connecting" | "connected" | "error";
 export type Freshness = "online" | "stale" | "offline" | "unknown";

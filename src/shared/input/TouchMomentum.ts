@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-import { clampValue } from "../shared/util";
+import { clampValue } from "../util";
 
 const RELEASE_TIMEOUT_MS = 70;
 const DECAY_MS = 110;

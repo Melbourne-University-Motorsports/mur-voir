@@ -9,10 +9,10 @@
 // whether its layout may be saved yet. The hub changes it; the sidebar, tabs and title bar read it.
 
 import { LiveLink, liveLink } from "../shared/ConnectionStatus";
+import { LiveStatusProvider } from "../shared/LiveStatus";
 import { RunRef } from "../shared/mur/archive";
 import { LiveConnection } from "./dataSources/LiveConnection";
 import { LiveDataSource, LiveDataSourceStatus } from "./dataSources/LiveDataSource";
-import { LiveStatusProvider } from "./dataSources/LiveStatus";
 
 /** The live source whose server also keeps the run archive. */
 export const ARCHIVE_SOURCE_ID = "mur";
