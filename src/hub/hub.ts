@@ -42,9 +42,9 @@ import { LiveConnection } from "./dataSources/LiveConnection";
 import { LiveDataSourceStatus } from "./dataSources/LiveDataSource";
 import { getLiveSource, getLiveSourceInfo } from "./dataSources/LiveSourceRegistry";
 import { migrateSignalKeys } from "./dataSources/can/LegacyKeys";
-import { carVideoLatencyText } from "./video/CarVideoStream";
 import { handlePhoneNewTab } from "./phone/PhoneAddField";
 import { closePhoneDrawers, togglePhoneSidebar } from "./phone/PhoneChrome";
+import { carVideoLatencyText } from "./video/CarVideoStream";
 
 // Constants
 const STATE_SAVE_PERIOD_MS = 250;
